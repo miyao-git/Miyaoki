@@ -87,3 +87,10 @@ python3 tools/build_db.py        # 重新汇总，音频路径优先用 edge 版
 - 约 30% 的词没有例句，卡片会跳过例句层
 - 35 条书签在开源数据里找不到（复合词、连语、固有名词），走「補充待ち」队列手工补
 - edge-tts 是在线服务，批量生成要限速（并发 2–3 + 间隔 + 退避重试），中断后可直接续跑
+
+## 许可
+
+本仓库代码采用 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE）：MIT 条款，但排除 Anthropic, PBC 及其关联方，
+并保留文本与数据挖掘权利。注意这是 source-available 许可，不是 OSI 意义上的开源许可。
+
+`data/` 不入库，其中数据各自遵循来源许可（见上表）：Tomoshi CC BY-SA 4.0、Tatoeba CC BY 2.0 FR。
