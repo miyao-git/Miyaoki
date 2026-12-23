@@ -26,6 +26,7 @@ DEFAULTS = {
     "review_cap": 200,
     "session_size": 15,
     "desired_retention": 0.9,
+    "day_start_hour": 4,
 }
 LEARNING_STEPS = (dt.timedelta(days=1),)
 RELEARNING_STEPS = (dt.timedelta(days=1),)
@@ -57,10 +58,16 @@ def parse_dt(s):
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def day_start_utc():
-    """本地时区的今天 0 点，换算成 UTC。"""
+def day_start_utc(hour=4):
+    """本地时区的「今天」起点：最近的 hour 点。
+
+    凌晨 hour 点之前算前一天，所以半夜 2 点背的词算前一天的名额，
+    不会被 0 点切一刀。hour 可在设置里改。
+    """
     now_local = dt.datetime.now().astimezone()
-    start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = now_local.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if now_local < start:
+        start -= dt.timedelta(days=1)
     return start.astimezone(dt.timezone.utc)
 
 
@@ -164,7 +171,7 @@ def new_query(con, limit):
 def home():
     con = db()
     s = get_settings(con)
-    now, start = utcnow(), day_start_utc()
+    now, start = utcnow(), day_start_utc(s["day_start_hour"])
     due = con.execute(
         "select count(*) from words w join cards c using(identifier) "
         "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<=?",
@@ -220,7 +227,7 @@ def session(n: int = Query(0, ge=0, le=100), extra: bool = False):
     con = db()
     s = get_settings(con)
     n = n or s["session_size"]
-    now, start = utcnow(), day_start_utc()
+    now, start = utcnow(), day_start_utc(s["day_start_hour"])
     new_today = con.execute(
         "select count(*) from cards where introduced_at >= ?", (iso(start),)
     ).fetchone()[0]
@@ -432,6 +439,7 @@ class SettingsIn(BaseModel):
     review_cap: int | None = Field(None, ge=0, le=2000)
     session_size: int | None = Field(None, ge=1, le=100)
     desired_retention: float | None = Field(None, ge=0.7, le=0.98)
+    day_start_hour: int | None = Field(None, ge=0, le=23)
 
 
 @app.post("/api/settings")

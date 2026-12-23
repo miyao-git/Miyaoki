@@ -563,9 +563,11 @@ async function viewSettings() {
       <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
       <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
       <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
+      <label>1 日の切り替わり（0–23 時）<input id="s-day" type="number" min="0" max="23" value="${s.day_start_hour}"></label>
       <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
       <div class="dim small" style="margin-top:10px">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、
-      上限がないと初回に全 3580 枚が期限切れになります。いつでも変更できます。</div>
+      上限がないと初回に全 3580 枚が期限切れになります。いつでも変更できます。<br>
+      「1 日の切り替わり」より前に学習した分は前日扱いになります（既定は朝 4 時）。</div>
     </div>`;
   $('#back').onclick = () => viewHome();
   $('#save').onclick = async () => {
@@ -576,6 +578,7 @@ async function viewSettings() {
         review_cap: +$('#s-rev').value,
         session_size: +$('#s-size').value,
         desired_retention: +$('#s-ret').value,
+        day_start_hour: +$('#s-day').value,
       },
     });
     toast('保存しました');
