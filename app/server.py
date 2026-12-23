@@ -1,0 +1,515 @@
+#!/usr/bin/env python3
+"""背词应用后端：FastAPI + SQLite + FSRS。
+
+  .venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
+"""
+import datetime as dt
+import json
+import os
+import random
+import sqlite3
+import urllib.parse
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from fsrs import Card, Rating, Scheduler, State
+from pydantic import BaseModel, Field
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB = os.environ.get("MONOKAKIDO_DB", os.path.join(ROOT, "data", "app.db"))
+AUDIO = os.environ.get("MONOKAKIDO_AUDIO", os.path.join(ROOT, "data", "audio"))
+STATIC = os.path.join(ROOT, "static")
+
+DEFAULTS = {
+    "new_per_day": 20,
+    "review_cap": 200,
+    "session_size": 15,
+    "desired_retention": 0.9,
+}
+LEARNING_STEPS = (dt.timedelta(days=1),)
+RELEARNING_STEPS = (dt.timedelta(days=1),)
+
+app = FastAPI(title="monokakido 背词")
+
+
+# ---------- 基础工具 ----------
+def db():
+    con = sqlite3.connect(DB)
+    con.row_factory = sqlite3.Row
+    con.execute("pragma foreign_keys=on")
+    con.execute("pragma journal_mode=wal")   # 构建脚本同时在写，WAL 让读写不打架
+    return con
+
+
+def utcnow():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def iso(t):
+    return t.isoformat() if t else None
+
+
+def parse_dt(s):
+    if not s:
+        return None
+    t = dt.datetime.fromisoformat(s)
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
+def day_start_utc():
+    """本地时区的今天 0 点，换算成 UTC。"""
+    now_local = dt.datetime.now().astimezone()
+    start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return start.astimezone(dt.timezone.utc)
+
+
+def get_settings(con):
+    s = dict(DEFAULTS)
+    for k, v in con.execute("select key, value from settings"):
+        if k in s:
+            try:
+                s[k] = type(DEFAULTS[k])(json.loads(v))
+            except Exception:
+                pass
+    return s
+
+
+def scheduler_for(settings):
+    return Scheduler(
+        desired_retention=float(settings["desired_retention"]),
+        learning_steps=LEARNING_STEPS,
+        relearning_steps=RELEARNING_STEPS,
+    )
+
+
+def jload(s, default):
+    if not s:
+        return default
+    try:
+        return json.loads(s)
+    except Exception:
+        return default
+
+
+# ---------- 内容 ----------
+def card_payload(row, mode, last_mode=None):
+    manual = jload(row["manual"], {}) or {}
+    senses = manual.get("senses") or jload(row["senses"], [])
+    jpn_defs = manual.get("jpn_defs") or jload(row["jpn_defs"], [])
+    examples = manual.get("examples") or jload(row["examples"], [])
+
+    return {
+        "identifier": row["identifier"],
+        "headline": row["headline"],
+        "primary_form": row["primary_form"],
+        "reading": row["reading"],
+        "ruby": jload(row["ruby"], []),
+        "has_kanji": bool(row["has_kanji"]),
+        "audio": row["audio"],
+        "examples": [{"ja": e["ja"], "audio": e.get("audio"), "matched": e.get("matched")} for e in examples],
+        "jpn_defs": jpn_defs,
+        "senses": senses,
+        "extras": jload(row["extras"], {}),
+        "manual": bool(manual),
+        "freq_rank": row["freq_rank"],
+        "jlpt": row["jlpt"],
+        "mode": mode,
+        "is_new": row["state"] == 0,
+        "reps": row["reps"],
+    }
+
+
+def pick_mode(row, last_mode, rng):
+    """每次随机抽一个题型；避开上一次的题型，避免连续同型。"""
+    modes = []
+    if row["has_kanji"]:
+        modes.append("kanji")
+    modes.append("reading")
+    if row["audio"]:
+        modes.append("audio")
+    if last_mode in modes and len(modes) > 1:
+        modes.remove(last_mode)
+    return rng.choice(modes)
+
+
+def last_mode(con, identifier):
+    r = con.execute(
+        "select mode from reviews where identifier=? order by id desc limit 1", (identifier,)
+    ).fetchone()
+    return r["mode"] if r else None
+
+
+def due_query(con, now, limit):
+    return con.execute(
+        """select * from words w join cards c using(identifier)
+           where c.state != 0 and c.suspended=0 and w.archived=0 and c.due <= ?
+           order by c.due asc limit ?""",
+        (iso(now), limit),
+    ).fetchall()
+
+
+def new_query(con, limit):
+    return con.execute(
+        """select * from words w join cards c using(identifier)
+           where c.state = 0 and c.suspended=0 and w.archived=0
+           order by (w.freq_rank is null), w.freq_rank asc, w.added_at desc
+           limit ?""",
+        (limit,),
+    ).fetchall()
+
+
+# ---------- API ----------
+@app.get("/api/home")
+def home():
+    con = db()
+    s = get_settings(con)
+    now, start = utcnow(), day_start_utc()
+    due = con.execute(
+        "select count(*) from words w join cards c using(identifier) "
+        "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<=?",
+        (iso(now),),
+    ).fetchone()[0]
+    new_total = con.execute(
+        "select count(*) from words w join cards c using(identifier) "
+        "where c.state=0 and c.suspended=0 and w.archived=0"
+    ).fetchone()[0]
+    new_today = con.execute(
+        "select count(*) from cards where introduced_at >= ?", (iso(start),)
+    ).fetchone()[0]
+    reviews_today = con.execute(
+        "select count(*) from reviews where reviewed_at >= ?", (iso(start),)
+    ).fetchone()[0]
+    open_fb = con.execute("select count(*) from feedback where resolved=0").fetchone()[0]
+    no_dict = con.execute(
+        "select count(*) from words where status='no_dict' and archived=0"
+    ).fetchone()[0]
+    no_ex = con.execute(
+        "select count(*) from words where has_example=0 and archived=0"
+    ).fetchone()[0]
+    pending_total = con.execute(
+        "select count(*) from words where (status='no_dict' or has_example=0) and archived=0"
+    ).fetchone()[0]
+    total_words = con.execute("select count(*) from words where archived=0").fetchone()[0]
+    days = [
+        r[0]
+        for r in con.execute(
+            "select distinct substr(reviewed_at,1,10) from reviews order by 1 desc limit 400"
+        )
+    ]
+    con.close()
+    return {
+        "due": due,
+        "new_total": new_total,
+        "new_today": new_today,
+        "new_left": max(0, s["new_per_day"] - new_today),
+        "reviews_today": reviews_today,
+        "review_left": max(0, s["review_cap"] - reviews_today),
+        "open_feedback": open_fb,
+        "no_dict": no_dict,
+        "no_example": no_ex,
+        "pending_total": pending_total,
+        "total_words": total_words,
+        "active_days": len(days),
+        "settings": s,
+    }
+
+
+@app.get("/api/session")
+def session(n: int = Query(0, ge=0, le=100), extra: bool = False):
+    con = db()
+    s = get_settings(con)
+    n = n or s["session_size"]
+    now, start = utcnow(), day_start_utc()
+    new_today = con.execute(
+        "select count(*) from cards where introduced_at >= ?", (iso(start),)
+    ).fetchone()[0]
+    reviews_today = con.execute(
+        "select count(*) from reviews where reviewed_at >= ?", (iso(start),)
+    ).fetchone()[0]
+    # extra=True：无视每天的新词/复习上限（上限只是默认节奏，不是硬性禁止）
+    new_quota = 10**9 if extra else max(0, s["new_per_day"] - new_today)
+    rev_quota = 10**9 if extra else max(0, s["review_cap"] - reviews_today)
+
+    rng = random.Random()
+    due_total = con.execute(
+        "select count(*) from words w join cards c using(identifier) "
+        "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<=?",
+        (iso(now),),
+    ).fetchone()[0]
+    rows = list(due_query(con, now, min(n, rev_quota)))
+    due_left = max(0, due_total - len(rows))
+    if len(rows) < n and new_quota > 0:
+        rows += list(new_query(con, min(n - len(rows), new_quota)))
+
+    cards = []
+    for r in rows:
+        mode = pick_mode(r, last_mode(con, r["identifier"]), rng)
+        cards.append(card_payload(r, mode))
+    con.close()
+    return {"cards": cards, "due_left": due_left}
+
+
+class ReviewIn(BaseModel):
+    identifier: str
+    rating: int = Field(ge=1, le=4)
+    mode: str
+    duration_ms: int | None = None
+
+
+@app.post("/api/review")
+def review(body: ReviewIn):
+    con = db()
+    s = get_settings(con)
+    row = con.execute(
+        "select * from cards where identifier=?", (body.identifier,)
+    ).fetchone()
+    if not row:
+        con.close()
+        raise HTTPException(404, "no such card")
+
+    now = utcnow()
+    if row["state"] == 0:
+        card = Card()
+        before = None
+    else:
+        card = Card(
+            card_id=int(body.identifier.replace("-", "")),
+            state=State(row["state"]),
+            step=row["step"],
+            stability=row["stability"],
+            difficulty=row["difficulty"],
+            due=parse_dt(row["due"]),
+            last_review=parse_dt(row["last_review"]),
+        )
+        before = {
+            "state": row["state"], "stability": row["stability"],
+            "difficulty": row["difficulty"], "due": row["due"],
+        }
+    sched = scheduler_for(s)
+    new_card, _log = sched.review_card(
+        card, Rating(body.rating), review_datetime=now, review_duration=body.duration_ms
+    )
+    elapsed = (now - parse_dt(row["last_review"])).days if row["last_review"] else None
+    scheduled = (new_card.due - now).days
+    con.execute(
+        """update cards set state=?, step=?, stability=?, difficulty=?, elapsed_days=?,
+           scheduled_days=?, reps=reps+1, lapses=lapses+?, due=?, last_review=?,
+           introduced_at=coalesce(introduced_at, ?)
+           where identifier=?""",
+        (
+            int(new_card.state), new_card.step, new_card.stability, new_card.difficulty,
+            elapsed, scheduled, 1 if body.rating == 1 else 0,
+            iso(new_card.due), iso(new_card.last_review), iso(now), body.identifier,
+        ),
+    )
+    after = {
+        "state": int(new_card.state), "stability": new_card.stability,
+        "difficulty": new_card.difficulty, "due": iso(new_card.due),
+    }
+    con.execute(
+        """insert into reviews (identifier, rating, mode, duration_ms, reviewed_at,
+           state_before, state_after) values (?,?,?,?,?,?,?)""",
+        (body.identifier, body.rating, body.mode, body.duration_ms, iso(now),
+         json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False)),
+    )
+    con.commit()
+    con.close()
+    return {"due": iso(new_card.due), "interval_days": scheduled}
+
+
+class FeedbackIn(BaseModel):
+    identifier: str
+    layer: str | None = None
+    note: str | None = None
+
+
+@app.post("/api/feedback")
+def add_feedback(body: FeedbackIn):
+    con = db()
+    con.execute(
+        "insert into feedback (identifier, layer, note, created_at) values (?,?,?,?)",
+        (body.identifier, body.layer, body.note, iso(utcnow())),
+    )
+    con.commit()
+    con.close()
+    return {"ok": True}
+
+
+@app.get("/api/feedback")
+def list_feedback(resolved: int = 0, limit: int = 100):
+    con = db()
+    rows = con.execute(
+        """select f.id, f.identifier, f.layer, f.note, f.created_at, f.resolved,
+                  w.headline, w.reading
+           from feedback f left join words w using(identifier)
+           where f.resolved=? order by f.id desc limit ?""",
+        (resolved, limit),
+    ).fetchall()
+    con.close()
+    return {"items": [dict(r) for r in rows]}
+
+
+@app.post("/api/feedback/{fid}/resolve")
+def resolve_feedback(fid: int):
+    con = db()
+    con.execute("update feedback set resolved=1 where id=?", (fid,))
+    con.commit()
+    con.close()
+    return {"ok": True}
+
+
+@app.get("/api/pending")
+def pending(kind: str = "no_dict", limit: int = 100, offset: int = 0):
+    con = db()
+    if kind == "no_dict":
+        where = "w.status='no_dict'"
+    elif kind == "no_example":
+        where = "w.has_example=0"
+    else:
+        where = "1=1"
+    rows = con.execute(
+        f"""select w.identifier, w.headline, w.reading, w.primary_form, w.audio,
+                   w.status, w.has_example, w.has_jpn_def, w.manual,
+                   (select count(*) from feedback f where f.identifier=w.identifier and f.resolved=0) as fb
+            from words w where {where} and w.archived=0
+            order by (w.freq_rank is null), w.freq_rank asc, w.added_at desc
+            limit ? offset ?""",
+        (limit, offset),
+    ).fetchall()
+    total = con.execute(f"select count(*) from words w where {where} and w.archived=0").fetchone()[0]
+    con.close()
+    items = []
+    for r in rows:
+        d = dict(r)
+        d["manual"] = jload(r["manual"], {}) or {}
+        d["monokakido"] = "mkdictionaries:///?text=" + urllib.parse.quote(r["primary_form"])
+        items.append(d)
+    return {"items": items, "total": total}
+
+
+class ManualIn(BaseModel):
+    identifier: str
+    senses: list[str] = []
+    jpn_defs: list[str] = []
+    examples: list[str] = []
+
+
+@app.post("/api/manual")
+def save_manual(body: ManualIn):
+    con = db()
+    row = con.execute(
+        "select manual, examples, has_jpn_def, status from words where identifier=?",
+        (body.identifier,),
+    ).fetchone()
+    if not row:
+        con.close()
+        raise HTTPException(404, "no such word")
+    cur = {k: v for k, v in (jload(row["manual"], {}) or {}).items() if v}
+    if body.senses:
+        cur["senses"] = [{"pos": [], "zh": [s], "note": None} for s in body.senses if s.strip()]
+    if body.jpn_defs:
+        cur["jpn_defs"] = [{"source": "manual", "text": t, "tokens": None}
+                           for t in body.jpn_defs if t.strip()]
+    if body.examples:
+        cur["examples"] = [{"id": None, "ja": t, "score": None, "span": None}
+                           for t in body.examples if t.strip()]
+    has_ex = 1 if (cur.get("examples") or jload(row["examples"], [])) else 0
+    has_jd = 1 if (cur.get("jpn_defs") or row["has_jpn_def"]) else 0
+    status = "ok" if (cur.get("senses") or row["status"] == "ok") else "no_dict"
+    con.execute(
+        "update words set manual=?, status=?, has_example=?, has_jpn_def=?, updated_at=? where identifier=?",
+        (json.dumps(cur, ensure_ascii=False) if cur else None, status, has_ex, has_jd,
+         iso(utcnow()), body.identifier),
+    )
+    con.commit()
+    con.close()
+    return {"ok": True, "manual": cur}
+
+
+class SettingsIn(BaseModel):
+    new_per_day: int | None = Field(None, ge=0, le=500)
+    review_cap: int | None = Field(None, ge=0, le=2000)
+    session_size: int | None = Field(None, ge=1, le=100)
+    desired_retention: float | None = Field(None, ge=0.7, le=0.98)
+
+
+@app.post("/api/settings")
+def save_settings(body: SettingsIn):
+    con = db()
+    for k, v in body.model_dump().items():
+        if v is not None:
+            con.execute(
+                "insert into settings (key, value) values (?,?) on conflict(key) do update set value=excluded.value",
+                (k, json.dumps(v)),
+            )
+    con.commit()
+    s = get_settings(con)
+    con.close()
+    return {"settings": s}
+
+
+RATING_KINDS = {"r1": 1, "r2": 2, "r3": 3, "r4": 4}
+LAST_RATING = "(select rating from reviews r where r.identifier=w.identifier order by r.id desc limit 1)"
+
+
+@app.get("/api/words")
+def words(q: str = "", kind: str = "all", limit: int = Query(50, ge=1, le=200), offset: int = 0):
+    con = db()
+    where = ["w.archived=0"]
+    params = []
+    if q.strip():
+        where.append("(w.headline like ? or w.reading like ?)")
+        params += [f"%{q.strip()}%"] * 2
+    if kind == "new":
+        where.append("c.state=0")
+    elif kind in RATING_KINDS:
+        where.append(f"{LAST_RATING} = ?")
+        params.append(RATING_KINDS[kind])
+    cond = " and ".join(where)
+    total = con.execute(
+        f"select count(*) from words w join cards c using(identifier) where {cond}", params
+    ).fetchone()[0]
+    rows = con.execute(
+        f"""select w.identifier, w.headline, w.reading, w.primary_form, w.audio, w.freq_rank,
+                   w.jlpt, w.status, w.has_example, w.has_jpn_def, c.state, c.due, c.reps,
+                   {LAST_RATING} as last_rating
+            from words w join cards c using(identifier) where {cond}
+            order by (w.freq_rank is null), w.freq_rank asc, w.added_at desc
+            limit ? offset ?""",
+        params + [limit, offset],
+    ).fetchall()
+    counts = {"all": con.execute(
+        "select count(*) from words w join cards c using(identifier) where w.archived=0"
+    ).fetchone()[0], "new": con.execute(
+        "select count(*) from words w join cards c using(identifier) where w.archived=0 and c.state=0"
+    ).fetchone()[0]}
+    for name, rating in RATING_KINDS.items():
+        counts[name] = con.execute(
+            f"select count(*) from words w join cards c using(identifier) "
+            f"where w.archived=0 and {LAST_RATING} = ?", (rating,)
+        ).fetchone()[0]
+    con.close()
+    return {"items": [dict(r) for r in rows], "total": total, "counts": counts}
+
+
+@app.get("/api/word/{identifier}")
+def word(identifier: str):
+    con = db()
+    row = con.execute(
+        "select * from words w join cards c using(identifier) where w.identifier=?", (identifier,)
+    ).fetchone()
+    con.close()
+    if not row:
+        raise HTTPException(404, "no such word")
+    return card_payload(row, "kanji" if row["has_kanji"] else "reading")
+
+
+# ---------- 静态资源 ----------
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(STATIC, "index.html"))
+
+
+app.mount("/audio", StaticFiles(directory=AUDIO), name="audio")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

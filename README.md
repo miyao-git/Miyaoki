@@ -1,0 +1,89 @@
+# monokakido 背词
+
+基于「辞書 by 物書堂」书签导出的本地背词应用。词典内容加密拿不到，所以读音 / 释义 / 例句 / 发音
+全部来自开源数据和 TTS，卡片按「问题 → 词形 → 日语例句 → 日文释义 → 中文释义」五层渐进披露。
+
+## 目录
+
+```
+extract_bookmarks.py     书签导出（物書堂 sqlite -> bookmarks.json/csv）
+bookmarks.json           书签导出结果（不入库，可随时重新导出）
+sources/                 开源数据源（构建期用，不入库）
+  tomoshi.db             Tomoshi 开放数据层（释义、词频、JLPT、辨析）
+  tatoeba/               Tatoeba 日语句子 + 译文链接（只用来挑例句，不显示译文）
+  kanjium/accents.txt    音调数据（备用，目前没用到）
+tools/                   构建管线
+  build_dict.py          书签 + Tomoshi -> data/build/dict.json
+  build_examples.py      Tatoeba -> data/build/examples.json（带高亮位置）
+  build_audio.py         open_jtalk -> data/audio/{words,examples}/*.m4a
+  build_audio_edge.py    edge-tts -> data/audio/{words_edge,examples_edge}/*.mp3（优先使用）
+  build_db.py            汇总进 data/app.db（增量，保留复习进度）
+  build_all.py           一条命令跑上面四步
+  run_export.py          launchd 定时任务入口（导出 + 构建）
+app/server.py            FastAPI + SQLite + FSRS
+static/                  PWA 前端（无框架）
+launchd/                 两个 launchd 任务的 plist
+data/                    app.db、audio/、build/、logs/（不入库）
+```
+
+## 运行
+
+```bash
+.venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
+```
+
+实际部署用 launchd（登录自启、崩溃自动拉起）：
+
+```bash
+cp launchd/*.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.miyao.monokakido.server.plist
+# 改完代码后重启（不带 -k 不会重启已在跑的服务）
+launchctl kickstart -kp gui/$(id -u)/com.miyao.monokakido.server
+```
+
+手机访问（Tailscale 内网 + HTTPS，iOS 装 PWA 必须 HTTPS）：
+
+```bash
+tailscale serve --bg 8765      # 持久化，重启后仍在；关掉用 tailscale serve reset
+```
+
+## 重新导出 + 增量构建
+
+```bash
+python3 extract_bookmarks.py     # 需要能读 ~/Library/.../jp.monokakido.Dictionaries（完全磁盘访问权限）
+python3 tools/build_all.py
+python3 tools/build_audio_edge.py --what all   # edge-tts 音频，可随时中断续跑
+python3 tools/build_db.py        # 重新汇总，音频路径优先用 edge 版本
+```
+
+书签里新出现的 identifier 会变成新卡片；消失的只标 `archived`，进度不丢。
+音频按 identifier / tatoeba id 缓存，没变的不会重新合成。
+
+## 背词策略
+
+- 一词一卡，FSRS 状态挂在 identifier 上，题型共享同一份记忆状态
+- 题型每次随机：漢字 / 読み / 聴解（同一张卡不会连续两次同题型）
+- 新词按词频升序引入（Tomoshi `freq_rank`，没有词频的按书签时间倒序）
+- 学习步长设成 1 天：一次一组，不逼你一天刷好几轮
+- 默认每天新词 20、复习上限 200、一组 15，可在设置里改；额度用完后首页按钮变成
+  「上限を無視してもう 1 セット」，可以突破上限继续背
+
+上限是保护机制而不是限制：FSRS 新卡前几次间隔很短，不设上限的话第一次打开就是 3580 张全到期。
+
+## 数据源与许可
+
+| 用途 | 来源 | 许可 |
+|---|---|---|
+| 读音 / 词性 / 中文释义 / 日文释义 / 辨析 / 词频 | [Tomoshi 开放数据层](https://github.com/tomoshi-app/tomoshi-dict-data)（基于 JMdict） | CC BY-SA 4.0 |
+| 日语例句 | [Tatoeba](https://tatoeba.org/)（部分来自公有领域的 Tanaka Corpus） | CC BY 2.0 FR |
+| 发音（备用） | [Open JTalk](https://open-jtalk.sourceforge.net/) + mei 音色 | BSD-3-Clause / CC BY 3.0 |
+| 发音（现用） | edge-tts `ja-JP-NanamiNeural`（微软在线服务，非官方接口） | 需自行确认服务条款 |
+| 音调（备用） | [Kanjium](https://github.com/mifunetoshiro/kanjium) | CC BY-SA 4.0 |
+
+释义和例句都不是大辞泉原文，义项划分也不会一一对应。
+
+## 已知限制
+
+- 约 30% 的词没有例句，卡片会跳过例句层
+- 35 条书签在开源数据里找不到（复合词、连语、固有名词），走「補充待ち」队列手工补
+- edge-tts 是在线服务，批量生成要限速（并发 2–3 + 间隔 + 退避重试），中断后可直接续跑

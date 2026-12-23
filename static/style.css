@@ -1,0 +1,181 @@
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --bg: #12141a;
+  --card: #1b1e26;
+  --card2: #232733;
+  --line: #2e3340;
+  --fg: #e8eaf0;
+  --dim: #9aa1b2;
+  --accent: #7c9cff;
+  --warn: #ffb454;
+  --good: #6fcf97;
+  --bad: #ff6b6b;
+  --mark: #ffd866;
+  --radius: 16px;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --card2: #f0f2f6; --line: #dfe3ea;
+    --fg: #1a1d24; --dim: #6b7280; --accent: #3b5bdb; --mark: #e6b800;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+body {
+  font: 16px/1.6 -apple-system, "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overscroll-behavior: none;
+}
+#app { max-width: 720px; margin: 0 auto; padding: 14px 14px 40px; min-height: 100%; }
+/* 学习页用「应用外壳」结构：顶栏 / 评分栏是 flex 定高项，中间独立滚动。
+   不用 position:fixed（iOS Safari 页面不足一屏时贴的是布局视口底部），
+   也不用 sticky 套 flex（WebKit 上不稳）。
+   外壳高度直接等于 100dvh，安全区只在外壳内部用 padding 处理一次，
+   避免「外壳高度减安全区 + body padding 再减一次」导致评分栏悬空。 */
+html.studymode, body.studymode { overflow: hidden; height: 100%; }
+body.studymode { padding: 0; }
+#app.study {
+  display: flex; flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: calc(14px + var(--sat)) 16px 0;
+}
+/* iOS standalone（加到主屏幕）：100dvh 只有 894（屏幕 956 减去状态栏 62），
+   要贴到真正的屏幕底边必须用 100vh。Safari 标签页里 dvh 才等于可见区。 */
+html.standalone.studymode, body.standalone.studymode { height: 100vh; }
+html.standalone #app.study { height: 100vh; }
+#app.study .topbar { position: static; flex: none; }
+.scroller {
+  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain; padding-bottom: 14px;
+}
+.boot { color: var(--dim); text-align: center; padding: 60px 0; }
+h1 { font-size: 20px; margin: 6px 0 14px; }
+h2 { font-size: 15px; margin: 0 0 8px; color: var(--dim); font-weight: 600; }
+button, .btn {
+  font: inherit; color: var(--fg); background: var(--card2); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px 16px; min-height: 48px; cursor: pointer;
+}
+button:active { transform: scale(.98); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.ghost { background: transparent; }
+button.small { min-height: 36px; padding: 6px 10px; font-size: 14px; }
+button:disabled { opacity: .5; }
+.row { display: flex; gap: 10px; align-items: center; }
+.row.wrap { flex-wrap: wrap; }
+.grow { flex: 1; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+.today { display: flex; gap: 10px; margin-bottom: 14px; }
+.today > div { flex: 1; text-align: center; }
+.today b { display: block; font-size: 32px; line-height: 1.2; }
+.today span { color: var(--dim); font-size: 13px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tabs button { flex: 1 1 calc(33.333% - 8px); min-height: 46px; padding: 6px 4px; font-size: 13px; }
+.tabs button.on { border-color: var(--accent); color: var(--accent); }
+.chip { display: inline-block; font-size: 12px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
+.chip.mode { color: var(--accent); border-color: var(--accent); }
+.dim { color: var(--dim); }
+.small { font-size: 13px; }
+a { color: var(--accent); }
+
+/* 首页：开始卡片更大，三个入口等高 */
+.startcard { padding: 18px; }
+#start {
+  width: 100%; min-height: 78px;
+  font-size: 20px; font-weight: 600; border-radius: 18px;
+}
+.startcard .progress-line { margin-top: 12px; text-align: center; line-height: 1.7; }
+.nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.nav button {
+  width: 100%; height: 100%; min-height: 64px; padding: 10px 4px; font-size: 13px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.nav button b { font-size: 17px; line-height: 1.3; }
+
+/* 顶部：常驻置顶，不随页面滚动 */
+.topbar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--bg); padding: 8px 0; margin-bottom: 10px;
+}
+.progress { flex: 1; height: 6px; background: var(--card2); border-radius: 3px; overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--accent); }
+
+/* 底部：评分常驻。
+   按钮要落在安全区里（Face ID 机型底部安全区 = 34pt，home indicator），
+   否则离底边只有 8pt 时，屏幕圆角（iPhone 17 实测 62pt）会横向切掉约 31pt。
+   Safari 标签页里安全区是 0，退化成 8pt，按钮贴着可见区底边。 */
+.bottombar {
+  flex: none; z-index: 10;
+  background: var(--bg); border-top: 1px solid var(--line);
+  padding: 6px 0 calc(8px + var(--sab));
+}
+.hint { text-align: center; color: var(--dim); font-size: 13px; padding: 2px 0 8px; min-height: 20px; }
+.rates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.rates button { padding: 14px 2px; font-size: 15px; font-weight: 600; }
+.rates .r1 { border-color: var(--bad); }
+.rates .r2 { border-color: var(--warn); }
+.rates .r3 { border-color: var(--good); }
+.rates .r4 { border-color: var(--accent); }
+
+/* 卡片内容 */
+.question { text-align: center; padding: 34px 8px 26px; }
+.question .big { font-size: 44px; line-height: 1.35; font-weight: 600; }
+.question .big.sentence { font-size: 24px; line-height: 1.8; }
+.question .sub { color: var(--dim); margin-top: 10px; }
+.blank { display: inline-block; min-width: 2.2em; border-bottom: 3px solid var(--accent); color: transparent; padding: 0 4px; }
+.layer { animation: fade .22s ease-out; }
+@keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.wordline { font-size: 34px; line-height: 1.5; text-align: center; font-weight: 600; }
+.wordline rt { font-size: 15px; color: var(--dim); font-weight: 400; }
+.reading { text-align: center; font-size: 18px; color: var(--dim); margin-top: 2px; }
+.example { font-size: 19px; line-height: 1.9; }
+.example button { margin-left: 6px; vertical-align: middle; }
+.example + .example { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+mark { background: none; color: var(--mark); font-weight: 600; }
+.jpn-def { font-size: 17px; line-height: 2; }
+.jpn-def rt { font-size: 12px; color: var(--dim); }
+.jpn-def + .jpn-def { margin-top: 8px; }
+.sense { margin: 6px 0; }
+.sense .pos { color: var(--dim); font-size: 13px; margin-right: 6px; }
+.sense .note { color: var(--warn); font-size: 13px; }
+details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+summary { cursor: pointer; color: var(--dim); }
+.extra { margin-top: 10px; font-size: 14px; line-height: 1.8; }
+.extra .k { color: var(--dim); }
+
+/* 弹层 */
+.sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 20; }
+.sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto; }
+textarea, input, select {
+  width: 100%; font: inherit; color: var(--fg); background: var(--card2);
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 6px;
+}
+textarea { min-height: 90px; resize: vertical; }
+label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
+#toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); background: #000c; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; }
+#toast.on { opacity: 1; }
+
+/* 単語一覧 */
+.search { margin-bottom: 10px; }
+.search input { margin-top: 0; }
+.wl { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.wl:last-child { border-bottom: none; }
+.wl .main { flex: 1; min-width: 0; }
+.wl .hl { font-size: 17px; font-weight: 600; }
+.wl .rd { font-size: 13px; color: var(--dim); }
+.wl .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.chip.rated { color: var(--fg); }
+.chip.r1 { border-color: var(--bad); }
+.chip.r2 { border-color: var(--warn); }
+.chip.r3 { border-color: var(--good); }
+.chip.r4 { border-color: var(--accent); }
+.item { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.item:last-child { border-bottom: none; }
+.item .hl { font-size: 18px; font-weight: 600; }
+.dbg {
+  position: fixed; left: 8px; top: 70px; z-index: 60; pointer-events: none;
+  background: rgba(0,0,0,.88); color: #7dff7d; border-radius: 8px; padding: 8px 10px;
+  font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: nowrap;
+}

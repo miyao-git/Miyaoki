@@ -1,0 +1,593 @@
+/* 単語帳フロント：フレームワークなし、ビューは ホーム / 学習 / 補充待ち / 報告 / 設定 */
+const $ = (s, r = document) => r.querySelector(s);
+const app = $('#app');
+const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function api(path, opts) {
+  const r = await fetch(path, {
+    headers: { 'content-type': 'application/json' },
+    ...opts,
+    body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 1800);
+}
+
+/* ---------- 描画パーツ ---------- */
+const rubyHTML = segs => segs.map(s =>
+  s.r ? `<ruby>${esc(s.t)}<rt>${esc(s.r)}</rt></ruby>` : esc(s.t)).join('');
+
+const tokensHTML = (tokens, text) => tokens
+  ? tokens.map(t => t.reading ? `<ruby>${esc(t.text)}<rt>${esc(t.reading)}</rt></ruby>` : esc(t.text)).join('')
+  : esc(text);
+
+const MODE_LABEL = { kanji: '漢字', reading: '読み', audio: '聴解' };
+const LAYER_LABEL = { word: '表記', examples: '例文', jpn: '日本語の意味', zh: '中国語の意味' };
+
+function exampleHTML(e) {
+  let html;
+  const m = e.matched;
+  const p = m ? e.ja.indexOf(m) : -1;
+  html = p >= 0
+    ? esc(e.ja.slice(0, p)) + `<mark>${esc(m)}</mark>` + esc(e.ja.slice(p + m.length))
+    : esc(e.ja);
+  const btn = e.audio ? `<button class="small ghost" data-play="/${e.audio}">🔊</button>` : '';
+  return `<div class="example">${html}${btn}</div>`;
+}
+
+function sensesHTML(senses) {
+  return senses.map((s, i) => `
+    <div class="sense"><span class="dim">${i + 1}.</span>
+      ${(s.pos || []).map(p => `<span class="pos">${esc(p)}</span>`).join('')}
+      ${esc((s.zh || []).join('；'))}
+      ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
+    </div>`).join('');
+}
+
+function extrasHTML(e) {
+  if (!e) return '';
+  const out = [];
+  if (e.variant_note) {
+    const v = e.variant_note;
+    out.push(`<div><span class="k">表記</span> ` +
+      (v.forms || []).map(f => `<b>${esc(f.form)}</b>：${esc(f.note)}`).join('<br>') +
+      (v.recommend ? `<br><span class="k">推奨</span> ${esc(v.recommend)}` : '') + `</div>`);
+  }
+  if (e.verb_pairs && e.verb_pairs.length) {
+    out.push(e.verb_pairs.map(p => `<div><span class="k">自他</span> ` +
+      `${esc(p.vi_display)}（${esc(p.vi_example)}）／${esc(p.vt_display)}（${esc(p.vt_example)}）` +
+      (p.note ? `<br>${esc(p.note)}` : '') + `</div>`).join(''));
+  }
+  if (e.relations && e.relations.items) {
+    out.push(`<div><span class="k">類義</span> ` + e.relations.items.map(it =>
+      `<b>${esc(it.word)}</b>${it.reading ? `（${esc(it.reading)}）` : ''}` +
+      `${it.formality ? `[${esc(it.formality)}]` : ''}：${esc(it.note || '')}`).join('<br>') +
+      (e.relations.summary ? `<br><span class="k">まとめ</span> ${esc(e.relations.summary)}` : '') + `</div>`);
+  }
+  if (e.contrast && e.contrast.length) {
+    out.push(e.contrast.map(c => `<div><span class="k">対訳</span> 「${esc(c.cn)}」→ ` +
+      `<b>${esc(c.ja)}</b>${c.reading ? `（${esc(c.reading)}）` : ''}` +
+      `${c.register ? `[${esc(c.register)}]` : ''}：${esc(c.note || '')}` +
+      (c.collocation ? `<br><span class="k">連語</span> ${esc(c.collocation)}` : '') + `</div>`).join(''));
+  }
+  if (!out.length) return '';
+  return `<details><summary>もっと見る（使い分け・自他・対訳）</summary><div class="extra">${out.join('')}</div></details>`;
+}
+
+/* ---------- 音声 ---------- */
+let audioEl;
+function play(src) {
+  if (!src) return;
+  if (!audioEl) audioEl = new Audio();
+  audioEl.src = src;
+  audioEl.play().catch(() => {});
+}
+
+/* ---------- 调试：?debug=1 或在首页连点标题 5 次开启（PWA 里没有地址栏） ---------- */
+const debugOn = () => new URLSearchParams(location.search).has('debug')
+  || localStorage.getItem('monokakido_debug') === '1';
+function debugPanel() {
+  if (!debugOn()) return '';
+  const p = document.createElement('div');
+  p.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:100dvh';
+  document.body.appendChild(p);
+  const dvh = p.offsetHeight;
+  p.style.height = '100vh';
+  const vh = p.offsetHeight;
+  p.style.height = 'auto';
+  p.style.paddingBottom = 'env(safe-area-inset-bottom)';
+  const sab = parseFloat(getComputedStyle(p).paddingBottom) || 0;
+  p.style.paddingBottom = '0';
+  p.style.paddingTop = 'env(safe-area-inset-top)';
+  const sat = parseFloat(getComputedStyle(p).paddingTop) || 0;
+  p.remove();
+  const bar = document.querySelector('.bottombar');
+  const r = bar ? bar.getBoundingClientRect() : null;
+  const appEl = document.querySelector('#app');
+  const lines = [
+    `innerHeight ${window.innerHeight}`,
+    `clientHeight ${document.documentElement.clientHeight}`,
+    `visualViewport ${window.visualViewport ? Math.round(window.visualViewport.height) : '-'}`,
+    `100dvh ${dvh} / 100vh ${vh}`,
+    `safe-area top ${sat} / bottom ${sab}`,
+    `bar bottom ${r ? Math.round(r.bottom) : '-'} / top ${r ? Math.round(r.top) : '-'}`,
+    `app h ${appEl ? Math.round(appEl.getBoundingClientRect().height) : '-'}`,
+    `body h ${Math.round(document.body.getBoundingClientRect().height)}`,
+    `screen ${screen.height} dpr ${window.devicePixelRatio}`,
+    `standalone ${navigator.standalone === true}`,
+  ];
+  return `<div class="dbg">${lines.join('<br>')}</div>`;
+}
+
+/* ---------- 视图切换：学习页锁住整页滚动，其余页面正常滚动 ---------- */
+function setMode(study) {
+  app.className = study ? 'study' : '';
+  document.documentElement.classList.toggle('studymode', study);
+  document.body.classList.toggle('studymode', study);
+  if (!study) app.onclick = null;   // 学习页的「点空白披露」不能带到别的页面
+}
+
+/* ---------- ホーム ---------- */
+async function viewHome() {
+  S.view = 'home';
+  setMode(false);
+  const h = await api('/api/home');
+  const nothing = h.due === 0 && h.new_left === 0;
+  app.innerHTML = `
+    <h1>単語帳</h1>
+    <div class="card startcard">
+      <div class="today">
+        <div><b>${h.due}</b><span>復習待ち</span></div>
+        <div><b>${h.new_left}</b><span>新規の残り</span></div>
+      </div>
+      <button class="primary" id="start">
+        ${nothing ? '上限を無視してもう 1 セット' : `スタート（${h.settings.session_size} 枚）`}
+      </button>
+      <div class="dim small progress-line">新規 ${h.new_today} / ${h.settings.new_per_day}　・　復習 ${h.reviews_today} / ${h.settings.review_cap}　・　未学習 ${h.new_total} 語　・　学習 ${h.active_days} 日</div>
+    </div>
+    <div class="nav">
+      <button data-go="pending">補充待ち<br><b>${h.pending_total}</b></button>
+      <button data-go="feedback">報告<br><b>${h.open_feedback}</b></button>
+      <button data-go="words">単語一覧<br><b>${h.total_words}</b></button>
+      <button data-go="settings">設定</button>
+    </div>`;
+  $('#start').onclick = () => startSession();
+  app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  // 连点标题 5 次开关调试面板
+  let taps = 0, tapTimer;
+  $('h1').onclick = () => {
+    taps++;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => { taps = 0; }, 1500);
+    if (taps >= 5) {
+      taps = 0;
+      const on = debugOn();
+      localStorage.setItem('monokakido_debug', on ? '0' : '1');
+      toast(on ? 'デバッグ表示 OFF' : 'デバッグ表示 ON');
+    }
+  };
+}
+
+async function startSession() {
+  const n = (await api('/api/home')).settings.session_size;
+  let r = await api(`/api/session?n=${n}`);
+  // 今天的额度用完了就无视上限再来一组
+  if (!r.cards.length) r = await api(`/api/session?n=${n}&extra=1`);
+  if (!r.cards.length) return toast('カードがありません');
+  S.cards = r.cards;
+  S.i = 0;
+  S.dueLeft = r.due_left;
+  renderCard();
+}
+
+function go(view) {
+  if (view === 'pending') return viewPending(S.pendingKind);
+  if (view === 'feedback') return viewFeedback();
+  if (view === 'settings') return viewSettings();
+  if (view === 'words') return viewWords();
+  viewHome();
+}
+
+/* ---------- 学習 ---------- */
+function layersOf(c) {
+  const L = [{ key: 'word' }];
+  if (c.examples.length) L.push({ key: 'examples' });
+  if (c.jpn_defs.length) L.push({ key: 'jpn' });
+  if (c.senses.length) L.push({ key: 'zh' });
+  return L;
+}
+
+function questionHTML(c) {
+  if (c.mode === 'audio') {
+    return `<div class="big">🔊</div><div class="sub">発音を聞いて答える</div>
+            <button class="small ghost" data-play="/${c.audio}">もう一度</button>`;
+  }
+  if (c.mode === 'kanji') return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>`;
+  return `<div class="big">${esc(c.reading)}</div><div class="sub">漢字と意味は？</div>`;
+}
+
+function layerHTML(c, key) {
+  if (key === 'word') {
+    const body = c.ruby && c.ruby.length ? rubyHTML(c.ruby) : esc(c.primary_form);
+    return `<div class="card layer">
+      <div class="wordline">${body}</div>
+      <div class="reading">${esc(c.reading)} ${c.audio ? `<button class="small ghost" data-play="/${c.audio}">🔊</button>` : ''}</div>
+      <div class="row wrap" style="justify-content:center;margin-top:6px">
+        ${c.jlpt ? `<span class="chip">${esc(c.jlpt)}</span>` : ''}
+        ${c.freq_rank ? `<span class="chip">頻度 ${c.freq_rank}</span>` : ''}
+        ${c.is_new ? '<span class="chip">新規</span>' : `<span class="chip">学習 ${c.reps} 回</span>`}
+      </div></div>`;
+  }
+  if (key === 'examples') {
+    return `<div class="card layer"><h2>例文</h2>${c.examples.map(exampleHTML).join('')}</div>`;
+  }
+  if (key === 'jpn') {
+    return `<div class="card layer"><h2>日本語の意味</h2>` +
+      c.jpn_defs.map((d, i) =>
+        `<div class="jpn-def"><span class="dim">${i + 1}.</span> ${tokensHTML(d.tokens, d.text)}</div>`).join('') + `</div>`;
+  }
+  if (key === 'zh') {
+    return `<div class="card layer"><h2>中国語の意味</h2>${sensesHTML(c.senses)}${extrasHTML(c.extras)}</div>`;
+  }
+  return '';
+}
+
+function renderCard() {
+  S.view = 'study';
+  setMode(true);
+  const c = S.cards[S.i];
+  S.layer = 0;
+  S.t0 = Date.now();
+  drawCard();
+  const sc = $('#scroller');
+  if (sc) sc.scrollTop = 0;
+  if (c.mode === 'audio' && c.audio) play('/' + c.audio);
+}
+
+function drawCard() {
+  const c = S.cards[S.i];
+  const layers = layersOf(c);
+  const done = S.layer >= layers.length;
+  const pct = Math.round((S.i / S.cards.length) * 100);
+  app.innerHTML = `
+    <div class="topbar">
+      <button class="small ghost" id="quit">‹ ホーム</button>
+      <div class="progress"><i style="width:${pct}%"></i></div>
+      <span class="dim small">${S.i + 1}/${S.cards.length}</span>
+      <span class="chip mode">${MODE_LABEL[c.mode] || c.mode}</span>
+      <button class="small ghost" id="flag">⚑</button>
+    </div>
+    <div class="scroller" id="scroller">
+      <div class="question card">${questionHTML(c)}</div>
+      ${layers.slice(0, S.layer).map(l => layerHTML(c, l.key)).join('')}
+    </div>
+    <div class="bottombar">
+      <div class="hint">${done ? 'すべて表示済み' : `画面をタップで次へ：${LAYER_LABEL[layers[S.layer].key]}`}</div>
+      <div class="rates">
+        <button class="r1" data-rate="1">忘れた</button>
+        <button class="r2" data-rate="2">むずかしい</button>
+        <button class="r3" data-rate="3">できた</button>
+        <button class="r4" data-rate="4">かんたん</button>
+      </div>
+    </div>`;
+
+  $('#quit').onclick = () => viewHome();
+  $('#flag').onclick = e => { e.stopPropagation(); openFeedback(c); };
+  app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
+    e.stopPropagation(); play(b.dataset.play);
+  });
+  app.querySelectorAll('[data-rate]').forEach(b => b.onclick = e => {
+    e.stopPropagation(); rate(+b.dataset.rate);
+  });
+  // 空白でもカードでも、次の層を出す（ボタン・リンク・details・顶栏・底栏は除く）
+  app.onclick = e => {
+    if (e.target.closest('button, a, summary, details, input, textarea, select, .topbar, .bottombar')) return;
+    nextLayer();
+  };
+  if (debugOn()) app.insertAdjacentHTML('beforeend', debugPanel());
+}
+
+function nextLayer() {
+  const c = S.cards[S.i];
+  const layers = layersOf(c);
+  if (S.layer >= layers.length) return;
+  const key = layers[S.layer].key;
+  S.layer++;
+  drawCard();
+  const sc = $('#scroller');
+  if (sc && sc.lastElementChild) sc.lastElementChild.scrollIntoView({ block: 'nearest' });
+  if (key === 'word' && c.audio) play('/' + c.audio);
+  if (key === 'examples' && c.examples[0] && c.examples[0].audio) play('/' + c.examples[0].audio);
+}
+
+async function rate(rating) {
+  const c = S.cards[S.i];
+  try {
+    await api('/api/review', {
+      method: 'POST',
+      body: { identifier: c.identifier, rating, mode: c.mode, duration_ms: Date.now() - S.t0 },
+    });
+  } catch (e) {
+    return toast('保存に失敗：' + e.message);
+  }
+  S.i++;
+  if (S.i >= S.cards.length) return viewDone();
+  renderCard();
+}
+
+function viewDone() {
+  S.view = 'done';
+  setMode(false);
+  const news = S.cards.filter(c => c.is_new).length;
+  app.innerHTML = `
+    <h1>セット完了</h1>
+    <div class="card">
+      <div>全 ${S.cards.length} 枚（新規 ${news} 枚）</div>
+      <div class="dim small" style="margin-top:6px">残り ${S.dueLeft} 枚が復習待ち</div>
+      <div class="row" style="margin-top:14px">
+        <button class="grow" id="home">ホーム</button>
+        <button class="grow primary" id="again">もう 1 セット</button>
+      </div>
+    </div>`;
+  $('#home').onclick = () => viewHome();
+  $('#again').onclick = () => startSession();
+}
+
+/* ---------- 報告 ---------- */
+function sheet(html) {
+  const el = document.createElement('div');
+  el.className = 'sheet';
+  el.innerHTML = `<div>${html}</div>`;
+  document.body.appendChild(el);
+  el.onclick = e => { if (e.target === el) el.remove(); };
+  return el;
+}
+
+function openFeedback(c) {
+  const el = sheet(`
+    <h2>問題を報告</h2>
+    <div class="dim small">${esc(c.headline)}</div>
+    <label>どの部分
+      <select id="fb-layer">
+        <option value="word">表記・読み</option>
+        <option value="examples">例文</option>
+        <option value="jpn">日本語の意味</option>
+        <option value="zh">中国語の意味</option>
+        <option value="audio">発音</option>
+        <option value="other">その他</option>
+      </select>
+    </label>
+    <label>メモ（任意）<textarea id="fb-note" placeholder="例：読みが違う／例文が別の語"></textarea></label>
+    <div class="row" style="margin-top:14px">
+      <button class="grow ghost" id="fb-cancel">キャンセル</button>
+      <button class="grow primary" id="fb-save">記録</button>
+    </div>`);
+  $('#fb-cancel', el).onclick = () => el.remove();
+  $('#fb-save', el).onclick = async () => {
+    await api('/api/feedback', {
+      method: 'POST',
+      body: { identifier: c.identifier, layer: $('#fb-layer', el).value, note: $('#fb-note', el).value.trim() || null },
+    });
+    el.remove();
+    toast('記録しました');
+  };
+}
+
+async function viewFeedback() {
+  S.view = 'feedback';
+  setMode(false);
+  const r = await api('/api/feedback?resolved=0');
+  app.innerHTML = `
+    <div class="topbar"><button class="small ghost" data-go="home">‹ ホーム</button><h1 style="margin:0">報告</h1></div>
+    <div class="card">${r.items.length ? r.items.map(it => `
+      <div class="item">
+        <div class="hl">${esc(it.headline || it.identifier)}</div>
+        <div class="dim small">${esc(it.layer || '')} · ${esc((it.created_at || '').slice(0, 16).replace('T', ' '))}</div>
+        ${it.note ? `<div>${esc(it.note)}</div>` : ''}
+        <div class="row" style="margin-top:8px">
+          <a class="btn small" href="mkdictionaries:///?text=${encodeURIComponent(it.headline || '')}">物書堂で調べる</a>
+          <button class="small" data-resolve="${it.id}">解決済み</button>
+        </div>
+      </div>`).join('') : '<div class="dim">未処理の報告はありません</div>'}
+    </div>`;
+  app.querySelector('[data-go]').onclick = () => viewHome();
+  app.querySelectorAll('[data-resolve]').forEach(b => b.onclick = async () => {
+    await api(`/api/feedback/${b.dataset.resolve}/resolve`, { method: 'POST' });
+    viewFeedback();
+  });
+}
+
+/* ---------- 補充待ち ---------- */
+async function viewPending(kind) {
+  S.view = 'pending';
+  setMode(false);
+  S.pendingKind = kind;
+  const r = await api(`/api/pending?kind=${kind}&limit=60`);
+  app.innerHTML = `
+    <div class="topbar"><button class="small ghost" id="back">‹ ホーム</button><h1 style="margin:0">補充待ち</h1></div>
+    <div class="tabs">
+      <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}">辞書なし</button>
+      <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}">例文なし</button>
+    </div>
+    <div class="dim small" style="margin-bottom:8px">全 ${r.total} 件</div>
+    <div class="card">${r.items.map(it => `
+      <div class="item">
+        <div class="hl">${esc(it.headline)}</div>
+        <div class="dim small">${esc(it.reading)} ${it.fb ? `· 報告 ${it.fb} 件` : ''}</div>
+        <div class="row wrap" style="margin-top:8px">
+          ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">🔊</button>` : ''}
+          <a class="btn small" href="${esc(it.monokakido)}">物書堂で調べる</a>
+          <button class="small" data-edit="${it.identifier}">内容を追加</button>
+        </div>
+      </div>`).join('') || '<div class="dim">なし</div>'}
+    </div>`;
+  $('#back').onclick = () => viewHome();
+  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => viewPending(b.dataset.kind));
+  app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
+  app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+    openManual(r.items.find(x => x.identifier === b.dataset.edit));
+  });
+}
+
+function openManual(it) {
+  const m = it.manual || {};
+  const join = k => (m[k] || []).map(x => x.zh ? x.zh.join('；') : (x.text || x.ja || '')).join('\n');
+  const el = sheet(`
+    <h2>内容を追加</h2>
+    <div class="dim small">${esc(it.headline)}</div>
+    <label>中国語の意味（1 行 1 件）<textarea id="m-zh">${esc(join('senses'))}</textarea></label>
+    <label>日本語の意味（1 行 1 件）<textarea id="m-jpn">${esc(join('jpn_defs'))}</textarea></label>
+    <label>例文（1 行 1 件）<textarea id="m-ex">${esc(join('examples'))}</textarea></label>
+    <div class="row" style="margin-top:14px">
+      <button class="grow ghost" id="m-cancel">キャンセル</button>
+      <button class="grow primary" id="m-save">保存</button>
+    </div>`);
+  const lines = v => v.split('\n').map(s => s.trim()).filter(Boolean);
+  $('#m-cancel', el).onclick = () => el.remove();
+  $('#m-save', el).onclick = async () => {
+    await api('/api/manual', {
+      method: 'POST',
+      body: {
+        identifier: it.identifier,
+        senses: lines($('#m-zh', el).value),
+        jpn_defs: lines($('#m-jpn', el).value),
+        examples: lines($('#m-ex', el).value),
+      },
+    });
+    el.remove();
+    toast('保存しました');
+    viewPending(S.pendingKind);
+  };
+}
+
+/* ---------- 単語一覧 ---------- */
+const W_TABS = [['all', 'すべて'], ['new', '未学習'], ['r1', '忘れた'], ['r2', 'むずかしい'],
+                ['r3', 'できた'], ['r4', 'かんたん']];
+const RATING_LABEL = { 1: '忘れた', 2: 'むずかしい', 3: 'できた', 4: 'かんたん' };
+
+async function viewWords(append) {
+  S.view = 'words';
+  setMode(false);
+  if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
+  const keepFocus = document.activeElement && document.activeElement.id === 'wq';
+  const offset = append ? S.witems.length : 0;
+  const r = await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
+  S.witems = append ? S.witems.concat(r.items) : r.items;
+  app.innerHTML = `
+    <div class="topbar"><button class="small ghost" id="back">‹ ホーム</button><h1 style="margin:0">単語一覧</h1></div>
+    <div class="search"><input id="wq" type="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
+    <div class="tabs">${W_TABS.map(([k, label]) =>
+      `<button data-kind="${k}" class="${k === S.wkind ? 'on' : ''}">${label}<br><span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
+    <div class="dim small" style="margin-bottom:8px">${r.total} 件</div>
+    <div class="card">${S.witems.map(it => `
+      <div class="wl" data-id="${it.identifier}">
+        <div class="main">
+          <div class="hl">${esc(it.headline)}</div>
+          <div class="rd">${esc(it.reading)}</div>
+          <div class="chips">
+            ${it.jlpt ? `<span class="chip">${esc(it.jlpt)}</span>` : ''}
+            ${it.freq_rank ? `<span class="chip">頻度 ${it.freq_rank}</span>` : ''}
+            ${it.last_rating
+              ? `<span class="chip rated r${it.last_rating}">${RATING_LABEL[it.last_rating]}・${it.reps} 回</span>`
+              : '<span class="chip">未学習</span>'}
+            ${it.has_example ? '' : '<span class="chip">例文なし</span>'}
+            ${it.status === 'no_dict' ? '<span class="chip">辞書なし</span>' : ''}
+          </div>
+        </div>
+        ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">🔊</button>` : ''}
+      </div>`).join('') || '<div class="dim">該当なし</div>'}
+    </div>
+    ${S.witems.length < r.total ? '<button id="more" style="width:100%">もっと表示</button>' : ''}`;
+
+  $('#back').onclick = () => viewHome();
+  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.wkind = b.dataset.kind; viewWords(); });
+  app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play); });
+  app.querySelectorAll('.wl').forEach(row => row.onclick = () => openWord(row.dataset.id));
+  const more = $('#more');
+  if (more) more.onclick = () => viewWords(true);
+  const input = $('#wq');
+  let timer;
+  input.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { S.wq = input.value; viewWords(); }, 300);
+  };
+  if (keepFocus) {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+}
+
+async function openWord(identifier) {
+  const c = await api('/api/word/' + identifier);
+  const keys = ['word', 'examples', 'jpn', 'zh'].filter(k =>
+    k === 'word' ||
+    (k === 'examples' && c.examples.length) ||
+    (k === 'jpn' && c.jpn_defs.length) ||
+    (k === 'zh' && c.senses.length));
+  const el = sheet(`
+    <div class="row">
+      <div class="grow"><b>${esc(c.headline)}</b></div>
+      <button class="small ghost" id="w-flag">⚑</button>
+    </div>
+    ${keys.map(k => layerHTML(c, k)).join('')}
+    <div class="row" style="margin-top:6px">
+      <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(c.primary_form)}">物書堂で調べる</a>
+      <button class="small grow" id="w-close">閉じる</button>
+    </div>`);
+  el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
+  $('#w-close', el).onclick = () => el.remove();
+  $('#w-flag', el).onclick = () => { el.remove(); openFeedback(c); };
+}
+
+/* ---------- 設定 ---------- */
+async function viewSettings() {
+  S.view = 'settings';
+  setMode(false);
+  const s = (await api('/api/home')).settings;
+  app.innerHTML = `
+    <div class="topbar"><button class="small ghost" id="back">‹ ホーム</button><h1 style="margin:0">設定</h1></div>
+    <div class="card">
+      <label>1 日の新規の上限<input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"></label>
+      <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
+      <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
+      <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
+      <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
+      <div class="dim small" style="margin-top:10px">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、
+      上限がないと初回に全 3580 枚が期限切れになります。いつでも変更できます。</div>
+    </div>`;
+  $('#back').onclick = () => viewHome();
+  $('#save').onclick = async () => {
+    await api('/api/settings', {
+      method: 'POST',
+      body: {
+        new_per_day: +$('#s-new').value,
+        review_cap: +$('#s-rev').value,
+        session_size: +$('#s-size').value,
+        desired_retention: +$('#s-ret').value,
+      },
+    });
+    toast('保存しました');
+    viewHome();
+  };
+}
+
+/* ---------- 起動 ---------- */
+if (navigator.standalone === true
+    || window.matchMedia('(display-mode: standalone)').matches
+    || new URLSearchParams(location.search).has('standalone')) {
+  document.documentElement.classList.add('standalone');
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+viewHome().catch(e => { app.innerHTML = `<div class="boot">エラー：${esc(e.message)}</div>`; });

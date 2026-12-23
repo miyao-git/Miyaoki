@@ -1,0 +1,14 @@
+# 数据与构建产物（可重新生成，体积大）
+sources/
+data/
+bookmarks.json
+bookmarks.csv
+
+# 环境
+.venv/
+__pycache__/
+*.pyc
+
+# 临时
+.scratch/
+.DS_Store

@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""用 edge-tts 批量生成单词 / 例句音频。
+
+  data/audio/words_edge/<identifier>.mp3
+  data/audio/examples_edge/<tatoeba_id>.mp3
+
+带缓存（已存在就跳过）、限速（并发 + 每次请求间隔）、失败退避重试，
+可以随时中断再续跑。build_db.py 会优先用这里的文件，没有才回退到 open_jtalk。
+
+  .venv/bin/python tools/build_audio_edge.py --what all
+"""
+import argparse
+import asyncio
+import json
+import os
+import sqlite3
+import sys
+import time
+
+import edge_tts
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import APP_DB, AUDIO
+
+VOICE = "ja-JP-NanamiNeural"
+
+
+def collect(db, what):
+    con = sqlite3.connect(db)
+    con.row_factory = sqlite3.Row
+    jobs = []
+    if what in ("words", "all"):
+        for r in con.execute(
+            "select identifier, tts_text, tts_source, primary_form, reading from words where archived=0"
+        ):
+            # open_jtalk 读不对的词（只能喂假名 / fallback）直接用假名读音，避免换引擎后读错
+            text = r["reading"] if r["tts_source"] in ("kana", "fallback") else (r["tts_text"] or r["primary_form"])
+            jobs.append(("words_edge", r["identifier"], text))
+    if what in ("examples", "all"):
+        seen = set()
+        for (ex,) in con.execute("select examples from words where has_example=1 and archived=0"):
+            for e in json.loads(ex or "[]"):
+                if e.get("id") and e["id"] not in seen:
+                    seen.add(e["id"])
+                    jobs.append(("examples_edge", str(e["id"]), e["ja"]))
+    con.close()
+    return jobs
+
+
+async def synth(text, out, sem, delay, retries=3):
+    async with sem:
+        for attempt in range(retries):
+            try:
+                await edge_tts.Communicate(text, VOICE).save(out)
+                if os.path.exists(out) and os.path.getsize(out) > 500:
+                    await asyncio.sleep(delay)
+                    return True
+            except Exception as e:  # 网络抖动 / 限流：退避后重试
+                err = repr(e)
+            await asyncio.sleep(delay + 3 * (attempt + 1) ** 2)
+        print(f"  失败: {text[:24]!r} ({err})", flush=True)
+        return False
+
+
+async def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default=APP_DB)
+    ap.add_argument("--out-dir", default=AUDIO)
+    ap.add_argument("--what", default="all", choices=["words", "examples", "all"])
+    ap.add_argument("--concurrency", type=int, default=2)
+    ap.add_argument("--delay", type=float, default=0.25, help="每次请求后的间隔（秒）")
+    ap.add_argument("--limit", type=int, default=0)
+    args = ap.parse_args()
+
+    jobs = collect(args.db, args.what)
+    missing = []
+    for sub, key, text in jobs:
+        path = os.path.join(args.out_dir, sub, key + ".mp3")
+        if not os.path.exists(path):
+            missing.append((path, text))
+    todo = missing[: args.limit] if args.limit else missing
+    for sub in ("words_edge", "examples_edge"):
+        os.makedirs(os.path.join(args.out_dir, sub), exist_ok=True)
+
+    print(f"共 {len(jobs)} 条，已缓存 {len(jobs)-len(missing)}，待生成 {len(missing)}"
+          + (f"（本次只跑 {len(todo)}）" if args.limit else ""), flush=True)
+    if not todo:
+        return
+    sem = asyncio.Semaphore(args.concurrency)
+    t0 = time.time()
+    done = fail = 0
+    tasks = [asyncio.create_task(synth(t, p, sem, args.delay)) for p, t in todo]
+    for i, fut in enumerate(asyncio.as_completed(tasks), 1):
+        ok = await fut
+        done += ok
+        fail += (not ok)
+        if i % 100 == 0 or i == len(todo):
+            el = time.time() - t0
+            print(f"  {i}/{len(todo)}  成功 {done} 失败 {fail}  "
+                  f"{el:.0f}s  {i/el:.1f} 条/秒  预计剩余 {(len(todo)-i)/(i/el)/60:.0f} 分钟", flush=True)
+    print(f"完成：成功 {done}，失败 {fail}", flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -1,0 +1,84 @@
+# AGENTS.md
+
+给后续会话/代理的项目上下文。动手前先读这个。
+
+## 这是什么
+
+一个本地部署的日语背词 PWA。数据来源是「辞書 by 物書堂」的书签导出（只有见出し，没有词典正文——正文是加密的）。
+读音、释义、例句、发音全部用开源数据 + TTS 补齐。用户主要在 iPhone 上通过 Tailscale 内网访问。
+
+当前数据规模：约 3580 个词，其中 99% 有中日释义、83% 有例句、100% 有发音。
+
+## 常用命令
+
+```bash
+# 运行（正式环境由 launchd 托管，见下）
+.venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
+
+# 改完代码后重启正式服务（-k 必须带，否则不会重启已在跑的进程）
+launchctl kickstart -kp gui/$(id -u)/com.miyao.monokakido.server
+
+# 重新导出书签 + 全量增量构建
+python3 extract_bookmarks.py && python3 tools/build_all.py
+
+# edge-tts 音频（可中断续跑）
+.venv/bin/python tools/build_audio_edge.py --what all
+
+# 汇总进数据库（音频路径优先用 edge 版本，没有才回退 open_jtalk）
+python3 tools/build_db.py
+```
+
+依赖装在 `.venv`（Python 3.12，uv 管理）：`fastapi uvicorn fsrs edge-tts`。
+open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`）。
+
+## 结构
+
+- `extract_bookmarks.py` — 读物書堂的 `UserData.sqlite` + headlinestore，导出 `bookmarks.json`
+- `tools/build_*.py` — 构建管线（词典内容 / 例句 / 音频 / 汇总入库），全部增量、可重复跑
+- `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`
+- `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
+- `launchd/` — 两个 plist：服务常驻 + 每 6 小时导出构建
+
+## 关键设计决定（改之前先确认要不要动）
+
+- **五层渐进披露**：问题 → 表記（汉字+振假名+读音）→ 例句 → 日本語の意味 → 中国語の意味 → 评分。
+  缺哪层跳哪层。评分按钮常驻底部，不用披露完才出现。
+- **题型**：漢字 / 読み / 聴解，每次随机，同卡不连续同型。**不要加回例句挖空**——试过，
+  没有译文时句子对答案没有约束力（用户明确否掉了）。
+- **例句不带译文**：用户不想依赖母语。
+- **FSRS 学习步长 = 1 天**（不是默认的 1 分钟/10 分钟）：一次一组，不逼一天刷好几轮。
+- **每天上限**（新词 20 / 复习 200 / 一组 15）是保护机制，不是硬限制：额度用完后首页按钮会变成
+  「上限を無視してもう 1 セット」，带 `extra=1` 突破上限。
+- **UI 全日文**，只有「中国語の意味」层里的词性标签是中文（属于该层内容，用户确认保持现状）。
+- 反馈按钮（卡片右上 ⚑）把问题写进 `feedback` 表，首页「報告」列表里处理。
+
+## 踩过的坑（别再踩）
+
+1. **`launchctl kickstart` 不带 `-k` 不会重启已运行的服务**——改完 `app/server.py` 以为生效了，其实没有。
+2. **书签导出需要完全磁盘访问权限**。我的进程（跑在 Paseo 下）有；launchd 拉起的进程没有，
+   定时导出任务要单独给 `.venv/bin/python` 指向的真实二进制授权（`~/.local/share/uv/python/.../python3.12`）。
+3. **iOS standalone（加到主屏幕）的 `100dvh` ≠ 屏幕高度**：实测屏幕 956pt 时 `100dvh` 只有 894
+   （扣掉了状态栏 62pt），`100vh` 才是 956。所以学习页外壳在 standalone 下必须用 `100vh`，
+   Safari 标签页里才用 `100dvh`（那边 dvh 正好等于可见区）。前端用 `html.standalone` 类区分。
+4. **底部控件要落在安全区里**：Face ID 机型底部安全区 34pt，屏幕圆角半径约 62pt。
+   离底边只有 8pt 时圆角会横向切掉约 31pt。现在评分栏底部内边距 = `8px + env(safe-area-inset-bottom)`，
+   离底边 42pt。
+5. **学习页是「应用外壳」结构**：顶栏 / 评分栏是 flex 定高项，中间 `.scroller` 独立滚动。
+   不要改回 `position: fixed`（iOS 页面不足一屏时贴的是布局视口底部）或 `sticky` 套 flex（WebKit 不稳）。
+6. **例句匹配必须带假名读音**：Tatoeba 里很多词只写假名（切っ掛け 0 句，きっかけ 24 句）。
+   候选表记 = 书签表记 + 词典条目全部表记 + 假名读音；假名形式的左边界要放行助词、挡住汉字。
+7. **open_jtalk 的 `-u` 用户词典无效**，而且 mei 音色在孤立短词上音调会晚一拍（標签是对的，声学实现不对）。
+   所以单词音频换成了 edge-tts。
+8. **`data/app.db` 里可能有用户自己的复习记录**，测试请用副本（`MONOKAKIDO_DB=... uvicorn ... --port 8799`），
+   不要直接往正式库写。
+
+## 调试
+
+- 首页连点标题 5 次（或 URL 加 `?debug=1`）打开设备端测量面板：innerHeight / 100dvh / 100vh /
+  safe-area / 评分栏位置 / standalone。iOS 布局问题靠这个定位，不要猜。
+- 音频试听对比页：`/static/samples.html`（同一文本的 open_jtalk vs edge-tts）。
+
+## 不要提交的东西
+
+`.gitignore` 里已经排除：`sources/`（667MB 数据源）、`data/`（数据库 + 音频 + 日志）、
+`.venv/`、`.scratch/`、`bookmarks.json/csv`（导出物，可重新生成）。只提交代码和配置。
