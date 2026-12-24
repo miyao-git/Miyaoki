@@ -121,8 +121,10 @@ def reachable(url=URL, timeout=5):
     """端点通不通。VPS 上跑合并时 magpie 在 Mac 本地，这里会很快失败，
     所以先探一下，不通就直接用缓存 / 规则，不去一个个超时。"""
     base = url.rsplit("/v1/", 1)[0] + "/v1/models"
+    headers = {"Authorization": "Bearer " + KEY} if KEY else {}
     try:
-        with urllib.request.urlopen(base, timeout=timeout) as r:
+        req = urllib.request.Request(base, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status == 200
     except Exception:
         return False
