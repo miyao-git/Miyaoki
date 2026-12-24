@@ -51,7 +51,7 @@ def _load_cfg():
 
 
 URL, KEY = _load_cfg()
-MODEL = os.environ.get("MAGPIE_MODEL", "opencode-go/deepseek-v4.1-flash")
+MODEL = os.environ.get("MAGPIE_MODEL", "group/deepseek")
 TIMEOUT = 90
 # 并发和节奏：宁可慢也别触发风控。默认 3 个线程 + 全局请求间隔 0.5s（硬上限 2 req/s）。
 # 实际速度受模型延迟限制（每条约 2s），约 1.5 req/s；3000 条要半小时左右。
