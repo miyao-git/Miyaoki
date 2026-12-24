@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v4';
+const APP_VERSION = 'v5';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
@@ -212,6 +212,8 @@ async function viewHome() {
     </div>`;
   $('#start').onclick = e => act(e.currentTarget, () => startSession());
   app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  // 预取下一组：点「スタート」时不用等（弱网下每次请求都要几百毫秒）
+  S.prefetch = api(`/api/session?n=${h.settings.session_size}`).catch(() => null);
   // 连点标题 5 次开关调试面板
   let taps = 0, tapTimer;
   $('h1').onclick = () => {
@@ -231,7 +233,8 @@ async function viewHome() {
 async function startSession() {
   pageLoading(true);
   const n = S.sessionSize || (await api('/api/home')).settings.session_size;
-  let r = await api(`/api/session?n=${n}`);
+  let r = (S.prefetch && await S.prefetch) || await api(`/api/session?n=${n}`);
+  S.prefetch = null;
   // 今天的额度用完了就无视上限再来一组
   if (!r.cards.length) r = await api(`/api/session?n=${n}&extra=1`);
   if (!r.cards.length) { pageLoading(false); return toast('カードがありません'); }

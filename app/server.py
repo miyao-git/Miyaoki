@@ -11,6 +11,7 @@ import sqlite3
 import urllib.parse
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fsrs import Card, Rating, Scheduler, State
@@ -32,6 +33,8 @@ LEARNING_STEPS = (dt.timedelta(days=1),)
 RELEARNING_STEPS = (dt.timedelta(days=1),)
 
 app = FastAPI(title="monokakido 背词")
+# JS/CSS/JSON 压缩后小 70% 左右，弱网下差别很明显
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 # ---------- 基础工具 ----------
@@ -456,10 +459,11 @@ async def cache_headers(request, call_next):
     response = await call_next(request)
     p = request.url.path
     if p == "/" or p.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-cache"
-        if p == "/":
-            # 拿到新的首页时顺手清掉这个源的 HTTP 缓存，旧资源立即失效
-            response.headers["Clear-Site-Data"] = '"cache"'
+        if p.startswith("/static/") and request.query_params.get("v"):
+            # 带版本号的资源地址内容不会变，长期缓存，省一次往返
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
         if p == "/static/sw.js":
             # 脚本在 /static/ 下，但要管整个站（否则作用域只有 /static/，首页永远不受控）
             response.headers["Service-Worker-Allowed"] = "/"

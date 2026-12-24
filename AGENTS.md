@@ -86,9 +86,11 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`）。
 8. **`data/app.db` 里可能有用户自己的复习记录**，测试请用副本（`MONOKAKIDO_DB=... uvicorn ... --port 8799`），
    不要直接往正式库写。
 9. **静态资源没有 `Cache-Control` 时，手机会一直用启发式缓存里的旧 `app.js`**——刷新多少次都没用
-   （service worker 的 `fetch()` 也是走 HTTP 缓存）。现在 `/` 和 `/static/*` 发 `no-cache`，
-   `/api/*` 发 `no-store`，首页还带 `Clear-Site-Data: "cache"`；资源地址带 `?v=N`。
-   **改前端代码时把 `static/app.js` 里的 `APP_VERSION` 和 `index.html` / `sw.js` 里的版本号一起 +1。**
+   （service worker 的 `fetch()` 也是走 HTTP 缓存）。现在 `/` 和无版本号的资源发 `no-cache`，
+   `/api/*` 发 `no-store`，**带 `?v=N` 的资源发 `immutable`（内容不会变，直接长期缓存，省一次往返）**。
+   **改前端代码时把 `static/app.js` 里的 `APP_VERSION` 和 `index.html` / `sw.js` 里的版本号一起 +1**，
+   否则手机上会一直拿旧文件。
+   首页渲染完会预取 `/api/session`，点「スタート」不用等（弱网下每次请求 0.5s+）。
 10. **service worker 的作用域默认是脚本所在目录**：`/static/sw.js` 只管 `/static/`，首页永远不受控
    （之前一直是这样，所以离线外壳其实没生效）。注册要显式 `{scope:'/'}`，服务端给
    `/static/sw.js` 发 `Service-Worker-Allowed: /`。

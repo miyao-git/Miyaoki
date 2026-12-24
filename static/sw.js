@@ -1,4 +1,4 @@
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = 'monokakido-' + VERSION;
 const ASSETS = ['/', '/static/app.js?' + VERSION, '/static/style.css?' + VERSION,
                 '/static/manifest.json', '/static/icon-180.png', '/static/icon-512.png'];
@@ -22,10 +22,21 @@ self.addEventListener('activate', e => {
 });
 
 // 外壳：每次都带条件请求重新验证（no-cache），顺带更新缓存；断网才用缓存。
+// 带版本号的资源地址（?v=N）内容不会变，直接用缓存，省一次往返。
 // API 和音频永远走网络，避免学到旧数据。
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.pathname.startsWith('/api/') || u.pathname.startsWith('/audio/')) {
+    return;
+  }
+  if (u.pathname.startsWith('/static/') && u.searchParams.has('v')) {
+    e.respondWith(
+      caches.match(e.request).then(hit => hit || fetch(e.request).then(r => {
+        const copy = r.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copy));
+        return r;
+      }))
+    );
     return;
   }
   e.respondWith(
