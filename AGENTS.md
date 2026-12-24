@@ -33,13 +33,15 @@ python3 extract_bookmarks.py && python3 tools/build_all.py && python3 tools/sync
 ```
 
 依赖装在 `.venv`（Python 3.12，uv 管理）：`fastapi uvicorn fsrs`。
-open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上构建时用。
+open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上构建时用，
+而且**只用来取 trace（分词 + 读音 + 音调）**——音频丢到 `/dev/null`，不写 m4a。
 **edge-tts 只装在 VPS 上**（`/opt/monokakido/.venv`），音频在那边生成。
 
 ## 结构
 
 - `extract_bookmarks.py` — 读物書堂的 `UserData.sqlite` + headlinestore，导出 `bookmarks.json`
 - `tools/build_*.py` — Mac 上的构建管线（词典内容 / 例句 / open_jtalk 读音元数据 / 汇总入库），全部增量、可重复跑
+  （`build_audio.py` 只产出 `data/build/audio.json`，不合成音频）
 - `tools/build_audio_edge.py` — **只在 VPS 上跑**，生成缺失的 edge-tts 音频（已缓存的跳过）
 - `tools/sync.py` — 推代码 + 构建产物到 VPS，VPS 自己跑 `build_db.py` → `build_audio_edge.py` → `build_db.py`
 - `tools/backup_db.py` — 线上库在线快照（VPS 上 systemd timer 每天跑）
@@ -92,7 +94,9 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 6. **例句匹配必须带假名读音**：Tatoeba 里很多词只写假名（切っ掛け 0 句，きっかけ 24 句）。
    候选表记 = 书签表记 + 词典条目全部表记 + 假名读音；假名形式的左边界要放行助词、挡住汉字。
 7. **open_jtalk 的 `-u` 用户词典无效**，而且 mei 音色在孤立短词上音调会晚一拍（標签是对的，声学实现不对）。
-   所以单词音频换成了 edge-tts。
+   所以单词音频换成了 edge-tts（在 VPS 上生成）。open_jtalk 现在只负责读音元数据：
+   `build_audio.py` 跑它但把音频丢到 `/dev/null`，只解析 trace 拿振假名 / 朗读文本 / 音调，
+   所以本地不再有 m4a，也不需要 `afconvert`。
 8. **`data/app.db` 里可能有用户自己的复习记录**，测试请用副本（`MONOKAKIDO_DB=... uvicorn ... --port 8799`），
    不要直接往正式库写。**现在的正式库在 VPS 上**（`/opt/monokakido/data/app.db`），Mac 上那份只是构建临时库。
 9. **阿里云内网 DNS（100.100.2.136/138）和元数据服务（100.100.100.200）落在 100.64.0.0/10 里，

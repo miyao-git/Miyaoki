@@ -15,7 +15,7 @@ sources/                 开源数据源（构建期用，不入库）
 tools/                   构建管线
   build_dict.py          书签 + Tomoshi -> data/build/dict.json
   build_examples.py      Tatoeba -> data/build/examples.json（带高亮位置）
-  build_audio.py         open_jtalk -> data/audio/{words,examples}/*.m4a（备用，Mac 上生成）
+  build_audio.py         open_jtalk -> data/build/audio.json（读音元数据：振假名 / 朗读文本 / 音调，不合成音频）
   build_audio_edge.py    edge-tts -> data/audio/{words_edge,examples_edge}/*.mp3（现用，**在 VPS 上生成**）
   build_db.py            汇总进 data/app.db（增量，保留复习进度）
   build_all.py           一条命令跑上面几步（Mac 上）
@@ -95,7 +95,7 @@ python3 tools/sync.py push       # 推代码 / 构建产物到 VPS；VPS 自己�
 |---|---|---|
 | 读音 / 词性 / 中文释义 / 日文释义 / 辨析 / 词频 | [Tomoshi 开放数据层](https://github.com/tomoshi-app/tomoshi-dict-data)（基于 JMdict） | CC BY-SA 4.0 |
 | 日语例句 | [Tatoeba](https://tatoeba.org/)（部分来自公有领域的 Tanaka Corpus） | CC BY 2.0 FR |
-| 发音（备用） | [Open JTalk](https://open-jtalk.sourceforge.net/) + mei 音色 | BSD-3-Clause / CC BY 3.0 |
+| 读音元数据（振假名 / 朗读文本 / 音调） | [Open JTalk](https://open-jtalk.sourceforge.net/) + mei 音色（Mac 上跑，只取 trace） | BSD-3-Clause / CC BY 3.0 |
 | 发音（现用） | edge-tts `ja-JP-NanamiNeural`（微软在线服务，非官方接口） | 需自行确认服务条款 |
 | 音调（备用） | [Kanjium](https://github.com/mifunetoshiro/kanjium) | CC BY-SA 4.0 |
 

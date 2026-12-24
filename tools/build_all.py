@@ -17,7 +17,8 @@ from common import BUILD  # noqa: E402
 STEPS = [
     ("build_dict.py", []),
     ("build_examples.py", []),
-    ("build_audio.py", ["--examples", os.path.join(BUILD, "examples.json")]),
+    # open_jtalk 只取读音元数据（振假名 / 朗读文本 / 音调），不合成音频
+    ("build_audio.py", []),
     ("build_db.py", []),
 ]
 # edge-tts 音频在 VPS 上生成（tools/sync.py push 时跑），本地不再生成，也不再推音频
