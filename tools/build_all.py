@@ -19,9 +19,8 @@ STEPS = [
     ("build_examples.py", []),
     ("build_audio.py", ["--examples", os.path.join(BUILD, "examples.json")]),
     ("build_db.py", []),
-    # edge-tts 音频要读 app.db 里的 tts_text / 例句，所以放在 build_db 之后
-    ("build_audio_edge.py", ["--what", "all"]),
 ]
+# edge-tts 音频在 VPS 上生成（tools/sync.py push 时跑），本地不再生成，也不再推音频
 
 for script, extra in STEPS:
     print(f"\n=== {script} ===", flush=True)

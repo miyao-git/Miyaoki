@@ -15,11 +15,11 @@ sources/                 开源数据源（构建期用，不入库）
 tools/                   构建管线
   build_dict.py          书签 + Tomoshi -> data/build/dict.json
   build_examples.py      Tatoeba -> data/build/examples.json（带高亮位置）
-  build_audio.py         open_jtalk -> data/audio/{words,examples}/*.m4a
-  build_audio_edge.py    edge-tts -> data/audio/{words_edge,examples_edge}/*.mp3（优先使用）
+  build_audio.py         open_jtalk -> data/audio/{words,examples}/*.m4a（备用，Mac 上生成）
+  build_audio_edge.py    edge-tts -> data/audio/{words_edge,examples_edge}/*.mp3（现用，**在 VPS 上生成**）
   build_db.py            汇总进 data/app.db（增量，保留复习进度）
-  build_all.py           一条命令跑上面几步
-  sync.py                把代码 + 构建产物 + 音频推到 VPS，VPS 自己汇总入库
+  build_all.py           一条命令跑上面几步（Mac 上）
+  sync.py                把代码 + 构建产物推到 VPS，VPS 自己汇总入库并生成缺失音频
   backup_db.py           线上库在线快照（VPS 上每天 04:30 跑，保留 7 天）
   run_export.py          launchd 定时任务入口（导出 + 构建 + 推送）
 app/server.py            FastAPI + SQLite + FSRS
@@ -59,15 +59,16 @@ Mac 上跑，每 6 小时由 launchd 自动执行（`tools/run_export.py`）：
 
 ```bash
 python3 extract_bookmarks.py     # 需要能读 ~/Library/.../jp.monokakido.Dictionaries（完全磁盘访问权限）
-python3 tools/build_all.py       # 词典内容 → 例句 → open_jtalk 音频 → 本地 app.db → edge 音频
-python3 tools/sync.py push       # 推代码 / 构建产物 / 音频到 VPS，VPS 自己跑 build_db.py
+python3 tools/build_all.py       # 词典内容 → 例句 → open_jtalk 读音元数据 → 本地 app.db
+python3 tools/sync.py push       # 推代码 / 构建产物到 VPS；VPS 自己跑 build_db → edge 音频 → build_db
 ```
 
-手动只推一次：`python3 tools/sync.py push`（代码没变就不重启服务）。
+手动只推一次：`python3 tools/sync.py push`（代码没变就不重启服务，无变化时约 2~10 秒）。
 
 **线上库（复习记录、反馈、手工内容、归档状态）始终在 VPS 上，不做整库同步**——
-所以推送不会覆盖掉手机上刚做的复习。Mac 上的 `data/app.db` 只是构建用的临时库
-（`build_audio_edge.py` 要从里面读 tts_text 和例句），不要再拿它当数据源。
+所以推送不会覆盖掉手机上刚做的复习。**edge-tts 音频也在 VPS 上生成**（已缓存的跳过，
+新词的音频推送完就有了，不用再传）。Mac 上的 `data/app.db` 只是构建用的临时库
+（`build_audio_edge.py` 在 VPS 上读它自己的库），不要再拿它当数据源。
 
 书签里新出现的 identifier 会变成新卡片；消失的只标 `archived`，进度不丢。
 音频按 identifier / tatoeba id 缓存，没变的不会重新合成。
@@ -104,7 +105,8 @@ python3 tools/sync.py push       # 推代码 / 构建产物 / 音频到 VPS，VP
 
 - 约 30% 的词没有例句，卡片会跳过例句层
 - 35 条书签在开源数据里找不到（复合词、连语、固有名词），走「補充待ち」队列手工补
-- edge-tts 是在线服务，批量生成要限速（并发 2–3 + 间隔 + 退避重试），中断后可直接续跑
+- edge-tts 是在线服务，批量生成要限速（并发 2–3 + 间隔 + 退避重试），中断后可直接续跑；
+  现在跑在 VPS 上，生成完直接就能用，不用再传
 
 ## 许可
 

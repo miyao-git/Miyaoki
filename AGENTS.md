@@ -8,8 +8,9 @@
 读音、释义、例句、发音全部用开源数据 + TTS 补齐。用户主要在 iPhone 上通过 Tailscale 内网访问。
 
 **正式服务跑在阿里云 VPS 上**（`/opt/monokakido`，systemd），手机通过 Tailscale 直连它：
-`https://<机器名>.<tailnet>.ts.net`。Mac 这边只负责导出书签 + 构建 + 推送（`tools/sync.py push`），
-本地服务已停掉。**线上库在 VPS 上，Mac 上的 `data/app.db` 只是构建用的临时库，不要当数据源。**
+`https://<机器名>.<tailnet>.ts.net`。Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk 读音元数据）
++ 推送（`tools/sync.py push`），本地服务已停掉。**线上库在 VPS 上，Mac 上的 `data/app.db` 只是构建用的临时库，不要当数据源。**
+**edge-tts 音频也在 VPS 上生成**（推送时由它跑 `build_audio_edge.py`），Mac 不再装 edge-tts，也不再推音频。
 
 当前数据规模：约 3580 个词，其中 99% 有中日释义、83% 有例句、100% 有发音。
 
@@ -29,19 +30,18 @@ journalctl -u monokakido -f
 
 # 重新导出书签 + 全量增量构建 + 推送（launchd 每 6 小时自动跑）
 python3 extract_bookmarks.py && python3 tools/build_all.py && python3 tools/sync.py push
-
-# edge-tts 音频（可中断续跑）
-.venv/bin/python tools/build_audio_edge.py --what all
 ```
 
-依赖装在 `.venv`（Python 3.12，uv 管理）：`fastapi uvicorn fsrs edge-tts`。
+依赖装在 `.venv`（Python 3.12，uv 管理）：`fastapi uvicorn fsrs`。
 open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上构建时用。
+**edge-tts 只装在 VPS 上**（`/opt/monokakido/.venv`），音频在那边生成。
 
 ## 结构
 
 - `extract_bookmarks.py` — 读物書堂的 `UserData.sqlite` + headlinestore，导出 `bookmarks.json`
-- `tools/build_*.py` — 构建管线（词典内容 / 例句 / 音频 / 汇总入库），全部增量、可重复跑
-- `tools/sync.py` — 推代码 + 构建产物 + 音频到 VPS，VPS 自己跑 `build_db.py`
+- `tools/build_*.py` — Mac 上的构建管线（词典内容 / 例句 / open_jtalk 读音元数据 / 汇总入库），全部增量、可重复跑
+- `tools/build_audio_edge.py` — **只在 VPS 上跑**，生成缺失的 edge-tts 音频（已缓存的跳过）
+- `tools/sync.py` — 推代码 + 构建产物到 VPS，VPS 自己跑 `build_db.py` → `build_audio_edge.py` → `build_db.py`
 - `tools/backup_db.py` — 线上库在线快照（VPS 上 systemd timer 每天跑）
 - `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`
 - `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
@@ -77,8 +77,10 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 ## 踩过的坑（别再踩）
 
 1. **`launchctl kickstart` 不带 `-k` 不会重启已运行的服务**——改完 `app/server.py` 以为生效了，其实没有。
-2. **书签导出需要完全磁盘访问权限**。我的进程（跑在 Paseo 下）有；launchd 拉起的进程没有，
-   定时导出任务要单独给 `.venv/bin/python` 指向的真实二进制授权（`~/.local/share/uv/python/.../python3.12`）。
+2. **书签导出需要完全磁盘访问权限**。launchd 拉起的进程要单独给 `.venv/bin/python` 指向的真实二进制授权
+   （`~/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/bin/python3.12`），已经授权好。
+   授权掉了也不会整体失败：`run_export.py` 里导出是 optional，失败就沿用上一次的 `bookmarks.json`
+   继续构建推送，日志打一行 `!!! 导出书签 失败…`。新书签要手动跑 `python3 extract_bookmarks.py`（终端有权限）。
 3. **iOS standalone（加到主屏幕）的 `100dvh` ≠ 屏幕高度**：实测屏幕 956pt 时 `100dvh` 只有 894
    （扣掉了状态栏 62pt），`100vh` 才是 956。所以学习页外壳在 standalone 下必须用 `100vh`，
    Safari 标签页里才用 `100dvh`（那边 dvh 正好等于可见区）。前端用 `html.standalone` 类区分。
@@ -98,13 +100,13 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
    （症状：`tailscale serve` 签不出证书，日志里是 `lookup acme-v02.api.letsencrypt.org ... i/o timeout`）。
    修法：`aliyun-internal-routes.service` 给这三个地址加回 `/32 dev eth0` 路由，
    同时把 systemd-resolved 的上游换成 223.5.5.5 / 119.29.29.29。
-9. **静态资源没有 `Cache-Control` 时，手机会一直用启发式缓存里的旧 `app.js`**——刷新多少次都没用
+10. **静态资源没有 `Cache-Control` 时，手机会一直用启发式缓存里的旧 `app.js`**——刷新多少次都没用
    （service worker 的 `fetch()` 也是走 HTTP 缓存）。现在 `/` 和无版本号的资源发 `no-cache`，
    `/api/*` 发 `no-store`，**带 `?v=N` 的资源发 `immutable`（内容不会变，直接长期缓存，省一次往返）**。
    **改前端代码时把 `static/app.js` 里的 `APP_VERSION` 和 `index.html` / `sw.js` 里的版本号一起 +1**，
    否则手机上会一直拿旧文件。
    首页渲染完会预取 `/api/session`，点「スタート」不用等（弱网下每次请求 0.5s+）。
-10. **service worker 的作用域默认是脚本所在目录**：`/static/sw.js` 只管 `/static/`，首页永远不受控
+11. **service worker 的作用域默认是脚本所在目录**：`/static/sw.js` 只管 `/static/`，首页永远不受控
    （之前一直是这样，所以离线外壳其实没生效）。注册要显式 `{scope:'/'}`，服务端给
    `/static/sw.js` 发 `Service-Worker-Allowed: /`。
 

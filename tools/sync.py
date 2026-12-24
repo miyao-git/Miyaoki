@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""把代码和构建产物推到 VPS，让 VPS 自己跑 build_db.py 汇总进它的线上库。
+"""把代码和构建产物推到 VPS，让 VPS 自己跑 build_db.py 汇总进线上库、并生成缺失的 edge 音频。
 
-Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / 音频）。
+Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk 的读音元数据）。
 线上库（复习记录、反馈、手工内容、归档状态）始终在 VPS 上，**不做整库同步**——
 否则推送会覆盖掉手机上刚做的复习。
+音频（edge-tts）在 VPS 上生成，直接落在它自己的 data/audio 下，不用再传。
 
 配置在 data/vps.json（data/ 已 gitignore，不把 IP 和密钥路径提交进仓库）：
   {"host": "root@1.2.3.4", "key": "/path/to/key.pem", "dir": "/opt/monokakido",
@@ -21,7 +22,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from common import AUDIO, BOOKMARKS, BUILD  # noqa: E402
+from common import BOOKMARKS, BUILD  # noqa: E402
 
 CFG = os.path.join(ROOT, "data", "vps.json")
 
@@ -85,11 +86,13 @@ def push(c):
     rsync(c, BOOKMARKS, f"{host}:{rdir}/bookmarks.json")
     print("→ 构建产物（dict / examples / audio.json）", flush=True)
     rsync(c, BUILD + "/", f"{host}:{rdir}/data/build/")
-    for sub in ("words_edge", "examples_edge"):
-        print(f"→ 音频 {sub}", flush=True)
-        rsync(c, os.path.join(AUDIO, sub) + "/", f"{host}:{rdir}/data/audio/{sub}/")
-    print("→ VPS 上汇总入库", flush=True)
-    ssh(c, f"cd {shlex.quote(rdir)} && .venv/bin/python tools/build_db.py")
+    print("→ VPS 上汇总入库 + 生成缺失的 edge 音频", flush=True)
+    # 先入库（edge 音频要读库里的 tts_text / 例句），再生成音频，最后再入库一次让音频路径就位。
+    # edge-tts 失败不阻断：音频下次推送再补。
+    ssh(c, f"cd {shlex.quote(rdir)} && .venv/bin/python tools/build_db.py && "
+           "{ .venv/bin/python tools/build_audio_edge.py --what all || "
+           "echo '!!! edge-tts 失败，音频下次推送再补'; } && "
+           ".venv/bin/python tools/build_db.py")
 
 
 if __name__ == "__main__":
