@@ -158,6 +158,8 @@ a { color: var(--accent); }
 .wordline { font-size: 34px; line-height: 1.5; text-align: center; font-weight: 600; }
 .wordline rt { font-size: 15px; color: var(--dim); font-weight: 400; }
 .reading { text-align: center; font-size: 18px; color: var(--dim); margin-top: 2px; }
+.qhint { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--chip, rgba(127,127,127,.12));
+         font-size: 14px; line-height: 1.6; color: var(--dim); text-align: left; }
 .example { font-size: 19px; line-height: 1.9; }
 .example button { margin-left: 6px; vertical-align: middle; }
 .example + .example { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }

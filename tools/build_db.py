@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS words (
   has_jpn_def  INTEGER NOT NULL DEFAULT 0,
   archived     INTEGER NOT NULL DEFAULT 0,
   archive_reason TEXT,
+  alt_readings  TEXT,
   added_at     TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
@@ -139,6 +140,8 @@ def main():
     cols = {r[1] for r in con.execute("pragma table_info(words)")}
     if "archive_reason" not in cols:   # 老库补列
         con.execute("alter table words add column archive_reason text")
+    if "alt_readings" not in cols:      # 异读合并（tools/merge_variants.py）写进来
+        con.execute("alter table words add column alt_readings text")
     now = dt.datetime.now().isoformat(timespec="seconds")
     known = {r[0] for r in con.execute("select identifier from words")}
     seen, added, updated = set(), 0, 0
@@ -198,8 +201,8 @@ def main():
             # 手工归档的词保持归档；其余（自动归档过 / 恢复过）重新激活
             con.execute(
                 f"UPDATE words SET {sets}, "
-                f"archived=(case when archive_reason='manual' then 1 else 0 end), "
-                f"archive_reason=(case when archive_reason='manual' then 'manual' else null end) "
+                f"archived=(case when archive_reason in ('manual','duplicate') then 1 else 0 end), "
+                f"archive_reason=(case when archive_reason in ('manual','duplicate') then archive_reason else null end) "
                 f"WHERE identifier=:identifier", v)
         else:
             added += 1

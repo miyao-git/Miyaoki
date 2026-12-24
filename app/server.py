@@ -53,6 +53,10 @@ def db():
         if "archive_reason" not in cols:
             con.execute("alter table words add column archive_reason text")
             con.commit()
+        # 异读合并（tools/merge_variants.py）写进来的其它读音
+        if "alt_readings" not in cols:
+            con.execute("alter table words add column alt_readings text")
+            con.commit()
         _MIGRATED = True
     return con
 
@@ -114,17 +118,33 @@ def jload(s, default):
 
 
 # ---------- 内容 ----------
-def card_payload(row, mode, last_mode=None):
+def hint_text(examples, reading):
+    """例句提示：把句子里匹配到的目标词换成读音（不露汉字），给撞车的读音一个语境。"""
+    if not examples or not reading:
+        return None
+    e = examples[0]
+    ja, span = e.get("ja"), e.get("span")
+    if not ja:
+        return None
+    if not span or len(span) != 2:
+        return ja
+    s, t = max(0, span[0]), min(len(ja), span[1])
+    return ja[:s] + reading + ja[t:]
+
+
+def card_payload(row, mode, last_mode=None, hint=False):
     manual = jload(row["manual"], {}) or {}
     senses = manual.get("senses") or jload(row["senses"], [])
     jpn_defs = manual.get("jpn_defs") or jload(row["jpn_defs"], [])
     examples = manual.get("examples") or jload(row["examples"], [])
+    alt = jload(row["alt_readings"], []) if "alt_readings" in row.keys() else []
 
     return {
         "identifier": row["identifier"],
         "headline": row["headline"],
         "primary_form": row["primary_form"],
         "reading": row["reading"],
+        "alt_readings": alt or [],
         "ruby": jload(row["ruby"], []),
         "has_kanji": bool(row["has_kanji"]),
         "audio": row["audio"],
@@ -139,10 +159,41 @@ def card_payload(row, mode, last_mode=None):
         "is_new": row["state"] == 0,
         "reps": row["reps"],
         "archived": bool(row["archived"]),
+        "hint": hint_text(examples, row["reading"]) if hint else None,
     }
 
 
-def pick_mode(row, last_mode, rng):
+def prompt_counts(con):
+    """库里每个提示出现几次：primary_form（kanji 题型）、reading（reading / audio 题型）。"""
+    pf, rd = {}, {}
+    for r in con.execute("select primary_form, reading, alt_readings from words where archived=0"):
+        pf[r["primary_form"]] = pf.get(r["primary_form"], 0) + 1
+        for x in [r["reading"]] + [a.get("r") for a in jload(r["alt_readings"], []) or []]:
+            if x:
+                rd[x] = rd.get(x, 0) + 1
+    return pf, rd
+
+
+def allowed_modes(row, pf, rd):
+    """返回 (可用题型, 是否要例句提示)。提示会撞车的题型不出。
+
+    - 汉字、读音都唯一 → 不限制
+    - 只有汉字唯一 → 只出 kanji（提示是汉字）
+    - 读音唯一 → 只出 reading / audio（提示是读音）
+    - 两个都撞车 → 只出 reading / audio 并给例句提示；kanji 不出，
+      因为它的答案就是读音，提示会把答案漏出来
+    """
+    kanji_ok = pf.get(row["primary_form"], 1) <= 1
+    readings = [row["reading"]] + [a.get("r") for a in jload(row["alt_readings"], []) or []]
+    reading_ok = all(rd.get(x, 1) <= 1 for x in readings if x)
+    if kanji_ok and reading_ok:
+        return None, False
+    if kanji_ok:
+        return ["kanji"], False
+    return ["reading", "audio"], not reading_ok
+
+
+def pick_mode(row, last_mode, rng, allowed=None):
     """每次随机抽一个题型；避开上一次的题型，避免连续同型。"""
     modes = []
     if row["has_kanji"]:
@@ -150,6 +201,8 @@ def pick_mode(row, last_mode, rng):
     modes.append("reading")
     if row["audio"]:
         modes.append("audio")
+    if allowed:
+        modes = [m for m in modes if m in allowed] or modes
     if last_mode in modes and len(modes) > 1:
         modes.remove(last_mode)
     return rng.choice(modes)
@@ -171,14 +224,72 @@ def due_query(con, now, limit):
     ).fetchall()
 
 
-def new_query(con, limit):
-    return con.execute(
+# 首个假名 → 行（あいうえお / かきくけこ …）。浊音、半浊音并回清音那一行，
+# 所以「し」和「じ」算同一组——否则一整组全是同一个开头，读起来像绕口令。
+_ROWS = ("あいうえお", "かきくけこ", "さしすせそ", "たちつてと", "なにぬねの",
+         "はひふへほ", "まみむめも", "やゆよ", "らりるれろ", "わをん")
+_DAKUON = str.maketrans(
+    "がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ",
+    "かきくけこさしすせそたちつてとはひふへほはひふへほ",
+)
+# 片假名 → 平假名（码点差 0x60）。str.maketrans 不展开区间写法，所以直接建表。
+_KATAKANA = {c: c - 0x60 for c in range(0x30A1, 0x30F7)}
+
+
+def row_of(word):
+    """词的「开头行」；读音优先，认不出返回 None（不参与限制）。"""
+    s = (word["reading"] or word["headline"] or "").strip()
+    if not s:
+        return None
+    ch = s[0].translate(_KATAKANA).translate(_DAKUON)
+    for row in _ROWS:
+        if ch in row:
+            return row
+    return None
+
+
+def count_rows(rows):
+    c = {}
+    for r in rows:
+        k = row_of(r)
+        if k is not None:
+            c[k] = c.get(k, 0) + 1
+    return c
+
+
+def diversify(rows, limit, used=None, cap=2):
+    """按顺序取 limit 个，但同一「行」开头的词最多 cap 个。
+
+    被跳过的词留在池子里，下一组自然轮到——词频顺序大体保持，只是摊开。
+    """
+    used = dict(used or {})
+    out, skipped = [], []
+    for r in rows:
+        if len(out) >= limit:
+            break
+        k = row_of(r)
+        if k is not None and used.get(k, 0) >= cap:
+            skipped.append(r)
+            continue
+        out.append(r)
+        if k is not None:
+            used[k] = used.get(k, 0) + 1
+    for r in skipped:               # 候选不够时按原顺序补齐
+        if len(out) >= limit:
+            break
+        out.append(r)
+    return out
+
+
+def new_query(con, limit, used=None, cap=2):
+    rows = con.execute(
         """select * from words w join cards c using(identifier)
            where c.state = 0 and c.suspended=0 and w.archived=0
            order by (w.freq_rank is null), w.freq_rank asc, w.added_at desc
            limit ?""",
-        (limit,),
+        (max(120, limit * 8),),   # 多取候选才有的挑：高频段 か/さ 行扎堆，窗口太小凑不满
     ).fetchall()
+    return diversify(rows, limit, used, cap)
 
 
 # ---------- API ----------
@@ -262,12 +373,16 @@ def session(n: int = Query(0, ge=0, le=100), extra: bool = False):
     rows = list(due_query(con, now, min(n, rev_quota)))
     due_left = max(0, due_total - len(rows))
     if len(rows) < n and new_quota > 0:
-        rows += list(new_query(con, min(n - len(rows), new_quota)))
+        # 同一行开头的词一组里最多 1/8（15 张 → 2 个）；已经排进来的复习卡也算数
+        rows += list(new_query(con, min(n - len(rows), new_quota),
+                               used=count_rows(rows), cap=max(2, -(-n // 8))))
 
+    pf, rd = prompt_counts(con)
     cards = []
     for r in rows:
-        mode = pick_mode(r, last_mode(con, r["identifier"]), rng)
-        cards.append(card_payload(r, mode))
+        allowed, need_hint = allowed_modes(r, pf, rd)
+        mode = pick_mode(r, last_mode(con, r["identifier"]), rng, allowed)
+        cards.append(card_payload(r, mode, hint=need_hint))
     con.close()
     return {"cards": cards, "due_left": due_left}
 

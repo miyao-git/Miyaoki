@@ -16,17 +16,22 @@ import json
 import os
 import re
 import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import BOOKMARKS, BUILD, KANA_RE, KANJI_RE, TATOEBAS, norm_headline
+from llm_judge import judge
 
 K = r"\u3400-\u4dbf\u4e00-\u9fff\u3005"
 KA = r"\u3041-\u309f\u30a1-\u30ff\u30fc"
 
-# 五段动词末假名的活用行（含促音便/イ音便）
+# 五段动词末假名的活用行 + 音便形。
+# 注意音便形不能混：促音便只属于 う/つ/る，イ音便只属于 く/ぐ，撥音便只属于 ぬ/む/ぶ，
+# す 行没有音便形——写错的话「湿った」（湿る）会被当成「湿す」的变形。
 CONJ = {
-    "う": "わいうえおっ", "く": "かきくけこっい", "ぐ": "がぎぐげごっい", "す": "さしすせそっ",
-    "つ": "たちつてとっ", "ぬ": "なにぬねのっ", "む": "まみむめもっ", "ぶ": "ばびぶべぼっ",
+    "う": "わいうえおっ", "く": "かきくけこい", "ぐ": "がぎぐげごい", "す": "さしすせそ",
+    "つ": "たちつてとっ", "ぬ": "なにぬねのん", "む": "まみむめもん", "ぶ": "ばびぶべぼん",
     "る": "らりるれろっ",
 }
 ADJ_I = "くかっいそす"
@@ -36,6 +41,19 @@ PARTICLES = "のはをにでとがもへねよかなだ"
 VERB_TAIL = r"(?:ました|ません|られる|れる|ながら|たり|たら|ない|ます|たい|ず|ぬ|ば|よう|おう|そう|すぎ|つつ|た|て|ろ|よ)?"
 ADJ_TAIL = r"(?:かったら|かった|くない|くて|ければ|そう|すぎ|くも|く|かっ|い)?"
 NA_TAIL = r"(?:だった|である|なら|な|だ|に|で|と)?"
+
+# 可疑例句交给本地模型判（规则拿不准的两类：规则拒掉的怕误伤；假名匹配且读音撞车的怕同音异义词）
+EX_PROMPT = """你是日语词汇质检员。判断例句里用【】标出的片段，是不是目标词本身。
+
+目标词：{word}（读音：{reading}）
+例句：{sent}
+
+注意：
+- 同一个读音在日语里常对应多个不同的词，要按【片段在句中的意思】判断
+- 目标词是「{word}」，不是别的同音词
+- 片段可能是活用形（变形），变形算同一个词
+
+只输出 JSON，不要别的：{{"match": true 或 false, "reason": "20字以内"}}"""
 
 
 def load_tsv(name):
@@ -108,6 +126,53 @@ def make_matcher(form, cls):
     return form, rf"{left}{re.escape(form)}{right}", rf"{left}{re.escape(form)}{right}"
 
 
+_TMP = None
+
+
+def verify_job(job):
+    """用 open_jtalk 分词复核一条候选例句：匹配片段是不是落在别的词里。
+
+    规则：
+      1. span 正好是若干个完整 token → 通过
+      2. span 本身含汉字、且碰到的 token 里也有汉字 → 通过（分词器把一个含汉字的词切开了：
+         怖じ|気づい、正し|かっ、互|い，以及 やり遂げる / 当たり障り 这种复合词）
+      3. span 是某个 token 的前缀 → 只有动词/形容词放行（那是活用词尾）。
+         名词后面不该再接假名：おん 匹配进「おんな」、うん 匹配进「うんと」
+      4. 其余一律拒绝：かぎ|が 里匹配出 ぎが、旌|ただ 里匹配出 はた、
+         は|せいぜい 里匹配出 はせ
+
+    已知盲区：整个 token 都对但意思不对的（擦る 匹配成 する、舌 匹配成 した）
+    分词看不出来，仍然会留下。
+
+    分词失败就不拦（保守），免得没装 open_jtalk 时把例句全删了。
+    """
+    global _TMP
+    text, span, cls = job
+    try:
+        import build_audio as A
+        if _TMP is None:
+            _TMP = tempfile.mkdtemp()
+        rows, ok = A.analyse(text, _TMP)
+    except Exception:
+        return True
+    if not rows:
+        return True
+    a, b = span
+    bounds, pos, segs = {0}, 0, []
+    for s, _, _ in rows:
+        segs.append((pos, pos + len(s), s))
+        pos += len(s)
+        bounds.add(pos)
+    if a in bounds and b in bounds:                                    # 1
+        return True
+    hit = [s for st, en, s in segs if st < b and en > a]
+    if KANJI_RE.search(text[a:b]) and any(KANJI_RE.search(s) for s in hit):   # 2
+        return True
+    if a in bounds and not any(a < c < b for c in bounds):             # 3
+        return cls in ("verb_godan", "verb_ichidan", "adj_i", "adj_na")
+    return False                                                      # 4
+
+
 def score(text, exact, has_zh, has_en):
     s = 0.0
     if has_zh:
@@ -138,6 +203,12 @@ def main():
     ap.add_argument("--dict", default=os.path.join(BUILD, "dict.json"))
     ap.add_argument("--out", default=os.path.join(BUILD, "examples.json"))
     ap.add_argument("--max", type=int, default=2)
+    ap.add_argument("--no-verify", action="store_true", help="跳过 open_jtalk 分词复核")
+    ap.add_argument("--no-llm", action="store_true", help="可疑例句不问本地模型")
+    ap.add_argument("--recheck-stale", action="store_true",
+                    help="用当前模型复核别的模型判过的（旧判定留在 _prev）")
+    ap.add_argument("--margin", type=int, default=2,
+                    help="每词多留几条候选给复核挑（默认 2，加上 --max 就是每词 4 条）")
     args = ap.parse_args()
 
     bookmarks = json.load(open(args.bookmarks, encoding="utf-8"))
@@ -150,8 +221,10 @@ def main():
     # ---- 每个词的锚点和正则 ----
     anchors = collections.defaultdict(set)   # 锚点 -> {词序号}
     matchers = []                            # 每词 [(锚点, 正则, 是否主表记, 完整表记)]
+    readings, forms_of = {}, {}
     for i, b in enumerate(bookmarks):
         forms, reading, _ = norm_headline(b["headline"])
+        readings[i], forms_of[i] = reading, forms
         d = dictinfo.get(b["identifier"]) or {}
         cls = d.get("pos_class", "noun")
         # 候选表记：书签表记 -> 词典条目的全部表记 -> 假名读音。
@@ -206,14 +279,82 @@ def main():
                     hits[w].append((sid, matched == full, span, matched))
                     break
 
-    out, stat = {}, collections.Counter()
+    # ---- 每词先按分数排队，多留几条候选给复核用 ----
+    ranked_all = []
+    n_cand = 0
     for w, lst in hits.items():
         best = {}
         for sid, exact, span, matched in lst:
             sc = score(jpn[sid], exact, sid in zh_ids, sid in en_ids)
             if sc > best.get(sid, (-99,))[0]:
                 best[sid] = (sc, span, matched)
-        ranked = sorted(best.items(), key=lambda kv: -kv[1][0])[: args.max]
+        ranked = sorted(best.items(), key=lambda kv: -kv[1][0])[: args.max + args.margin]
+        n_cand += len(ranked)
+        ranked_all.append((w, ranked))
+
+    # ---- 复核：open_jtalk 分词，剔掉「匹配片段落在别的词里」的例句 ----
+    keep, dropped = {}, 0
+    if args.no_verify:
+        keep = {w: ranked[: args.max] for w, ranked in ranked_all}
+    else:
+        jobs, index = [], []
+        for w, ranked in ranked_all:
+            cls = (dictinfo.get(bookmarks[w]["identifier"]) or {}).get("pos_class", "noun")
+            for sid, (sc, span, matched) in ranked:
+                jobs.append((jpn[sid], tuple(span), cls))
+                index.append((w, sid, sc, span, matched))
+        with ProcessPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
+            oks = list(ex.map(verify_job, jobs, chunksize=8))
+
+        # 可疑项交给本地模型：规则拒掉的（怕误伤）+ 靠假名读音匹配上的（怕同音异义词，
+        # 比如 舌 匹配成「口付けをした」的 した、擦る 匹配成「昼寝をする」的 する）。
+        # 没判定的沿用规则结果，模型挂了也不阻断构建。
+        verdicts, asked = {}, 0
+        n_reject = n_kana = n_both = 0
+        if not args.no_llm:
+            tasks = []
+            for (w, sid, sc, span, matched), ok in zip(index, oks):
+                text = jpn[sid]
+                surface = text[span[0]:span[1]]
+                rd = readings[w]
+                # 匹配片段全是假名就算可疑（含活用形：しめす → しめして；
+                # 只看 surface == reading 会漏掉这种）
+                kana_hit = not KANJI_RE.search(surface)
+                if ok and not kana_hit:
+                    continue                    # 规则已经确定，不浪费调用
+                if not ok and kana_hit:
+                    n_both += 1
+                elif not ok:
+                    n_reject += 1
+                else:
+                    n_kana += 1
+                marked = text[:span[0]] + "【" + surface + "】" + text[span[1]:]
+                tasks.append((
+                    "ex:v1:%s:%s" % (bookmarks[w]["identifier"], sid),
+                    EX_PROMPT.format(word="・".join(forms_of[w]), reading=rd, sent=marked),
+                ))
+            asked = len(tasks)
+            print("  候选 %d 条：规则拒掉 %d、假名匹配 %d、两者都是 %d → 共 %d 条问模型" % (
+                len(index), n_reject, n_kana, n_both, asked), file=sys.stderr, flush=True)
+            verdicts = judge(tasks, recheck_stale=args.recheck_stale)
+
+        got = collections.defaultdict(list)
+        by_llm = 0
+        for (w, sid, sc, span, matched), ok in zip(index, oks):
+            v = verdicts.get("ex:v1:%s:%s" % (bookmarks[w]["identifier"], sid))
+            if v is not None and bool(v.get("match")) != ok:
+                ok = bool(v.get("match"))       # 模型和规则不一致时以模型为准
+                by_llm += 1
+            if not ok:
+                dropped += 1
+                continue
+            if len(got[w]) < args.max:
+                got[w].append((sid, (sc, span, matched)))
+        keep = dict(got)
+        print(f"  可疑例句问模型 {asked} 条，模型改判 {by_llm} 条", file=sys.stderr, flush=True)
+
+    out, stat = {}, collections.Counter()
+    for w, ranked in keep.items():
         out[bookmarks[w]["identifier"]] = [
             {"id": sid, "ja": jpn[sid], "score": round(sc, 2), "span": list(span), "matched": matched}
             for sid, (sc, span, matched) in ranked
@@ -226,7 +367,7 @@ def main():
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     json.dump(out, open(args.out, "w", encoding="utf-8"), ensure_ascii=False)
     n = len(bookmarks)
-    print(f"有例句 {stat['有例句']}/{n} ({stat['有例句']/n*100:.1f}%)，正则确认 {checked} 次")
+    print(f"有例句 {stat['有例句']}/{n} ({stat['有例句']/n*100:.1f}%)，正则确认 {checked} 次，复核剔掉 {dropped} 条")
     for k, v in sorted(stat.items()):
         print(f"  {k}: {v}")
     print(f"-> {args.out}")

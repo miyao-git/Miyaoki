@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v6';
+const APP_VERSION = 'v7';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
@@ -280,20 +280,32 @@ function layersOf(c) {
 }
 
 function questionHTML(c) {
+  // 同音/同字撞车时后端给一句例句提示（目标词换成读音，不露汉字）
+  const hint = c.hint ? `<div class="qhint">💡 ${esc(c.hint)}</div>` : '';
   if (c.mode === 'audio') {
     return `<div class="big">🔊</div><div class="sub">発音を聞いて答える</div>
-            <button class="small ghost" data-play="/${c.audio}">もう一度</button>`;
+            <button class="small ghost" data-play="/${c.audio}">もう一度</button>${hint}`;
   }
-  if (c.mode === 'kanji') return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>`;
-  return `<div class="big">${esc(c.reading)}</div><div class="sub">漢字と意味は？</div>`;
+  if (c.mode === 'kanji') return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>${hint}`;
+  // 异读合并过的词，提示把两个读音都列出来，答哪个都算对
+  const rd = [c.reading, ...(c.alt_readings || []).map(a => a.r)].filter(Boolean).join('／');
+  return `<div class="big">${esc(rd)}</div><div class="sub">漢字と意味は？</div>${hint}`;
 }
 
 function layerHTML(c, key) {
   if (key === 'word') {
-    const body = c.ruby && c.ruby.length ? rubyHTML(c.ruby) : esc(c.primary_form);
+    // open_jtalk 对纯假名的 TTS 文本不给振假名，这时退回「汉字 + 读音」，
+    // 否则表记层会只显示假名（くにざかい 而不是 国境）
+    const rb = c.ruby || [];
+    const body = rb.some(s => s.r) ? rubyHTML(rb)
+      : c.has_kanji ? `<ruby>${esc(c.primary_form)}<rt>${esc(c.reading)}</rt></ruby>`
+      : esc(c.reading || c.primary_form);
+    const alts = (c.alt_readings || []).map(a =>
+      `<div class="reading">${esc(a.r)} ${a.audio ? `<button class="small ghost" data-play="/${a.audio}">🔊</button>` : ''}</div>`).join('');
     return `<div class="card layer">
       <div class="wordline">${body}</div>
       <div class="reading">${esc(c.reading)} ${c.audio ? `<button class="small ghost" data-play="/${c.audio}">🔊</button>` : ''}</div>
+      ${alts}
       <div class="row wrap" style="justify-content:center;margin-top:6px">
         ${c.jlpt ? `<span class="chip">${esc(c.jlpt)}</span>` : ''}
         ${c.freq_rank ? `<span class="chip">頻度 ${c.freq_rank}</span>` : ''}
