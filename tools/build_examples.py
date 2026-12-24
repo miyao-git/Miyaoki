@@ -207,7 +207,7 @@ def main():
     ap.add_argument("--no-llm", action="store_true", help="可疑例句不问本地模型")
     ap.add_argument("--recheck-stale", action="store_true",
                     help="用当前模型复核别的模型判过的（旧判定留在 _prev）")
-    ap.add_argument("--margin", type=int, default=2,
+    ap.add_argument("--margin", type=int, default=4,
                     help="每词多留几条候选给复核挑（默认 2，加上 --max 就是每词 4 条）")
     args = ap.parse_args()
 
