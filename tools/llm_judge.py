@@ -27,6 +27,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 URL = os.environ.get("MAGPIE_URL", "http://127.0.0.1:3425/v1/chat/completions")
 MODEL = os.environ.get("MAGPIE_MODEL", "opencode-go/deepseek-v4.1-flash")
+# 本机 127.0.0.1 不需要 key；局域网/Tailscale 访问（如 http://100.85.212.84:3425）要带 key
+KEY = os.environ.get("MAGPIE_KEY", "")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "data", "build", "verdicts.json")
 TIMEOUT = 90
@@ -76,8 +78,10 @@ def _parse(text):
 def _call(prompt, url=URL, model=MODEL):
     body = {"model": model, "temperature": 0,
             "messages": [{"role": "user", "content": prompt}]}
-    req = urllib.request.Request(url, json.dumps(body).encode("utf-8"),
-                                 {"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if KEY:
+        headers["Authorization"] = "Bearer " + KEY
+    req = urllib.request.Request(url, json.dumps(body).encode("utf-8"), headers)
     _throttle()
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
