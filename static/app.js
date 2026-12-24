@@ -1,6 +1,9 @@
 /* 単語帳フロント：フレームワークなし、ビューは ホーム / 学習 / 補充待ち / 報告 / 設定 */
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
+// 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
+// 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
+const APP_VERSION = 'v2';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
@@ -117,6 +120,7 @@ function debugPanel() {
   const r = bar ? bar.getBoundingClientRect() : null;
   const appEl = document.querySelector('#app');
   const lines = [
+    `build ${APP_VERSION}`,
     `innerHeight ${window.innerHeight}`,
     `clientHeight ${document.documentElement.clientHeight}`,
     `visualViewport ${window.visualViewport ? Math.round(window.visualViewport.height) : '-'}`,
@@ -689,7 +693,8 @@ async function viewSettings() {
       <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
       <div class="dim small" style="margin-top:10px">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、
       上限がないと初回に全 3580 枚が期限切れになります。いつでも変更できます。<br>
-      「1 日の切り替わり」より前に学習した分は前日扱いになります（既定は朝 4 時）。</div>
+      「1 日の切り替わり」より前に学習した分は前日扱いになります（既定は朝 4 時）。<br>
+      ビルド ${APP_VERSION}</div>
     </div>`;
   $('#back').onclick = () => viewHome();
   $('#save').onclick = async () => {
@@ -741,5 +746,8 @@ if (navigator.standalone === true
     || new URLSearchParams(location.search).has('standalone')) {
   document.documentElement.classList.add('standalone');
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // scope 必须显式给 '/'：脚本在 /static/ 下，默认作用域只有 /static/，首页不受控
+  navigator.serviceWorker.register('/static/sw.js?v=' + APP_VERSION, { scope: '/' }).catch(() => {});
+}
 viewHome().catch(e => { app.innerHTML = `<div class="boot">エラー：${esc(e.message)}</div>`; });

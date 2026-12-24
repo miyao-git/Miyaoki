@@ -1,9 +1,16 @@
-const CACHE = 'monokakido-v1';
-const ASSETS = ['/', '/static/app.js', '/static/style.css', '/static/manifest.json',
-                '/static/icon-180.png', '/static/icon-512.png'];
+const VERSION = 'v2';
+const CACHE = 'monokakido-' + VERSION;
+const ASSETS = ['/', '/static/app.js?' + VERSION, '/static/style.css?' + VERSION,
+                '/static/manifest.json', '/static/icon-180.png', '/static/icon-512.png'];
 
+// 安装时用 cache:'reload' 强制绕过 HTTP 缓存，否则会把旧文件再存一遍
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(c => Promise.all(ASSETS.map(u =>
+        fetch(u, { cache: 'reload' }).then(r => c.put(u, r)))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
@@ -14,11 +21,20 @@ self.addEventListener('activate', e => {
   );
 });
 
-// 只缓存外壳；API 和音频永远走网络，避免学到旧数据。
+// 外壳：每次都带条件请求重新验证（no-cache），顺带更新缓存；断网才用缓存。
+// API 和音频永远走网络，避免学到旧数据。
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.pathname.startsWith('/api/') || u.pathname.startsWith('/audio/')) {
     return;
   }
-  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+  e.respondWith(
+    fetch(e.request, { cache: 'no-cache' })
+      .then(r => {
+        const copy = r.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copy));
+        return r;
+      })
+      .catch(() => caches.match(e.request))
+  );
 });

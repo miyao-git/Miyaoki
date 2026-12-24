@@ -446,6 +446,28 @@ def save_manual(body: ManualIn):
     return {"ok": True, "manual": cur}
 
 
+@app.middleware("http")
+async def cache_headers(request, call_next):
+    """静态资源每次都重新验证（带 ETag，未变就 304），API 永不缓存。
+
+    没有 Cache-Control 时浏览器按启发式规则直接用缓存，service worker 的
+    fetch() 也会拿到旧文件——手机上表现为「改了代码刷新几次都不生效」。
+    """
+    response = await call_next(request)
+    p = request.url.path
+    if p == "/" or p.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+        if p == "/":
+            # 拿到新的首页时顺手清掉这个源的 HTTP 缓存，旧资源立即失效
+            response.headers["Clear-Site-Data"] = '"cache"'
+        if p == "/static/sw.js":
+            # 脚本在 /static/ 下，但要管整个站（否则作用域只有 /static/，首页永远不受控）
+            response.headers["Service-Worker-Allowed"] = "/"
+    elif p.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 class SettingsIn(BaseModel):
     new_per_day: int | None = Field(None, ge=0, le=500)
     review_cap: int | None = Field(None, ge=0, le=2000)
