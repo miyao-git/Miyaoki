@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v3';
+const APP_VERSION = 'v4';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
@@ -594,7 +594,6 @@ async function viewPending(kind) {
         <div class="dim small">${esc(it.reading)} ${it.fb ? `· 報告 ${it.fb} 件` : ''}</div>
         <div class="row wrap" style="margin-top:8px">
           ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">🔊</button>` : ''}
-          <button class="small ghost" data-open="${it.identifier}">詳細</button>
           <a class="btn small" href="${esc(it.monokakido)}">物書堂で調べる</a>
           <button class="small" data-edit="${it.identifier}">内容を追加</button>
         </div>
