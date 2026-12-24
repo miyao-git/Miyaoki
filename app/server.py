@@ -330,6 +330,18 @@ def home():
             "select distinct substr(reviewed_at,1,10) from reviews order by 1 desc limit 400"
         )
     ]
+    # 首页热力图：最近 182 个学习日每天学过的单词数（distinct identifier）。
+    # 学习日与额度口径一致：服务器本地时间减去 day_start_hour 小时算哪天。
+    activity = {}
+    for ident, reviewed_at in con.execute(
+        "select identifier, reviewed_at from reviews where reviewed_at>=?",
+        (iso(start - dt.timedelta(days=182)),),
+    ):
+        d = (parse_dt(reviewed_at).astimezone()
+             - dt.timedelta(hours=s["day_start_hour"])).date().isoformat()
+        activity.setdefault(d, set()).add(ident)
+    activity_end = (now.astimezone()
+                    - dt.timedelta(hours=s["day_start_hour"])).date().isoformat()
     con.close()
     return {
         "due": due,
@@ -344,6 +356,8 @@ def home():
         "pending_total": pending_total,
         "total_words": total_words,
         "active_days": len(days),
+        "activity": [{"d": d, "n": len(ids)} for d, ids in sorted(activity.items())],
+        "activity_end": activity_end,
         "settings": s,
     }
 

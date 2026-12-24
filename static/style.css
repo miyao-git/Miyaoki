@@ -2,6 +2,13 @@
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --bg: #12141a;
+  /* 底栏渐变模糊用（与 --bg 同色）：由透到半透再到近实 */
+  --bg-wisp: rgba(18, 20, 26, .15);
+  --bg-soft: rgba(18, 20, 26, .45);
+  --bg-glass: rgba(18, 20, 26, .8);
+  /* 首页热力图深浅（accent 同色） */
+  --heat1: rgba(124, 156, 255, .28); --heat2: rgba(124, 156, 255, .52);
+  --heat3: rgba(124, 156, 255, .78); --heat4: #7c9cff;
   --card: #1b1e26;
   --card2: #232733;
   --line: #2e3340;
@@ -16,7 +23,10 @@
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #f5f6f8; --card: #ffffff; --card2: #f0f2f6; --line: #dfe3ea;
+    --bg: #f5f6f8; --bg-wisp: rgba(245, 246, 248, .15); --bg-soft: rgba(245, 246, 248, .45); --bg-glass: rgba(245, 246, 248, .8);
+    --heat1: rgba(59, 91, 219, .28); --heat2: rgba(59, 91, 219, .52);
+    --heat3: rgba(59, 91, 219, .78); --heat4: #3b5bdb;
+    --card: #ffffff; --card2: #f0f2f6; --line: #dfe3ea;
     --fg: #1a1d24; --dim: #6b7280; --accent: #3b5bdb; --mark: #e6b800;
   }
 }
@@ -35,6 +45,8 @@ body {
    避免「外壳高度减安全区 + body padding 再减一次」导致评分栏悬空。 */
 html.studymode, body.studymode { overflow: hidden; height: 100%; }
 body.studymode { padding: 0; }
+/* 弹层打开时锁住背景滚动（sheet() 加/去这个类），否则滑弹层会把列表一起拖着滚 */
+body.sheet-open { overflow: hidden; }
 #app.study {
   display: flex; flex-direction: column;
   height: 100vh;
@@ -45,10 +57,15 @@ body.studymode { padding: 0; }
    要贴到真正的屏幕底边必须用 100vh。Safari 标签页里 dvh 才等于可见区。 */
 html.standalone.studymode, body.standalone.studymode { height: 100vh; }
 html.standalone #app.study { height: 100vh; }
-#app.study .topbar { position: static; flex: none; }
+/* 学习页顶栏不能用 sticky（外壳定高结构），改 relative 只为给 ::before 定位，top 必须清掉
+   （外壳 padding 已含安全区，基础规则的 top 会把它整体下移留空缝）；--sext 清零是不让
+   ::before 往上伸出盒子（外壳里没有条带可盖，伸了只会让渐变错位）。负边距把顶叠到滚动区上。 */
+#app.study .topbar { position: relative; top: auto; flex: none; --tfade: 40px; --sext: 0px; margin-bottom: calc(-1 * var(--tfade)); }
 .scroller {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain; padding-bottom: 14px;
+  /* 上下各留一段渐变区的高度：顶栏负边距叠上来 40px、底栏叠上来 64px（都是渐变区），
+     这样静止时第一张卡不进入顶部渐变、最后一张卡能滚出底部渐变，都不被糊住 */
+  overscroll-behavior: contain; padding-top: 40px; padding-bottom: 78px;
 }
 .boot { color: var(--dim); text-align: center; padding: 60px 0; }
 h1 { font-size: 20px; margin: 6px 0 14px; }
@@ -66,15 +83,12 @@ button.small, .btn.small { min-height: 36px; padding: 6px 10px; font-size: 14px;
 button:disabled { opacity: .5; }
 [data-open] { cursor: pointer; }
 
-/* 统一的加载指示：顶部细条（任何请求）/ 页面转圈（视图切换）/ 按钮忙（防连点） */
-#loadbar {
-  position: fixed; left: 0; top: 0; z-index: 60; height: 3px; width: 100%;
-  pointer-events: none; opacity: 0; transition: opacity .15s;
-  background: linear-gradient(90deg, transparent 0%, var(--accent) 40%, #fff 50%, var(--accent) 60%, transparent 100%);
-  background-size: 200% 100%;
-}
-#loadbar.on { opacity: 1; animation: loadbar 1s linear infinite; }
-@keyframes loadbar { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+/* 加载指示：页面转圈 / 按钮忙（顶部细条已去掉） */
+/* 子页面右滑返回：横向手势交给 JS 做跟手拖拽，纵向滚动仍归浏览器（见 swipeBackHome）。
+   背词页用外壳内滚动、且自有滑动判定，不受此条影响。首页进场动画保留。 */
+#app:not(.study) { touch-action: pan-y; }
+#app.view-in { animation: viewIn .24s ease-out; }
+@keyframes viewIn { from { opacity: 0; transform: translateX(-28px); } }
 .pageload { display: flex; justify-content: center; padding: 40px 0; }
 .spin {
   width: 26px; height: 26px; border-radius: 50%;
@@ -119,12 +133,54 @@ a { color: var(--accent); }
 }
 .nav button b { font-size: 17px; line-height: 1.3; }
 
-/* 顶部：常驻置顶，不随页面滚动 */
+/* 首页热力图：GitHub 式，26 周 × 7 天，深浅 = 当天学过的单词数 */
+.heat-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-weight: 600; }
+/* 流式宽度：26 周均分卡片内宽（上限 520px，桌面也不拉得太夸张），格子靠 aspect-ratio 保持正方形，
+   不写死像素——写死的话在宽屏手机上只占中间一小块。 */
+.heat-inner { width: 100%; max-width: 520px; margin: 0 auto; }
+.heat-months { display: flex; gap: 3px; margin-left: 19px; margin-bottom: 4px; height: 12px; }
+.heat-months span { flex: 1; min-width: 0; font-size: 9px; line-height: 12px; color: var(--dim); white-space: nowrap; }
+.heat-body { display: flex; gap: 3px; }
+.heat-wd { flex: none; width: 16px; display: flex; flex-direction: column; gap: 3px; }
+.heat-wd span { flex: 1; display: flex; align-items: center; justify-content: flex-end; font-size: 8px; color: var(--dim); }
+.heat-week { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.heat-card i { display: block; width: 100%; aspect-ratio: 1; border-radius: 2px; background: var(--card2); }
+.heat-card i.l1 { background: var(--heat1); }
+.heat-card i.l2 { background: var(--heat2); }
+.heat-card i.l3 { background: var(--heat3); }
+.heat-card i.l4 { background: var(--heat4); }
+.heat-card i.fut { background: transparent; }
+.heat-card i.today { box-shadow: inset 0 0 0 1px var(--fg); }
+.heat-legend { display: flex; align-items: center; justify-content: center; gap: 3px; margin-top: 8px; font-size: 10px; color: var(--dim); }
+.heat-legend i { width: 8px; height: 8px; }
+
+/* 顶部：常驻置顶，不随页面滚动。与底栏同款渐变模糊、方向相反：背景与模糊画在 ::before 上，
+   内容行（8 + 36 = 44px）之下 --tfade 距离内由底色过渡到透明，模糊用 mask 同步淡出，
+   两端衔接处都不留分割线（理由同 .bottombar）。子页面是 sticky：吸顶后内容从顶栏下方
+   滚过、被渐变化开；静止时渐变区只是盒子内一段留白（背后是页面底色，看起来就是标题
+   行下方多一点间距）。背词页在外壳里不能用 sticky，靠负边距把顶栏叠到滚动区上
+   （见 #app.study .topbar），--tfade 比子页面留得长一点。顶栏不接管点击，渐变区里
+   点/滑落到下面的内容，只有按钮可点。
+   安全区条带：子页面 sticky 若只吸到状态栏下沿（top: 安全区高度），条带里没有遮挡，
+   滚动的内容会从顶栏上方漏出来（截图实测过的 bug）。顶栏位置不动，让 ::before 往上
+   多伸一个安全区高度（--sext）盖满到屏幕顶端，不盖条带的页面把 --sext 清零。 */
 .topbar {
   position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10;
+  --tfade: 32px;
+  --sext: var(--sat);
   display: flex; align-items: center; gap: 10px;
-  background: var(--bg); padding: 8px 0; margin-bottom: 10px;
+  padding: 8px 0 var(--tfade);
+  pointer-events: none;
 }
+.topbar::before {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; top: calc(-1 * var(--sext)); z-index: -1;
+  background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(var(--sext) + 44px), var(--bg-glass) calc(var(--sext) + 44px + var(--tfade)*.25), var(--bg-soft) calc(var(--sext) + 44px + var(--tfade)*.5), var(--bg-wisp) calc(var(--sext) + 44px + var(--tfade)*.75), transparent calc(var(--sext) + 44px + var(--tfade)));
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), transparent calc(var(--sext) + 44px + var(--tfade)));
+  mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), transparent calc(var(--sext) + 44px + var(--tfade)));
+}
+.topbar button, .topbar .btn, .topbar a { pointer-events: auto; }
 .progress { flex: 1; height: 6px; background: var(--card2); border-radius: 3px; overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--accent); }
 
@@ -132,11 +188,28 @@ a { color: var(--accent); }
    按钮要落在安全区里（Face ID 机型底部安全区 = 34pt，home indicator），
    否则离底边只有 8pt 时，屏幕圆角（iPhone 17 实测 62pt）会横向切掉约 31pt。
    Safari 标签页里安全区是 0，退化成 8pt，按钮贴着可见区底边。 */
+/* 不用分割线：负边距让底栏上沿叠到滚动区上，底栏的背景与模糊都画在 ::before 上。
+   背景在叠到的 64px 内由透明过渡到与页面同色的底色（停靠点按平滑曲线排，避免斜率
+   突变出色带），并在滚动区的下沿正好满不透明：下沿之外底栏背后是页面底色，若此处
+   还没满，卡片会在下沿处被硬切出一条分割线——上一版的明显分界就是这么来的。
+   模糊本身用 mask 在同一段距离上同步淡入，否则模糊起点会在上沿由清晰突变为模糊，
+   又切出第二条线。按钮位置不变（多出的渐变区由负边距抵消），底栏不接管点击，
+   渐变区里点/滑仍落到下面的滚动区，只有按钮可点。 */
 .bottombar {
-  flex: none; z-index: 10;
-  background: var(--bg); border-top: 1px solid var(--line);
-  padding: 6px 0 calc(8px + var(--sab));
+  position: relative;
+  flex: none; z-index: 10; pointer-events: none;
+  margin-top: -64px;
+  padding: 70px 0 calc(8px + var(--sab));
 }
+.bottombar::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(to bottom, transparent 0, var(--bg-wisp) 16px, var(--bg-soft) 32px, var(--bg-glass) 48px, var(--bg) 64px);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 64px);
+  mask-image: linear-gradient(to bottom, transparent 0, black 64px);
+}
+.bottombar button, .bottombar .btn, .bottombar a { pointer-events: auto; }
 .hint { text-align: center; color: var(--dim); font-size: 13px; padding: 2px 0 8px; min-height: 20px; }
 .rates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .rates button { padding: 14px 2px; font-size: 15px; font-weight: 600; }
@@ -177,7 +250,8 @@ summary { cursor: pointer; color: var(--dim); }
 
 /* 弹层 */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 20; }
-.sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto; }
+.sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 textarea, input, select {
   width: 100%; font: inherit; color: var(--fg); background: var(--card2);
   border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 6px;

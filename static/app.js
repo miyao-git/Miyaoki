@@ -3,8 +3,9 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v7';
+const APP_VERSION = 'v18';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
+let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,22 +26,12 @@ async function api(path, opts) {
 }
 
 /* ---------- 加载指示（统一）----------
-   顶部细条：任何请求在跑都亮。
    页面转圈：视图切换超过 150ms 才出现（快网下不闪）。
-   按钮忙：点下去立刻禁用 + 转圈，防连点——公网 500ms 延迟下尤其重要。 */
-let busyN = 0, barHide, pageTimer, pageSafety;
+   按钮忙：点下去立刻禁用 + 转圈，防连点——公网 500ms 延迟下尤其重要。
+   顶部细条已去掉（用户要求）；busy() 留空实现，api() 的调用点不用动。 */
+let pageTimer, pageSafety;
 
-function busy(on) {
-  busyN = Math.max(0, busyN + (on ? 1 : -1));
-  const bar = $('#loadbar');
-  if (!bar) return;
-  if (busyN > 0) {
-    clearTimeout(barHide);
-    bar.classList.add('on');
-  } else {
-    barHide = setTimeout(() => bar.classList.remove('on'), 250);
-  }
-}
+function busy() {}
 
 function pageLoading(on) {
   clearTimeout(pageTimer);
@@ -78,7 +69,6 @@ const tokensHTML = (tokens, text) => tokens
   : esc(text);
 
 const MODE_LABEL = { kanji: '漢字', reading: '読み', audio: '聴解' };
-const LAYER_LABEL = { word: '表記', examples: '例文', jpn: '日本語の意味', zh: '中国語の意味' };
 
 function exampleHTML(e) {
   let html;
@@ -199,6 +189,50 @@ function setMode(study) {
 }
 
 /* ---------- ホーム ---------- */
+/* GitHub 式热力图：直近26週，每天格子深浅表示当天学过的单词数（distinct 词数） */
+function heatmapHTML(activity, endStr) {
+  if (!endStr) return '';
+  const byDay = new Map((activity || []).map(a => [a.d, a.n]));
+  const [ey, em, ed] = endStr.split('-').map(Number);
+  const end = new Date(Date.UTC(ey, em - 1, ed));
+  const start = new Date(end);
+  start.setUTCDate(start.getUTCDate() - end.getUTCDay() - 25 * 7);
+  const weeks = [];
+  let total = 0, prevMonth = -1, lastLabelW = -10;
+  for (let w = 0; w < 26; w++) {
+    const cells = [];
+    let monthLabel = '';
+    for (let d = 0; d < 7; d++) {
+      const date = new Date(start);
+      date.setUTCDate(start.getUTCDate() + w * 7 + d);
+      const ds = date.toISOString().slice(0, 10);
+      if (d === 0) {
+        const m = date.getUTCMonth();
+        // 月标签至少隔 3 周再放：月初正好落在首周时两个标签会叠在一起
+        if (m !== prevMonth && w - lastLabelW >= 3) { monthLabel = `${m + 1}月`; lastLabelW = w; }
+        prevMonth = m;
+      }
+      if (date > end) { cells.push('<i class="fut"></i>'); continue; }
+      const n = byDay.get(ds) || 0;
+      total += n;
+      const lv = n === 0 ? 0 : n < 10 ? 1 : n < 25 ? 2 : n < 45 ? 3 : 4;
+      cells.push(`<i class="l${lv}${ds === endStr ? ' today' : ''}" title="${ds}: ${n}語"></i>`);
+    }
+    weeks.push({ cells: cells.join(''), monthLabel });
+  }
+  const wd = ['', '月', '', '水', '', '金', ''];
+  return `
+    <div class="heat-head"><span>学習記録</span><span class="dim small">直近26週・${total}語</span></div>
+    <div class="heat-inner">
+      <div class="heat-months">${weeks.map(w => `<span>${w.monthLabel}</span>`).join('')}</div>
+      <div class="heat-body" role="img" aria-label="直近26週で${total}語を学習">
+        <div class="heat-wd">${wd.map(d => `<span>${d}</span>`).join('')}</div>
+        ${weeks.map(w => `<div class="heat-week">${w.cells}</div>`).join('')}
+      </div>
+    </div>
+    <div class="heat-legend"><span>少ない</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>多い</span></div>`;
+}
+
 async function viewHome() {
   S.view = 'home';
   setMode(false);
@@ -218,6 +252,7 @@ async function viewHome() {
       </button>
       <div class="dim small progress-line">新規 ${h.new_today} / ${h.settings.new_per_day}　・　復習 ${h.reviews_today} / ${h.settings.review_cap}　・　未学習 ${h.new_total} 語　・　学習 ${h.active_days} 日</div>
     </div>
+    <div class="card heat-card">${heatmapHTML(h.activity, h.activity_end)}</div>
     <div class="nav">
       <button data-go="pending">補充待ち<br><b>${h.pending_total}</b></button>
       <button data-go="feedback">報告<br><b>${h.open_feedback}</b></button>
@@ -242,6 +277,15 @@ async function viewHome() {
     }
   };
   pageLoading(false);
+  if (enterNext) {   // 右滑返回的进场动画：清掉等待期的隐形状态，从左滑入
+    enterNext = false;
+    swipingBack = false;
+    app.style.opacity = '';
+    app.classList.remove('view-in');
+    void app.offsetWidth;   // 重启动画
+    app.classList.add('view-in');
+    setTimeout(() => app.classList.remove('view-in'), 260);
+  }
 }
 
 async function startSession() {
@@ -326,6 +370,12 @@ function layerHTML(c, key) {
   return '';
 }
 
+/* 子页面顶栏：返回 + 标题。返回按钮统一 data-go="home"（原先只有報告用它、其余用 id=back）。
+   背词页顶栏结构不同（进度/枚数/⋯），仍用 topbarHTML，两者不合并。 */
+function subTopbar(title) {
+  return `<div class="topbar"><button class="small ghost" data-go="home">‹ ホーム</button><h1 style="margin:0">${title}</h1></div>`;
+}
+
 /* 顶栏：学習中と見直し中で表示する位置だけ違う */
 function topbarHTML(c, idx, total, pct, modeLabel) {
   return `
@@ -334,21 +384,12 @@ function topbarHTML(c, idx, total, pct, modeLabel) {
       <div class="progress"><i style="width:${pct}%"></i></div>
       <span class="dim small">${idx + 1}/${total}</span>
       <span class="chip mode">${modeLabel}</span>
-      <button class="small ghost" id="flag">⚑</button>
       <button class="small ghost" id="more">⋯</button>
     </div>`;
 }
 
-function hintText(c) {
-  const layers = layersOf(c);
-  return S.layer >= layers.length
-    ? 'すべて表示済み'
-    : `画面をタップで次へ：${LAYER_LABEL[layers[S.layer].key]}`;
-}
-
 function bindCard(c) {
   $('#quit').onclick = () => viewHome();
-  $('#flag').onclick = e => { e.stopPropagation(); openFeedback(c); };
   $('#more').onclick = e => { e.stopPropagation(); openMore(c); };
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
     e.stopPropagation(); play(b.dataset.play);
@@ -378,7 +419,6 @@ function renderCard(resume) {
       ${layers.slice(0, S.layer).map(l => layerHTML(c, l.key)).join('')}
     </div>
     <div class="bottombar">
-      <div class="hint" id="hint">${hintText(c)}</div>
       <div class="rates">
         <button class="r1" data-rate="1">忘れた</button>
         <button class="r2" data-rate="2">むずかしい</button>
@@ -413,8 +453,6 @@ function nextLayer() {
     });
     el.scrollIntoView({ block: 'nearest' });
   }
-  const hint = $('#hint');
-  if (hint) hint.textContent = hintText(c);
   if (key === 'word' && c.audio) play('/' + c.audio);
   if (key === 'examples' && c.examples[0] && c.examples[0].audio) play('/' + c.examples[0].audio);
 }
@@ -546,9 +584,22 @@ function sheet(html) {
   el.className = 'sheet';
   el.innerHTML = `<div>${html}</div>`;
   document.body.appendChild(el);
+  document.body.classList.add('sheet-open');
+  const origRemove = el.remove.bind(el);
+  el.remove = () => {
+    origRemove();
+    if (!document.querySelector('.sheet')) document.body.classList.remove('sheet-open');
+  };
   el.onclick = e => { if (e.target === el) el.remove(); };
   return el;
 }
+
+// 弹层开着时，触摸点在弹层卡片之外（遮罩区）的滑动不许滚背景；iOS 上 overflow:hidden
+// 锁不住背景滚动，只能在 touchmove 源头拦。卡片内部的滑动放行，由卡片自己滚。
+document.addEventListener('touchmove', e => {
+  if (!document.body.classList.contains('sheet-open')) return;
+  if (!(e.target.closest && e.target.closest('.sheet > div'))) e.preventDefault();
+}, { passive: false });
 
 function openFeedback(c) {
   const el = sheet(`
@@ -586,7 +637,7 @@ async function viewFeedback() {
   pageLoading(true);
   const r = await api('/api/feedback?resolved=0');
   app.innerHTML = `
-    <div class="topbar"><button class="small ghost" data-go="home">‹ ホーム</button><h1 style="margin:0">報告</h1></div>
+    ${subTopbar('報告')}
     <div class="card">${r.items.length ? r.items.map(it => `
       <div class="item">
         <div class="hl">${esc(it.headline || it.identifier)}</div>
@@ -614,7 +665,7 @@ async function viewPending(kind) {
   pageLoading(true);
   const r = await api(`/api/pending?kind=${kind}&limit=60`);
   app.innerHTML = `
-    <div class="topbar"><button class="small ghost" id="back">‹ ホーム</button><h1 style="margin:0">補充待ち</h1></div>
+    ${subTopbar('補充待ち')}
     <div class="tabs">
       <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}">辞書なし</button>
       <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}">例文なし</button>
@@ -631,10 +682,10 @@ async function viewPending(kind) {
         </div>
       </div>`).join('') || '<div class="dim">なし</div>'}
     </div>`;
-  $('#back').onclick = () => viewHome();
+  app.querySelector('[data-go]').onclick = () => viewHome();
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => viewPending(b.dataset.kind));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
-  app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openWord(b.dataset.open));
+  app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (S.swiped) return; openWord(b.dataset.open); });
   app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
     openManual(r.items.find(x => x.identifier === b.dataset.edit));
   });
@@ -687,7 +738,7 @@ async function viewWords(append) {
   const r = await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
   S.witems = append ? S.witems.concat(r.items) : r.items;
   app.innerHTML = `
-    <div class="topbar"><button class="small ghost" id="back">‹ ホーム</button><h1 style="margin:0">単語一覧</h1></div>
+    ${subTopbar('単語一覧')}
     <div class="search"><input id="wq" type="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
     <div class="tabs">${W_TABS.map(([k, label]) =>
       `<button data-kind="${k}" class="${k === S.wkind ? 'on' : ''}">${label}<br><span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
@@ -713,10 +764,10 @@ async function viewWords(append) {
     </div>
     ${S.witems.length < r.total ? '<button id="more" style="width:100%">もっと表示</button>' : ''}`;
 
-  $('#back').onclick = () => viewHome();
+  app.querySelector('[data-go]').onclick = () => viewHome();
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.wkind = b.dataset.kind; viewWords(); });
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play); });
-  app.querySelectorAll('.wl').forEach(row => row.onclick = () => openWord(row.dataset.id));
+  app.querySelectorAll('.wl').forEach(row => row.onclick = () => { if (S.swiped) return; openWord(row.dataset.id); });
   const more = $('#more');
   if (more) more.onclick = e => act(e.currentTarget, () => viewWords(true));
   const input = $('#wq');
@@ -782,7 +833,7 @@ async function viewSettings() {
   pageLoading(true);
   const s = (await api('/api/home')).settings;
   app.innerHTML = `
-    <div class="topbar"><button class="small ghost" id="back">‹ ホーム</button><h1 style="margin:0">設定</h1></div>
+    ${subTopbar('設定')}
     <div class="card">
       <label>1 日の新規の上限<input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"></label>
       <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
@@ -795,7 +846,7 @@ async function viewSettings() {
       「1 日の切り替わり」より前に学習した分は前日扱いになります（既定は朝 4 時）。<br>
       ビルド ${APP_VERSION}</div>
     </div>`;
-  $('#back').onclick = () => viewHome();
+  app.querySelector('[data-go]').onclick = () => viewHome();
   $('#save').onclick = e => act(e.currentTarget, async () => {
     await api('/api/settings', {
       method: 'POST',
@@ -813,25 +864,70 @@ async function viewSettings() {
   pageLoading(false);
 }
 
-/* ---------- スワイプ：右で前の語、左で次の語 ----------
-   縦スクロールと誤爆しないよう、横移動が 60px 以上かつ縦の 1.5 倍以上だけ拾う。
-   ボタン・リンク・入力欄から始まった操作は対象外。 */
+/* ---------- スワイプ：右で前の語、左で次の語。子ページでは右スワイプでホームへ戻る ----------
+   背词页：縦スクロールと誤爆しないよう、横移動が 60px 以上かつ縦の 1.5 倍以上だけ拾う。
+   ボタン・リンク・入力欄から始まった操作は対象外（単語行・見出しのような div の onclick は
+   S.swiped で切る）。子ページから子ページへの履歴はないので、戻り先は常にホーム。
+   子页面：跟手拖拽——页面随手指右移（#app の touch-action: pan-y 保证横向交给 JS、
+   纵向交给浏览器滚动）。方向锁定：位移超过 18px 时按当时方向定性，横向占优（dx ≥ |dy|×1.4）
+   才进入拖拽，定为纵向后这一次触摸不再拖（上划轨迹弯成横向也不触发）；松手时还要满足
+   dx≥72px / 屏宽 35% / 36px 以上且 220ms 内甩出且 dx≥|dy| 才返回，否则回弹。从按钮上
+   起手也算，只有输入框不算，免得误触编辑。拖过一段距离松手时把随后的 click 吞掉
+   （suppressNextClick），防止按钮/行被顺带点中。 */
+const SUB_VIEWS = ['pending', 'feedback', 'words', 'settings'];
 let sw = null;
 app.addEventListener('touchstart', e => {
-  if (S.view !== 'study' && S.view !== 'review') return void (sw = null);
+  if (S.view !== 'study' && S.view !== 'review' && !SUB_VIEWS.includes(S.view)) return void (sw = null);
   const t = e.changedTouches[0];
-  sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0 };
+  sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, dir: null,
+         allowDrag: !e.target.closest('input, textarea, select') };
 }, { passive: true });
 app.addEventListener('touchmove', e => {
   if (!sw) return;
   const t = e.changedTouches[0];
   sw.dx = t.clientX - sw.x;
   sw.dy = t.clientY - sw.y;
+  if (!SUB_VIEWS.includes(S.view) || !sw.allowDrag || swipingBack) return;
+  if (!sw.dir && Math.hypot(sw.dx, sw.dy) > 18) {
+    sw.dir = (sw.dx > 0 && sw.dx >= Math.abs(sw.dy) * 1.4) ? 'h' : 'v';
+  }
+  if (sw.dir !== 'h') return;
+  if (sw.dx > 0 && sw.dx > Math.abs(sw.dy)) {
+    const w = app.clientWidth || innerWidth;
+    const x = Math.min(sw.dx, w);
+    app.style.transition = 'none';
+    app.style.transform = `translate3d(${x}px,0,0)`;
+    app.style.opacity = String(1 - 0.25 * (x / w));
+    app.style.boxShadow = '-16px 0 40px rgba(0,0,0,.45)';
+    sw.dragging = true;
+  } else if (sw.dragging) {
+    app.style.transform = `translate3d(${Math.max(0, sw.dx)}px,0,0)`;
+  }
 }, { passive: true });
+app.addEventListener('touchcancel', () => {
+  if (sw && sw.dragging) resetAppDrag();
+  sw = null;
+});
 app.addEventListener('touchend', e => {
   if (!sw) return;
-  const { dx, dy, t } = sw;
+  const { dx, dy, t, dragging, dir } = sw;
   sw = null;
+  if (SUB_VIEWS.includes(S.view)) {
+    const w = app.clientWidth || innerWidth;
+    const commit = dir === 'h' && dx > 0 && dx >= Math.abs(dy)
+      && !e.target.closest('input, textarea, select')
+      && (dx >= 72 || dx > w * 0.35 || (dx >= 36 && Date.now() - t <= 220 && dx >= Math.abs(dy) * 1.5));
+    if (commit) {
+      S.swiped = true;
+      setTimeout(() => { S.swiped = false; }, 400);
+      suppressNextClick();
+      swipeBackHome();
+    } else if (dragging) {
+      if (dx > 12) suppressNextClick();
+      resetAppDrag();
+    }
+    return;
+  }
   if (Date.now() - t > 700) return;
   if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
   if (e.target.closest('button, a, summary, details, input, textarea, select')) return;
@@ -839,6 +935,45 @@ app.addEventListener('touchend', e => {
   setTimeout(() => { S.swiped = false; }, 400);
   if (dx > 0) back(); else forward();
 }, { passive: true });
+
+function suppressNextClick() {
+  const kill = e => { e.stopPropagation(); e.preventDefault(); document.removeEventListener('click', kill, true); };
+  document.addEventListener('click', kill, true);
+  setTimeout(() => document.removeEventListener('click', kill, true), 500);
+}
+
+function resetAppDrag() {
+  app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1), opacity .28s, box-shadow .28s';
+  void app.offsetWidth;
+  app.style.transform = '';
+  app.style.opacity = '';
+  app.style.boxShadow = '';
+  setTimeout(() => { if (!sw || !sw.dragging) app.style.transition = ''; }, 300);
+}
+
+/* 子页面右滑返回：从松手位置继续滑出到屏外，请求期间保持不可见（内联 opacity，
+   setMode() 清 className 时不会被清掉），首页渲染完在 viewHome 末尾播进场动画。 */
+function swipeBackHome() {
+  if (swipingBack) return;
+  swipingBack = true;
+  const w = app.clientWidth || innerWidth;
+  app.style.transition = 'transform .22s ease-out, opacity .22s ease-out, box-shadow .22s';
+  void app.offsetWidth;
+  app.style.transform = `translate3d(${w}px,0,0)`;
+  app.style.opacity = '0';
+  setTimeout(() => {
+    app.style.transition = '';
+    app.style.transform = '';
+    app.style.boxShadow = '';
+    app.style.opacity = '0';
+    enterNext = true;
+    viewHome().catch(() => {
+      enterNext = false;
+      swipingBack = false;
+      app.style.opacity = '';
+    });
+  }, 230);
+}
 
 /* ---------- 起動 ---------- */
 if (navigator.standalone === true
