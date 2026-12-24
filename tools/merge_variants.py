@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import APP_DB  # noqa: E402
 from llm_judge import judge  # noqa: E402
 
-# 规则拿不准的地方交给本地模型：释义不重合的组到底是不是同一个词、主读音选哪个
+# 本地模型判：这些读音是不是同一个词的异读、主卡用哪个读音（模型优先，规则兜底）
 VAR_PROMPT = """你是日语词汇专家。判断下面这几个读音是不是同一个词的异读。
 
 词（汉字）：{kanji}
@@ -163,6 +163,8 @@ def main():
     ap.add_argument("--db", default=APP_DB)
     ap.add_argument("--apply", action="store_true", help="真的写库（默认只打印）")
     ap.add_argument("--no-llm", action="store_true", help="不问本地模型，只用规则")
+    ap.add_argument("--verdicts-only", action="store_true",
+                    help="只算模型判定（填缓存），不合并——Mac 上构建时用，VPS 上跑合并时用缓存")
     ap.add_argument("--recheck-stale", action="store_true",
                     help="用当前模型复核别的模型判过的（旧判定留在 _prev）")
     a = ap.parse_args()
@@ -183,7 +185,7 @@ def main():
             if len({r["reading"] for r in rows}) < 2:
                 continue
             defs = "\n".join(
-                "读音 %s 的释义：%s" % (r["reading"], "；".join(sorted(def_texts(r)))[:60] or "（无）")
+                "读音 %s 的释义：%s" % (r["reading"], "；".join(sorted(def_texts(r)))[:200] or "（无）")
                 for r in rows)
             tasks.append((vkey(kanji, rows), VAR_PROMPT.format(
                 kanji=kanji, readings=" / ".join(r["reading"] for r in rows), defs=defs)))
@@ -193,15 +195,19 @@ def main():
     for kanji, rows in sorted(groups.items()):
         if len({r["reading"] for r in rows}) < 2:
             continue                    # 只有一个读音，不是异读
+        if a.verdicts_only:
+            continue
         v = llm.get(vkey(kanji, rows)) or {}
         base = def_texts(rows[0])
         overlap = any(def_texts(r) & base for r in rows[1:])
-        # 释义重合 = 规则确定是异读；不重合的才问模型（它可能知道是同一个词）
-        same = overlap or v.get("same_word") is True
+        # 模型说了算；模型没判定（离线 / 没缓存）才退回「释义重合」这个规则。
+        # 规则只能当兵子：它把 埋める（うめる/うずめる）当成不同的词，
+        # 也把 決定（けつじょう 是佛教术语的读法）当成了异读。
+        same = v.get("same_word") if v.get("same_word") is not None else overlap
         if not same:
             skipped += 1
             print("跳过（%s）：%s  %s" % (
-                "释义不重合，模型也判为不同的词" if not overlap else "模型判为不同的词",
+                "模型判为不同的词" if v else "规则：释义不重合",
                 kanji, " / ".join(r["reading"] for r in rows)), flush=True)
             continue
         res = merge_group(con, rows, a.apply, prefer=v.get("primary"))
@@ -215,11 +221,15 @@ def main():
             " / ".join("%s(%s)" % (r["reading"], r["identifier"][:8]) for r in res["merged"])),
             flush=True)
 
+    if a.verdicts_only:
+        print("已算出 %d 组异读的判定（缓存）" % len(llm), flush=True)
+        con.close()
+        return
     if a.apply:
         con.commit()
         print("\n已写入：合并 %d 组，归档 %d 个重复项。" % (merged, archived), flush=True)
     else:
-        print("\n干跑：会合并 %d 组，跳过 %d 组（释义不重合）。加 --apply 才写库。" % (merged, skipped), flush=True)
+        print("\n干跑：会合并 %d 组，跳过 %d 组。加 --apply 才写库。" % (merged, skipped), flush=True)
     con.close()
 
 

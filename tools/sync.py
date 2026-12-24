@@ -107,7 +107,10 @@ def push(c):
     ssh(c, f"cd {shlex.quote(rdir)} && {as_mk} .venv/bin/python tools/build_db.py && "
            f"{{ {as_mk} .venv/bin/python tools/build_audio_edge.py --what all || "
            "echo '!!! edge-tts 失败，音频下次推送再补'; } && "
-           f"{as_mk} .venv/bin/python tools/build_db.py")
+           f"{as_mk} .venv/bin/python tools/build_db.py && "
+           # 异读合并：VPS 连不到 Mac 的 magpie，靠 Mac 那边传过来的 verdicts.json 缓存；
+           # 没缓存就退回「释义重合」规则。归档是 duplicate，随时能从「アーカイブ」恢复。
+           f"{as_mk} .venv/bin/python tools/merge_variants.py --apply")
 
 
 def pull_db(c, keep=3):
