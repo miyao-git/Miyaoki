@@ -118,7 +118,6 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 
 - 首页连点标题 5 次（或 URL 加 `?debug=1`）打开设备端测量面板：innerHeight / 100dvh / 100vh /
   safe-area / 评分栏位置 / standalone。iOS 布局问题靠这个定位，不要猜。
-- iOS 布局问题靠这个定位，不要猜。
 
 ## 不要提交的东西
 
