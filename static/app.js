@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v5';
+const APP_VERSION = 'v6';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
@@ -137,6 +137,20 @@ function play(src) {
   if (!audioEl) audioEl = new Audio();
   audioEl.src = src;
   audioEl.play().catch(() => {});
+}
+
+// 预取当前卡的音频（单词 + 第一条例句），揭示时不用等网络。
+// 留几个引用在数组里，否则元素被回收会掐掉预取。
+const preloaded = [];
+function preloadAudio(c) {
+  [c.audio, c.examples[0] && c.examples[0].audio].forEach(a => {
+    if (!a) return;
+    const el = new Audio();
+    el.preload = 'auto';
+    el.src = '/' + a;
+    preloaded.push(el);
+    if (preloaded.length > 8) preloaded.shift();
+  });
 }
 
 /* ---------- 调试：?debug=1 或在首页连点标题 5 次开启（PWA 里没有地址栏） ---------- */
@@ -364,7 +378,10 @@ function renderCard(resume) {
   if (debugOn()) app.insertAdjacentHTML('beforeend', debugPanel());
   const sc = $('#scroller');
   if (sc) sc.scrollTop = resume ? sc.scrollHeight : 0;
-  if (!resume && c.mode === 'audio' && c.audio) play('/' + c.audio);
+  if (!resume) {
+    preloadAudio(c);
+    if (c.mode === 'audio' && c.audio) play('/' + c.audio);
+  }
 }
 
 /* 層は足すだけ。全部描き直すと、既に出た層まで fade が再生されてチラつく。 */
