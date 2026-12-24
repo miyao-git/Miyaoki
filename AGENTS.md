@@ -7,37 +7,45 @@
 一个本地部署的日语背词 PWA。数据来源是「辞書 by 物書堂」的书签导出（只有见出し，没有词典正文——正文是加密的）。
 读音、释义、例句、发音全部用开源数据 + TTS 补齐。用户主要在 iPhone 上通过 Tailscale 内网访问。
 
+**正式服务跑在阿里云 VPS 上**（`/opt/monokakido`，systemd），手机通过 Tailscale 直连它：
+`https://<机器名>.<tailnet>.ts.net`。Mac 这边只负责导出书签 + 构建 + 推送（`tools/sync.py push`），
+本地服务已停掉。**线上库在 VPS 上，Mac 上的 `data/app.db` 只是构建用的临时库，不要当数据源。**
+
 当前数据规模：约 3580 个词，其中 99% 有中日释义、83% 有例句、100% 有发音。
 
 ## 常用命令
 
 ```bash
-# 运行（正式环境由 launchd 托管，见下）
+# 改完代码后推送（代码有变化才重启线上服务）
+.venv/bin/python tools/sync.py push
+
+# VPS 上（SSH 密钥和地址在 data/vps.json）
+systemctl status monokakido
+systemctl restart monokakido
+journalctl -u monokakido -f
+
+# 调试前端时在本地临时起一个（线上库在 VPS，本地这个是旧数据）
 .venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
 
-# 改完代码后重启正式服务（-k 必须带，否则不会重启已在跑的进程）
-launchctl kickstart -kp gui/$(id -u)/com.miyao.monokakido.server
-
-# 重新导出书签 + 全量增量构建
-python3 extract_bookmarks.py && python3 tools/build_all.py
+# 重新导出书签 + 全量增量构建 + 推送（launchd 每 6 小时自动跑）
+python3 extract_bookmarks.py && python3 tools/build_all.py && python3 tools/sync.py push
 
 # edge-tts 音频（可中断续跑）
 .venv/bin/python tools/build_audio_edge.py --what all
-
-# 汇总进数据库（音频路径优先用 edge 版本，没有才回退 open_jtalk）
-python3 tools/build_db.py
 ```
 
 依赖装在 `.venv`（Python 3.12，uv 管理）：`fastapi uvicorn fsrs edge-tts`。
-open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`）。
+open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上构建时用。
 
 ## 结构
 
 - `extract_bookmarks.py` — 读物書堂的 `UserData.sqlite` + headlinestore，导出 `bookmarks.json`
 - `tools/build_*.py` — 构建管线（词典内容 / 例句 / 音频 / 汇总入库），全部增量、可重复跑
+- `tools/sync.py` — 推代码 + 构建产物 + 音频到 VPS，VPS 自己跑 `build_db.py`
+- `tools/backup_db.py` — 线上库在线快照（VPS 上 systemd timer 每天跑）
 - `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`
 - `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
-- `launchd/` — 两个 plist：服务常驻 + 每 6 小时导出构建
+- `launchd/` — 两个 plist：服务常驻（已停用）+ 每 6 小时导出构建推送
 
 ## 关键设计决定（改之前先确认要不要动）
 
@@ -84,7 +92,12 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`）。
 7. **open_jtalk 的 `-u` 用户词典无效**，而且 mei 音色在孤立短词上音调会晚一拍（標签是对的，声学实现不对）。
    所以单词音频换成了 edge-tts。
 8. **`data/app.db` 里可能有用户自己的复习记录**，测试请用副本（`MONOKAKIDO_DB=... uvicorn ... --port 8799`），
-   不要直接往正式库写。
+   不要直接往正式库写。**现在的正式库在 VPS 上**（`/opt/monokakido/data/app.db`），Mac 上那份只是构建临时库。
+9. **阿里云内网 DNS（100.100.2.136/138）和元数据服务（100.100.100.200）落在 100.64.0.0/10 里，
+   正好是 Tailscale 的 tailnet 网段**——Tailscale 一启动就把它们劫进隧道，VPS 上所有 DNS 解析超时
+   （症状：`tailscale serve` 签不出证书，日志里是 `lookup acme-v02.api.letsencrypt.org ... i/o timeout`）。
+   修法：`aliyun-internal-routes.service` 给这三个地址加回 `/32 dev eth0` 路由，
+   同时把 systemd-resolved 的上游换成 223.5.5.5 / 119.29.29.29。
 9. **静态资源没有 `Cache-Control` 时，手机会一直用启发式缓存里的旧 `app.js`**——刷新多少次都没用
    （service worker 的 `fetch()` 也是走 HTTP 缓存）。现在 `/` 和无版本号的资源发 `no-cache`，
    `/api/*` 发 `no-store`，**带 `?v=N` 的资源发 `immutable`（内容不会变，直接长期缓存，省一次往返）**。

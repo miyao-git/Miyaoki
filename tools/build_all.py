@@ -19,6 +19,8 @@ STEPS = [
     ("build_examples.py", []),
     ("build_audio.py", ["--examples", os.path.join(BUILD, "examples.json")]),
     ("build_db.py", []),
+    # edge-tts 音频要读 app.db 里的 tts_text / 例句，所以放在 build_db 之后
+    ("build_audio_edge.py", ["--what", "all"]),
 ]
 
 for script, extra in STEPS:

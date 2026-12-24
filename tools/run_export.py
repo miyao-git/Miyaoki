@@ -20,4 +20,5 @@ def run(title, args):
 
 run("导出书签", [os.path.join(ROOT, "extract_bookmarks.py")])
 run("增量构建", [os.path.join(ROOT, "tools", "build_all.py")])
+run("推送到 VPS", [os.path.join(ROOT, "tools", "sync.py"), "push"])
 print(f"=== {dt.datetime.now():%F %T} 完成 ===", flush=True)

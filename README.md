@@ -18,8 +18,10 @@ tools/                   构建管线
   build_audio.py         open_jtalk -> data/audio/{words,examples}/*.m4a
   build_audio_edge.py    edge-tts -> data/audio/{words_edge,examples_edge}/*.mp3（优先使用）
   build_db.py            汇总进 data/app.db（增量，保留复习进度）
-  build_all.py           一条命令跑上面四步
-  run_export.py          launchd 定时任务入口（导出 + 构建）
+  build_all.py           一条命令跑上面几步
+  sync.py                把代码 + 构建产物 + 音频推到 VPS，VPS 自己汇总入库
+  backup_db.py           线上库在线快照（VPS 上每天 04:30 跑，保留 7 天）
+  run_export.py          launchd 定时任务入口（导出 + 构建 + 推送）
 app/server.py            FastAPI + SQLite + FSRS
 static/                  PWA 前端（无框架）
 launchd/                 两个 launchd 任务的 plist
@@ -28,33 +30,44 @@ data/                    app.db、audio/、build/、logs/（不入库）
 
 ## 运行
 
+正式服务跑在阿里云 VPS 上（`/opt/monokakido`，systemd 托管），手机通过 Tailscale **直连**它：
+
+```
+https://<机器名>.<tailnet>.ts.net
+```
+
+Mac 这边只负责构建（见下一节）。本地服务已经停掉——线上库在 VPS 上，两边各跑一份会让数据分叉。
+调试前端时可以在本地临时起一个：
+
 ```bash
 .venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
 ```
 
-实际部署用 launchd（登录自启、崩溃自动拉起）：
+VPS 上的操作（SSH 密钥和地址在 `data/vps.json`，已 gitignore）：
 
 ```bash
-cp launchd/*.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.miyao.monokakido.server.plist
-# 改完代码后重启（不带 -k 不会重启已在跑的服务）
-launchctl kickstart -kp gui/$(id -u)/com.miyao.monokakido.server
-```
-
-手机访问（Tailscale 内网 + HTTPS，iOS 装 PWA 必须 HTTPS）：
-
-```bash
-tailscale serve --bg 8765      # 持久化，重启后仍在；关掉用 tailscale serve reset
+systemctl status monokakido                      # 服务状态
+systemctl restart monokakido                     # 改完代码重启
+journalctl -u monokakido -f                      # 看日志
+systemctl list-timers monokakido-backup.timer    # 每天 04:30 备份线上库，保留 7 天
+tailscale serve status                           # HTTPS 入口
 ```
 
 ## 重新导出 + 增量构建
 
+Mac 上跑，每 6 小时由 launchd 自动执行（`tools/run_export.py`）：
+
 ```bash
 python3 extract_bookmarks.py     # 需要能读 ~/Library/.../jp.monokakido.Dictionaries（完全磁盘访问权限）
-python3 tools/build_all.py
-python3 tools/build_audio_edge.py --what all   # edge-tts 音频，可随时中断续跑
-python3 tools/build_db.py        # 重新汇总，音频路径优先用 edge 版本
+python3 tools/build_all.py       # 词典内容 → 例句 → open_jtalk 音频 → 本地 app.db → edge 音频
+python3 tools/sync.py push       # 推代码 / 构建产物 / 音频到 VPS，VPS 自己跑 build_db.py
 ```
+
+手动只推一次：`python3 tools/sync.py push`（代码没变就不重启服务）。
+
+**线上库（复习记录、反馈、手工内容、归档状态）始终在 VPS 上，不做整库同步**——
+所以推送不会覆盖掉手机上刚做的复习。Mac 上的 `data/app.db` 只是构建用的临时库
+（`build_audio_edge.py` 要从里面读 tts_text 和例句），不要再拿它当数据源。
 
 书签里新出现的 identifier 会变成新卡片；消失的只标 `archived`，进度不丢。
 音频按 identifier / tatoeba id 缓存，没变的不会重新合成。
