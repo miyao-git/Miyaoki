@@ -13,7 +13,7 @@ Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk �
 + 推送（`tools/sync.py push`），本地服务已停掉。**线上库在 VPS 上，Mac 上的 `data/app.db` 只是构建用的临时库，不要当数据源。**
 **edge-tts 音频也在 VPS 上生成**（推送时由它跑 `build_audio_edge.py`），Mac 不再装 edge-tts，也不再推音频。
 
-当前数据规模：约 3580 个词，其中 99% 有中日释义、83% 有例句、100% 有发音。
+当前数据规模：约 3580 个词，其中 99% 有中日释义、80% 有例句、100% 有发音。
 
 ## 常用命令
 
@@ -43,9 +43,15 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 - `extract_bookmarks.py` — 读物書堂的 `UserData.sqlite` + headlinestore，导出 `bookmarks.json`
 - `tools/build_*.py` — Mac 上的构建管线（词典内容 / 例句 / open_jtalk 读音元数据 / 汇总入库），全部增量、可重复跑
   （`build_audio.py` 只产出 `data/build/audio.json`，不合成音频）
+  `build_examples.py` = open_jtalk 分词复核 + 可疑例句问本地模型（见下）
+- `tools/llm_judge.py` — 本地模型（magpie，默认 `group/deepseek`）判定 + 缓存 `data/build/verdicts.json`。
+  端点/ key 读 `data/magpie.json` / `data/magpie.key`（已 gitignore）或 `MAGPIE_URL` / `MAGPIE_KEY`。
+   Mac 本机 `127.0.0.1:3425` 不要 key；VPS 走局域网/Tailscale 地址要 key。
+- `tools/merge_variants.py` — 同汉字的异读合并：模型判是不是同一个词、主卡选哪个读音；
+  主卡写 `alt_readings`，重复项归档 `archive_reason='duplicate'`
 - `tools/build_audio_edge.py` — **只在 VPS 上跑**，生成缺失的 edge-tts 音频（已缓存的跳过）
-- `tools/sync.py` — 推代码 + 构建产物到 VPS，VPS 自己跑 `build_db.py` → `build_audio_edge.py` → `build_db.py`；
-  `sync.py pull-db` 把 VPS 上最新的线上库备份拉回本地 `data/vps_backup/`（本地只留 3 份）
+- `tools/sync.py` — 推代码 + 构建产物到 VPS，VPS 自己跑 `build_db.py` → `build_audio_edge.py` → `build_db.py` →
+  `merge_variants.py --apply`；`sync.py pull-db` 把 VPS 上最新的线上库备份拉回本地 `data/vps_backup/`（本地只留 3 份）
 - `tools/backup_db.py` — 线上库在线快照（VPS 上 systemd timer 每天跑）
 - `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`
 - `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
@@ -57,6 +63,10 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
   缺哪层跳哪层。评分按钮常驻底部，不用披露完才出现。
 - **题型**：漢字 / 読み / 聴解，每次随机，同卡不连续同型。**不要加回例句挖空**——试过，
   没有译文时句子对答案没有约束力（用户明确否掉了）。
+- **同音词/同字异读要避让题型**（`allowed_modes`）：提示会撞车的题型不出（读音撞车只出 kanji，
+  汉字撞车只出 reading/audio）；两边都撞的少数词给例句提示（`hint`，例句里目标词换成读音）。
+- **异读合并**：同一个词的异读合成一张卡（`alt_readings` 存其它读音 + 音频），重复项归 `duplicate`；
+  判定以模型为准（规则「释义重合」只做离线兜底）。
 - **例句不带译文**：用户不想依赖母语。
 - **FSRS 学习步长 = 1 天**（不是默认的 1 分钟/10 分钟）：一次一组，不逼一天刷好几轮。
 - **每天上限**（新词 20 / 复习 200 / 一组 15）是保护机制，不是硬限制：额度用完后首页按钮会变成
@@ -65,9 +75,9 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
   不要改回 0 点——用户经常半夜背词，0 点切分会把一次学习劈成两天。
 - **揭示层只追加 DOM，不要整页重绘**。`.layer` 带 `fade` 动画，整页 `innerHTML` 重画会让
   已经出来的层重播一遍淡入，用户看到的现象是「出第三层时第二层闪一下」。
-- **归档分三种**：`words.archive_reason` = `manual`（用户手工归档）/ `missing`（书签里没了，
-  构建脚本自动归档）/ `restored`（用户恢复过）。构建脚本导入时只重新激活非 manual 的词，
-  手工归档不会被下一次导入冲掉。
+- **归档分四种**：`words.archive_reason` = `manual`（用户手工归档）/ `missing`（书签里没了，
+  构建脚本自动归档）/ `duplicate`（异读合并归档）/ `restored`（用户恢复过）。构建脚本导入时只重新激活
+  非 manual/duplicate 的词，手工归档和合并归档不会被下一次导入冲掉。
 - **回看（滑动返回上一词）是只读的**：右滑回到已评分的词，全部层展开，不再评分
   （避免同一时间点重复记复习）；左滑或「学習に戻る」回到当前卡，已揭示的层会保留。
 - **加载指示是统一的三层**，不要自己另外写 spinner：
@@ -116,6 +126,11 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 11. **service worker 的作用域默认是脚本所在目录**：`/static/sw.js` 只管 `/static/`，首页永远不受控
    （之前一直是这样，所以离线外壳其实没生效）。注册要显式 `{scope:'/'}`，服务端给
    `/static/sw.js` 发 `Service-Worker-Allowed: /`。
+12. **五段动词活用表不能混音便形**：促音便只属于 う/つ/る，イ音便只属于 く/ぐ，撥音便只属于 ぬ/む/ぶ，
+   す 行没有音便形。写错的话「湿った」（湿る）会被当成「湿す」的变形，拉进错例句。
+13. **模型判定缓存（`data/build/verdicts.json`）的 key 不绑模型**：判定是关于数据的事实，
+   换模型不该丢。每条记 `_model` 标明来源，复核过的把旧值留 `_prev`。模型不可达时只用缓存 / 规则，
+   `reachable()` 探一下就不要超时。并发用默认 3 + 全局 0.5s 间隔（硬上限 2 req/s），别调高——会触发风控。
 
 ## 调试
 
@@ -124,7 +139,7 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 
 ## 不要提交的东西
 
-`.gitignore` 里已经排除：`sources/`（667MB 数据源）、`data/`（数据库 + 音频 + 日志 / vps.json / known_hosts / vps_backup）、
+`.gitignore` 里已经排除：`sources/`（667MB 数据源）、`data/`（数据库 + 音频 + 日志 / vps.json / known_hosts / vps_backup / magpie.json / magpie.key）、
 `.venv/`、`.scratch/`、`bookmarks.json`（导出物，可重新生成）、`VPS.md`（VPS 运维笔记，不入库）。只提交代码和配置。
 
 **仓库是公开的**：真实 IP、tailnet 域名、SSH 密钥路径、实例 / 安全组 ID、阿里云账号邮箱都**不许**进仓库

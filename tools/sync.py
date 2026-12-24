@@ -108,8 +108,8 @@ def push(c):
            f"{{ {as_mk} .venv/bin/python tools/build_audio_edge.py --what all || "
            "echo '!!! edge-tts 失败，音频下次推送再补'; } && "
            f"{as_mk} .venv/bin/python tools/build_db.py && "
-           # 异读合并：VPS 连不到 Mac 的 magpie，靠 Mac 那边传过来的 verdicts.json 缓存；
-           # 没缓存就退回「释义重合」规则。归档是 duplicate，随时能从「アーカイブ」恢复。
+           # 异读合并：VPS 自己调 magpie（局域网端点，见 VPS 上 data/magpie.json/key），
+           # 判定有缓存就复用；连不上就退回「释义重合」规则。归档是 duplicate，可从「アーカイブ」恢复。
            f"{as_mk} .venv/bin/python tools/merge_variants.py --apply")
 
 

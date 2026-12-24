@@ -118,8 +118,8 @@ def _call(prompt, url=URL, model=MODEL):
 
 
 def reachable(url=URL, timeout=5):
-    """端点通不通。VPS 上跑合并时 magpie 在 Mac 本地，这里会很快失败，
-    所以先探一下，不通就直接用缓存 / 规则，不去一个个超时。"""
+    """端点通不通（带着 key 探，局域网端点会校验）。不通就直接用缓存 / 规则，
+    不去一个个请求超时——magpie 没开也不阻断构建。"""
     base = url.rsplit("/v1/", 1)[0] + "/v1/models"
     headers = {"Authorization": "Bearer " + KEY} if KEY else {}
     try:

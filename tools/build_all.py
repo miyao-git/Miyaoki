@@ -20,9 +20,6 @@ STEPS = [
     # open_jtalk 只取读音元数据（振假名 / 朗读文本 / 音调），不合成音频
     ("build_audio.py", []),
     ("build_db.py", []),
-    # 异读判定（模型）先算好放进 data/build/verdicts.json，VPS 上合并时直接用缓存
-    # （VPS 连不到 Mac 的 magpie）。只算判定，不改库；真正的合并由 sync.py push 在 VPS 上跑。
-    ("merge_variants.py", ["--verdicts-only"]),
 ]
 # edge-tts 音频在 VPS 上生成（tools/sync.py push 时跑），本地不再生成，也不再推音频
 

@@ -14,12 +14,14 @@ sources/                 开源数据源（构建期用，不入库）
   kanjium/accents.txt    音调数据（备用，目前没用到）
 tools/                   构建管线
   build_dict.py          书签 + Tomoshi -> data/build/dict.json
-  build_examples.py      Tatoeba -> data/build/examples.json（带高亮位置）
+  build_examples.py      Tatoeba -> data/build/examples.json（带高亮位置；分词复核 + 可疑例句问本地模型）
   build_audio.py         open_jtalk -> data/build/audio.json（读音元数据：振假名 / 朗读文本 / 音调，不合成音频）
   build_audio_edge.py    edge-tts -> data/audio/{words_edge,examples_edge}/*.mp3（现用，**在 VPS 上生成**）
   build_db.py            汇总进 data/app.db（增量，保留复习进度）
   build_all.py           一条命令跑上面几步（Mac 上）
-  sync.py                把代码 + 构建产物推到 VPS，VPS 自己汇总入库并生成缺失音频
+  llm_judge.py           本地模型（magpie）判定 + 缓存（data/build/verdicts.json）
+  merge_variants.py      同一个词的异读合并（主卡 alt_readings，重复项归档 duplicate）
+  sync.py                把代码 + 构建产物推到 VPS，VPS 自己汇总入库、生成缺失音频、跑异读合并
   backup_db.py           线上库在线快照（VPS 上每天 04:30 跑，保留 7 天）
   run_export.py          launchd 定时任务入口（导出 + 构建 + 推送）
 app/server.py            FastAPI + SQLite + FSRS
@@ -69,8 +71,8 @@ Mac 上跑，每 6 小时由 launchd 自动执行（`tools/run_export.py`）：
 
 ```bash
 python3 extract_bookmarks.py     # 需要能读 ~/Library/.../jp.monokakido.Dictionaries（完全磁盘访问权限）
-python3 tools/build_all.py       # 词典内容 → 例句 → open_jtalk 读音元数据 → 本地 app.db
-python3 tools/sync.py push       # 推代码 / 构建产物到 VPS；VPS 自己跑 build_db → edge 音频 → build_db
+python3 tools/build_all.py       # 词典内容 → 例句（含模型复核）→ open_jtalk 读音元数据 → 本地 app.db
+python3 tools/sync.py push       # 推代码 / 构建产物到 VPS；VPS 自己跑 build_db → edge 音频 → build_db → 异读合并
 python3 tools/sync.py pull-db    # 把 VPS 上最新的线上库备份拉回本地 data/vps_backup/（本地留 3 份）
 ```
 
@@ -85,6 +87,21 @@ python3 tools/sync.py pull-db    # 把 VPS 上最新的线上库备份拉回本�
 书签里新出现的 identifier 会变成新卡片；消失的只标 `archived`，进度不丢。
 音频按 identifier / tatoeba id 缓存，没变的不会重新合成。
 
+## 模型复核（例句 / 异读）
+
+规则拿不准的判断交给本地模型（magpie，OpenAI 兼容接口）：
+
+- **例句**：`build_examples.py` 先用 open_jtalk 分词复核（剔掉「匹配片段落在别的词里」的误配），
+  剩下的可疑例句（规则拒掉的 + 全靠假名读音匹配上的）再问模型；
+- **异读**：`merge_variants.py` 判断同一汉字的多个读音是不是同一个词、主卡用哪个读音，
+  自动合并（主卡写 `alt_readings`，重复项归档 `duplicate`）。
+
+端点配置（Mac 本机 `127.0.0.1:3425` 不需要 key；VPS 走局域网 / Tailscale 地址 + key）：
+`data/magpie.json`（`{"url": …}`）和 `data/magpie.key`（已 gitignore，不入库），
+或用环境变量 `MAGPIE_URL` / `MAGPIE_KEY` / `MAGPIE_MODEL`。默认模型 `group/deepseek`。
+判定结果缓存在 `data/build/verdicts.json`（key 不绑模型，换模型不会丢掉已有判定），
+构建时只问没判过的；端点不通就用缓存或规则结果，**不阻断构建**。
+
 ## 背词策略
 
 - 一词一卡，FSRS 状态挂在 identifier 上，题型共享同一份记忆状态
@@ -96,6 +113,11 @@ python3 tools/sync.py pull-db    # 把 VPS 上最新的线上库备份拉回本�
 - **每天的切分点是凌晨 4 点**（可在设置里改，0–23 点）：4 点之前背的算前一天的名额，
   半夜学习不会被 0 点切一刀
 - **滑动回看**：学习页右滑回到上一个已评分的词（全部层展开，只读，不再评分），左滑返回
+- **题型避开撞车**：同音词（きかい 機会/機械）只出 `kanji`（提示是汉字），
+  同字异读（縁 ふち/えん）只出 `reading` / `audio`；两边都撞的少数词给例句提示
+  （例句里目标词换成读音，不露汉字）。
+- **异读合并**：同一个词的异读（湿気 しっけ/しっき）合成一张卡，表記层两个读音都列；
+  重复项归档 `duplicate`，可从「アーカイブ」恢复。
 - **归档**：卡片右上 `⋯` → 「アーカイブ」把误加的词移出学习范围；「単語一覧 › アーカイブ」
   可以查看和復元。归档不会删掉复习记录，也不会被下一次书签导入冲掉
 
@@ -115,10 +137,12 @@ python3 tools/sync.py pull-db    # 把 VPS 上最新的线上库备份拉回本�
 
 ## 已知限制
 
-- 约 30% 的词没有例句，卡片会跳过例句层
-- 35 条书签在开源数据里找不到（复合词、连语、固有名词），走「補充待ち」队列手工补
+- 约 20% 的词没有例句，卡片会跳过例句层（模型复核会剔除误配的例句，有少数词因此没例句）
+- 32 条书签在开源数据里找不到（复合词、连语、固有名词），走「補充待ち」队列手工补
 - edge-tts 是在线服务，批量生成要限速（并发 2–3 + 间隔 + 退避重试），中断后可直接续跑；
   现在跑在 VPS 上，生成完直接就能用，不用再传
+- 模型复核只判「是不是这个词」，语义型误配（擦る 匹配到 する）能筛掉，
+  但个别同词形但不同语感的情况可能误判；例句剔除后不补，宁可少一句
 
 ## 许可
 

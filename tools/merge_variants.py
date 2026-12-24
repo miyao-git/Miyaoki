@@ -164,7 +164,7 @@ def main():
     ap.add_argument("--apply", action="store_true", help="真的写库（默认只打印）")
     ap.add_argument("--no-llm", action="store_true", help="不问本地模型，只用规则")
     ap.add_argument("--verdicts-only", action="store_true",
-                    help="只算模型判定（填缓存），不合并——Mac 上构建时用，VPS 上跑合并时用缓存")
+                    help="只算模型判定（填缓存），不合并")
     ap.add_argument("--recheck-stale", action="store_true",
                     help="用当前模型复核别的模型判过的（旧判定留在 _prev）")
     a = ap.parse_args()
