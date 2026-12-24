@@ -11,3 +11,6 @@ __pycache__/
 # 临时
 .scratch/
 .DS_Store
+
+# VPS 运维笔记（通用，换应用也能用；含运维细节，不进公开仓库）
+VPS.md

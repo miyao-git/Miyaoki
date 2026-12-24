@@ -10,7 +10,8 @@ Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk �
   {"host": "root@1.2.3.4", "key": "/path/to/key.pem", "dir": "/opt/monokakido",
    "known_hosts": "/path/to/data/known_hosts"}
 
-  python3 tools/sync.py push
+  python3 tools/sync.py push        # 推代码 + 构建产物，VPS 自己入库 + 生成音频
+  python3 tools/sync.py pull-db     # 把 VPS 上最新的线上库备份拉回本地 data/vps_backup/
 """
 import argparse
 import hashlib
@@ -49,7 +50,19 @@ def ssh(c, cmd):
 
 def rsync(c, src, dst, delete=False):
     e = " ".join(shlex.quote(x) for x in ssh_args(c))
-    subprocess.run(["rsync", "-az", *(["--delete"] if delete else []), "-e", e, src, dst], check=True)
+    # 用 -rlptz 而不是 -a：不带 -o/-g。否则以 root 推送时 rsync 会把属主改成 Mac 的 uid/gid
+    # （VPS 上会变成 UNKNOWN:staff），和以 mk 用户跑的服务对不上。
+    subprocess.run(["rsync", "-rlptz", *(["--delete"] if delete else []), "-e", e, src, dst], check=True)
+
+
+def rsync_back(c, src, dst):
+    """从 VPS 往回拉（pull_db 用）。"""
+    e = " ".join(shlex.quote(x) for x in ssh_args(c))
+    subprocess.run(["rsync", "-rlptz", "-e", e, src, dst], check=True)
+
+
+# VPS 上跑构建/音频的用户（服务也以它运行，见 monokakido.service.d/10-hardening.conf）
+RUN_USER = "mk"
 
 
 def code_hash():
@@ -89,13 +102,45 @@ def push(c):
     print("→ VPS 上汇总入库 + 生成缺失的 edge 音频", flush=True)
     # 先入库（edge 音频要读库里的 tts_text / 例句），再生成音频，最后再入库一次让音频路径就位。
     # edge-tts 失败不阻断：音频下次推送再补。
-    ssh(c, f"cd {shlex.quote(rdir)} && .venv/bin/python tools/build_db.py && "
-           "{ .venv/bin/python tools/build_audio_edge.py --what all || "
+    # 以 mk 用户跑（和 systemd 服务同一个身份），否则它写出来的文件 root:root，服务读得到但后续维护容易混。
+    as_mk = f"sudo -u {RUN_USER}"
+    ssh(c, f"cd {shlex.quote(rdir)} && {as_mk} .venv/bin/python tools/build_db.py && "
+           f"{{ {as_mk} .venv/bin/python tools/build_audio_edge.py --what all || "
            "echo '!!! edge-tts 失败，音频下次推送再补'; } && "
-           ".venv/bin/python tools/build_db.py")
+           f"{as_mk} .venv/bin/python tools/build_db.py")
+
+
+def pull_db(c, keep=3):
+    """把 VPS 上最新的线上库备份拉回本地 data/vps_backup/（本地只留最近 keep 份）。
+
+    线上库只在 VPS 上，VPS 每天 04:30 自己快照一份；这里只是防「实例没了 / 磁盘坏了」，
+    不是为了恢复复习进度（进度本来就在线上）。
+    """
+    host, rdir = c["host"], c["dir"]
+    latest = subprocess.run(
+        [*ssh_args(c), host, f"ls -1t {shlex.quote(rdir)}/data/backup/*.db 2>/dev/null | head -1"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if not latest:
+        print("→ VPS 上还没有备份，跳过", flush=True)
+        return
+    dst_dir = os.path.join(ROOT, "data", "vps_backup")
+    os.makedirs(dst_dir, exist_ok=True)
+    print(f"→ 拉回线上库备份 {os.path.basename(latest)}", flush=True)
+    rsync_back(c, f"{host}:{latest}", dst_dir + "/")
+    for old in sorted(
+        (os.path.join(dst_dir, f) for f in os.listdir(dst_dir) if f.endswith(".db")),
+        key=os.path.getmtime, reverse=True,
+    )[keep:]:
+        os.remove(old)
+        print(f"  清掉旧备份 {os.path.basename(old)}", flush=True)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["push"])
-    push(load_cfg())
+    ap.add_argument("action", choices=["push", "pull-db"])
+    cfg = load_cfg()
+    if ap.parse_args().action == "push":
+        push(cfg)
+    else:
+        pull_db(cfg)

@@ -22,11 +22,13 @@ def run(title, args, optional=False):
     if code != 0:
         if not optional:
             raise SystemExit(f"{title} 失败（exit {code}）")
-        print(f"!!! {title} 失败（exit {code}），沿用上一次的 bookmarks.json 继续", flush=True)
+        print(f"!!! {title} 失败（exit {code}），跳过继续", flush=True)
     return code
 
 
 run("导出书签", [os.path.join(ROOT, "extract_bookmarks.py")], optional=True)
 run("增量构建", [os.path.join(ROOT, "tools", "build_all.py")])
 run("推送到 VPS", [os.path.join(ROOT, "tools", "sync.py"), "push"])
+# 线上库的备份拉回本地一份（防实例没了 / 磁盘坏了）。拉不到不影响学习，下一轮再试。
+run("拉回线上库备份", [os.path.join(ROOT, "tools", "sync.py"), "pull-db"], optional=True)
 print(f"=== {dt.datetime.now():%F %T} 完成 ===", flush=True)

@@ -36,6 +36,8 @@ data/                    app.db、audio/、build/、logs/（不入库）
 https://<机器名>.<tailnet>.ts.net
 ```
 
+（真实地址不写进仓库：在 `data/vps.json` 里，或 VPS 上跑 `tailscale serve status`。）
+
 Mac 这边只负责构建（见下一节）。本地服务已经停掉——线上库在 VPS 上，两边各跑一份会让数据分叉。
 调试前端时可以在本地临时起一个：
 
@@ -51,7 +53,15 @@ systemctl restart monokakido                     # 改完代码重启
 journalctl -u monokakido -f                      # 看日志
 systemctl list-timers monokakido-backup.timer    # 每天 04:30 备份线上库，保留 7 天
 tailscale serve status                           # HTTPS 入口
+ufw status                                       # 主机防火墙（默认拒绝入站：只放行 22 / 41641-udp / tailscale0 / 阿里云内网四个地址）
 ```
+
+VPS 上服务以非 root 的 `mk` 用户跑（`monokakido.service.d/10-hardening.conf`），
+`/opt/monokakido` 全部归 `mk:mk`。要加用户得同时改 `/etc/ssh/sshd_config.d/99-mk-hardening.conf` 里的 `AllowUsers`。
+
+VPS 本身的运维（安全组 / ufw / sshd / 非 root 用户 / 阿里云内网服务被 Tailscale netfilter 丢包 /
+自动更新 / 备份）单独写在本地 `VPS.md`——那份是通用的，别的应用上 VPS 也能照抄。
+**它已 gitignore、不入库**（仓库是公开的），所以 GitHub 上看不到。
 
 ## 重新导出 + 增量构建
 
@@ -61,9 +71,11 @@ Mac 上跑，每 6 小时由 launchd 自动执行（`tools/run_export.py`）：
 python3 extract_bookmarks.py     # 需要能读 ~/Library/.../jp.monokakido.Dictionaries（完全磁盘访问权限）
 python3 tools/build_all.py       # 词典内容 → 例句 → open_jtalk 读音元数据 → 本地 app.db
 python3 tools/sync.py push       # 推代码 / 构建产物到 VPS；VPS 自己跑 build_db → edge 音频 → build_db
+python3 tools/sync.py pull-db    # 把 VPS 上最新的线上库备份拉回本地 data/vps_backup/（本地留 3 份）
 ```
 
 手动只推一次：`python3 tools/sync.py push`（代码没变就不重启服务，无变化时约 2~10 秒）。
+`run_export.py` 每轮最后会顺带跑一次 `pull-db`（拉不到不影响学习，下一轮再试）。
 
 **线上库（复习记录、反馈、手工内容、归档状态）始终在 VPS 上，不做整库同步**——
 所以推送不会覆盖掉手机上刚做的复习。**edge-tts 音频也在 VPS 上生成**（已缓存的跳过，

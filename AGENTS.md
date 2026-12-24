@@ -8,7 +8,8 @@
 读音、释义、例句、发音全部用开源数据 + TTS 补齐。用户主要在 iPhone 上通过 Tailscale 内网访问。
 
 **正式服务跑在阿里云 VPS 上**（`/opt/monokakido`，systemd），手机通过 Tailscale 直连它：
-`https://<机器名>.<tailnet>.ts.net`。Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk 读音元数据）
+`https://<机器名>.<tailnet>.ts.net`（真实地址在 `data/vps.json`，或 VPS 上 `tailscale serve status`；仓库是公开的，别把域名写进来）。
+Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk 读音元数据）
 + 推送（`tools/sync.py push`），本地服务已停掉。**线上库在 VPS 上，Mac 上的 `data/app.db` 只是构建用的临时库，不要当数据源。**
 **edge-tts 音频也在 VPS 上生成**（推送时由它跑 `build_audio_edge.py`），Mac 不再装 edge-tts，也不再推音频。
 
@@ -43,7 +44,8 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 - `tools/build_*.py` — Mac 上的构建管线（词典内容 / 例句 / open_jtalk 读音元数据 / 汇总入库），全部增量、可重复跑
   （`build_audio.py` 只产出 `data/build/audio.json`，不合成音频）
 - `tools/build_audio_edge.py` — **只在 VPS 上跑**，生成缺失的 edge-tts 音频（已缓存的跳过）
-- `tools/sync.py` — 推代码 + 构建产物到 VPS，VPS 自己跑 `build_db.py` → `build_audio_edge.py` → `build_db.py`
+- `tools/sync.py` — 推代码 + 构建产物到 VPS，VPS 自己跑 `build_db.py` → `build_audio_edge.py` → `build_db.py`；
+  `sync.py pull-db` 把 VPS 上最新的线上库备份拉回本地 `data/vps_backup/`（本地只留 3 份）
 - `tools/backup_db.py` — 线上库在线快照（VPS 上 systemd timer 每天跑）
 - `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`
 - `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
@@ -99,11 +101,12 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
    所以本地不再有 m4a，也不需要 `afconvert`。
 8. **`data/app.db` 里可能有用户自己的复习记录**，测试请用副本（`MONOKAKIDO_DB=... uvicorn ... --port 8799`），
    不要直接往正式库写。**现在的正式库在 VPS 上**（`/opt/monokakido/data/app.db`），Mac 上那份只是构建临时库。
-9. **阿里云内网 DNS（100.100.2.136/138）和元数据服务（100.100.100.200）落在 100.64.0.0/10 里，
-   正好是 Tailscale 的 tailnet 网段**——Tailscale 一启动就把它们劫进隧道，VPS 上所有 DNS 解析超时
-   （症状：`tailscale serve` 签不出证书，日志里是 `lookup acme-v02.api.letsencrypt.org ... i/o timeout`）。
-   修法：`aliyun-internal-routes.service` 给这三个地址加回 `/32 dev eth0` 路由，
-   同时把 systemd-resolved 的上游换成 223.5.5.5 / 119.29.29.29。
+9. **VPS 运维（安全组 / ufw / sshd 收紧 / 非 root 服务用户 / 阿里云内网服务被 Tailscale netfilter 丢包 /
+   远程开防火墙留后路）单独写在本地 `VPS.md`**——那份是通用的，别的应用上 VPS 也能直接照抄；
+   **它已 gitignore、不入库**（仓库是公开的，运维细节不往外放）。文件不在的话先问用户要，别自己重建。
+   和本项目绑定的只有三条：服务以 `mk` 用户跑（`/opt/monokakido` 全归它）；`sync.py` 推送用
+   `rsync -rlptz`（**不能带 `-o/-g`**，否则 root 推送会把属主改成 Mac 的 uid/gid → VPS 上变 `UNKNOWN:staff`）；
+   VPS 端构建用 `sudo -u mk`。
 10. **静态资源没有 `Cache-Control` 时，手机会一直用启发式缓存里的旧 `app.js`**——刷新多少次都没用
    （service worker 的 `fetch()` 也是走 HTTP 缓存）。现在 `/` 和无版本号的资源发 `no-cache`，
    `/api/*` 发 `no-store`，**带 `?v=N` 的资源发 `immutable`（内容不会变，直接长期缓存，省一次往返）**。
@@ -121,5 +124,12 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 
 ## 不要提交的东西
 
-`.gitignore` 里已经排除：`sources/`（667MB 数据源）、`data/`（数据库 + 音频 + 日志）、
-`.venv/`、`.scratch/`、`bookmarks.json`（导出物，可重新生成）。只提交代码和配置。
+`.gitignore` 里已经排除：`sources/`（667MB 数据源）、`data/`（数据库 + 音频 + 日志 / vps.json / known_hosts / vps_backup）、
+`.venv/`、`.scratch/`、`bookmarks.json`（导出物，可重新生成）、`VPS.md`（VPS 运维笔记，不入库）。只提交代码和配置。
+
+**仓库是公开的**：真实 IP、tailnet 域名、SSH 密钥路径、实例 / 安全组 ID、阿里云账号邮箱都**不许**进仓库
+（`data/` 下的配置文件已经 gitignore；文档里一律写占位符）。提交前扫一遍：
+
+```bash
+git grep -nE "([0-9]{1,3}\.){3}[0-9]{1,3}|ts\.net|\.pem|i-wz|sg-wz|@126\.com" -- . | grep -v "1\.2\.3\.4"
+```
