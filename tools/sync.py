@@ -33,7 +33,9 @@ def load_cfg():
 
 
 def ssh_args(c):
-    args = ["ssh", "-i", c["key"], "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
+    args = ["ssh", "-i", c["key"], "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20",
+            # 一次推送要开 6 次 ssh，每次握手 ~5 秒；复用同一条连接能省 20 多秒
+            "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/mk-sync-%r@%h:%p", "-o", "ControlPersist=60"]
     if c.get("known_hosts"):
         # 无人值守跑（launchd），主机指纹固定在项目里，不依赖 ~/.ssh/known_hosts
         args += ["-o", f"UserKnownHostsFile={c['known_hosts']}", "-o", "StrictHostKeyChecking=yes"]
