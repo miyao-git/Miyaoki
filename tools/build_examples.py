@@ -15,12 +15,13 @@ import collections
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import BOOKMARKS, BUILD, KANA_RE, KANJI_RE, TATOEBAS, norm_headline
+from common import BOOKMARKS, BUILD, KANA_RE, KANJI_RE, TATOEBAS, TOMOSHI_DB, norm_headline, pos_class
 from llm_judge import judge
 
 K = r"\u3400-\u4dbf\u4e00-\u9fff\u3005"
@@ -124,6 +125,44 @@ def make_matcher(form, cls):
     ends_kana = bool(KANA_RE.match(form[-1]))
     left, right = boundaries(form, not ends_kana)
     return form, rf"{left}{re.escape(form)}{right}", rf"{left}{re.escape(form)}{right}"
+
+
+# 名词由五段动词派生：词尾的假名是「い段」，换成同行「う段」就是动词原形
+# （戸惑い←戸惑う、働き←働く、間違い←間違う）。词典里确有这个动词条目才补匹配，
+# 防造出不存在的假动词形；词干不足 2 字不补（如「つき」→「つく」会满屏误报）。
+NOUN_TO_VERB_ENDING = {"い": "う", "き": "く", "ぎ": "ぐ", "し": "す",
+                       "ち": "つ", "に": "ぬ", "び": "ぶ", "み": "む", "り": "る"}
+_VERB_CACHE = {}
+
+
+def is_verb_form(form):
+    if form in _VERB_CACHE:
+        return _VERB_CACHE[form]
+    ok = False
+    try:
+        con = sqlite3.connect(f"file:{TOMOSHI_DB}?mode=ro", uri=True)
+        try:
+            for (eid,) in con.execute("select entry_id from forms where text=?", (form,)):
+                row = con.execute("select data from entries where id=?", (eid,)).fetchone()
+                if not row:
+                    continue
+                d = json.loads(row[0])
+                if d.get("senses") and pos_class(d["senses"][0].get("pos", [])) in ("verb_godan", "verb_ichidan"):
+                    ok = True
+                    break
+        finally:
+            con.close()
+    except Exception:
+        ok = False
+    _VERB_CACHE[form] = ok
+    return ok
+
+
+def derived_verb_form(form):
+    if len(form) >= 3 and form[-1] in NOUN_TO_VERB_ENDING:
+        cand = form[:-1] + NOUN_TO_VERB_ENDING[form[-1]]
+        return cand if is_verb_form(cand) else None
+    return None
 
 
 _TMP = None
@@ -239,21 +278,39 @@ def main():
         ms = []
         for j, f in enumerate(cands):
             a, det, hl = make_matcher(f, cls)
-            ms.append((a, re.compile(det), re.compile(hl), j == 0, f))
+            ms.append((a, re.compile(det), re.compile(hl), j == 0, f, False))
+        if cls == "noun":
+            for f in cands:
+                vf = derived_verb_form(f)
+                if vf and vf not in cands:
+                    a, det, hl = make_matcher(vf, "verb_godan")
+                    ms.append((a, re.compile(det), re.compile(hl), False, vf, True))
         if not ms:
             a, det, hl = make_matcher(reading, "noun")
-            ms.append((a, re.compile(det), re.compile(hl), True, reading))
+            ms.append((a, re.compile(det), re.compile(hl), True, reading, False))
         matchers.append(ms)
-        for a, _, _, _, _ in ms:
+        for a, _, _, _, _, _ in ms:
             anchors[a].add(i)
 
     lengths = sorted({len(a) for a in anchors})
     print(f"词 {len(bookmarks)}，锚点 {len(anchors)}，长度 {lengths}，句子 {len(jpn)}", file=sys.stderr)
 
     # ---- 扫句子 ----
-    hits = collections.defaultdict(list)     # 词序号 -> [(sid, exact, span, matched)]
-    checked = 0
+    # 长条目按句号拆分：Tatoeba 有一个条目塞好几句话的（戸惑い 唯一那句名词形例句
+    # 就在 94 字的条目里），拆完片段 ≤60 字才参选，单句超长的仍跳过。
+    # 片段 id 加序号后缀（2535477f0/f1）：同一条目的不同片段共用原 id 时，音频文件会撞名串音
+    units = []   # (uid, 原sid, text, 是长条目拆出的片段)
     for sid, text in jpn.items():
+        if len(text) <= 60:
+            units.append((sid, sid, text, False))
+        else:
+            for fi, frag in enumerate(re.split(r"(?<=[。！？])", text)):
+                frag = frag.strip()
+                if frag and len(frag) <= 60:
+                    units.append((f"{sid}f{fi}", sid, frag, True))
+    hits = collections.defaultdict(list)     # 词序号 -> [(uid, 原sid, text, exact, span, matched, 次级)]
+    checked = 0
+    for uid, sid, text, is_fragment in units:
         n = len(text)
         cand = set()
         for L in lengths:
@@ -266,9 +323,7 @@ def main():
         if not cand:
             continue
         for w in cand:
-            if len(text) > 60:      # 太长的句子不适合当卡片例句
-                continue
-            for _, det, hl, is_primary, full in matchers[w]:
+            for _, det, hl, is_primary, full, is_derived in matchers[w]:
                 m = det.search(text)
                 if m:
                     checked += 1
@@ -276,19 +331,25 @@ def main():
                     span = hm.span() if hm else m.span()
                     matched = text[span[0]:span[1]]
                     # 命中的是词典原形（不论汉字还是假名写法）就加分
-                    hits[w].append((sid, matched == full, span, matched))
+                    hits[w].append((uid, sid, text, matched == full, span, matched, is_fragment or is_derived))
                     break
 
     # ---- 每词先按分数排队，多留几条候选给复核用 ----
     ranked_all = []
     n_cand = 0
     for w, lst in hits.items():
-        best = {}
-        for sid, exact, span, matched in lst:
-            sc = score(jpn[sid], exact, sid in zh_ids, sid in en_ids)
-            if sc > best.get(sid, (-99,))[0]:
-                best[sid] = (sc, span, matched)
-        ranked = sorted(best.items(), key=lambda kv: -kv[1][0])[: args.max + args.margin]
+        # 次级候选（长条目片段、派生动词形）只补位：排在主候选后面，不跟主候选抢名额，
+        # 否则新候选会把原来好用的例句挤掉（实测掉过 憩い 这类词）。主候选不够 max 条
+        # 被复核拒掉时次级才有机会补上，接受时主候选优先（keep 按 ranked 顺序截断）。
+        pools = {False: {}, True: {}}
+        for uid, sid, text, exact, span, matched, secondary in lst:
+            sc = score(text, exact, sid in zh_ids, sid in en_ids)
+            if sc > pools[secondary].get(uid, (-99,))[0]:
+                pools[secondary][uid] = (sc, span, matched, text, sid)
+        primary = sorted(pools[False].items(), key=lambda kv: -kv[1][0])[: args.max + args.margin]
+        fill = [kv for kv in sorted(pools[True].items(), key=lambda kv: -kv[1][0])[: args.max + args.margin]
+                if kv[0] not in pools[False]]
+        ranked = (primary + fill)[: args.max + 2 * args.margin]
         n_cand += len(ranked)
         ranked_all.append((w, ranked))
 
@@ -300,9 +361,9 @@ def main():
         jobs, index = [], []
         for w, ranked in ranked_all:
             cls = (dictinfo.get(bookmarks[w]["identifier"]) or {}).get("pos_class", "noun")
-            for sid, (sc, span, matched) in ranked:
-                jobs.append((jpn[sid], tuple(span), cls))
-                index.append((w, sid, sc, span, matched))
+            for uid, (sc, span, matched, text, sid) in ranked:
+                jobs.append((text, tuple(span), cls))
+                index.append((w, uid, sc, span, matched, text, sid))
         with ProcessPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
             oks = list(ex.map(verify_job, jobs, chunksize=8))
 
@@ -313,8 +374,7 @@ def main():
         n_reject = n_kana = n_both = 0
         if not args.no_llm:
             tasks = []
-            for (w, sid, sc, span, matched), ok in zip(index, oks):
-                text = jpn[sid]
+            for (w, uid, sc, span, matched, text, sid), ok in zip(index, oks):
                 surface = text[span[0]:span[1]]
                 rd = readings[w]
                 # 匹配片段全是假名就算可疑（含活用形：しめす → しめして；
@@ -330,7 +390,7 @@ def main():
                     n_kana += 1
                 marked = text[:span[0]] + "【" + surface + "】" + text[span[1]:]
                 tasks.append((
-                    "ex:v1:%s:%s" % (bookmarks[w]["identifier"], sid),
+                    "ex:v1:%s:%s" % (bookmarks[w]["identifier"], uid),
                     EX_PROMPT.format(word="・".join(forms_of[w]), reading=rd, sent=marked),
                 ))
             asked = len(tasks)
@@ -340,8 +400,8 @@ def main():
 
         got = collections.defaultdict(list)
         by_llm = 0
-        for (w, sid, sc, span, matched), ok in zip(index, oks):
-            v = verdicts.get("ex:v1:%s:%s" % (bookmarks[w]["identifier"], sid))
+        for (w, uid, sc, span, matched, text, sid), ok in zip(index, oks):
+            v = verdicts.get("ex:v1:%s:%s" % (bookmarks[w]["identifier"], uid))
             if v is not None and bool(v.get("match")) != ok:
                 ok = bool(v.get("match"))       # 模型和规则不一致时以模型为准
                 by_llm += 1
@@ -349,19 +409,19 @@ def main():
                 dropped += 1
                 continue
             if len(got[w]) < args.max:
-                got[w].append((sid, (sc, span, matched)))
+                got[w].append((uid, (sc, span, matched, text, sid)))
         keep = dict(got)
         print(f"  可疑例句问模型 {asked} 条，模型改判 {by_llm} 条", file=sys.stderr, flush=True)
 
     out, stat = {}, collections.Counter()
     for w, ranked in keep.items():
         out[bookmarks[w]["identifier"]] = [
-            {"id": sid, "ja": jpn[sid], "score": round(sc, 2), "span": list(span), "matched": matched}
-            for sid, (sc, span, matched) in ranked
+            {"id": uid, "ja": text, "score": round(sc, 2), "span": list(span), "matched": matched}
+            for uid, (sc, span, matched, text, sid) in ranked
         ]
         stat["有例句"] += 1
         stat[f"例句数{min(len(ranked), args.max)}"] += 1
-        if any(sid in zh_ids for sid, _ in ranked):
+        if any(sid in zh_ids for _, (_, _, _, _, sid) in ranked):
             stat["含中文译文链接"] += 1
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
