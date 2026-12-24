@@ -126,6 +126,8 @@ a { color: var(--accent); }
 .question .sub { color: var(--dim); margin-top: 10px; }
 .blank { display: inline-block; min-width: 2.2em; border-bottom: 3px solid var(--accent); color: transparent; padding: 0 4px; }
 .layer { animation: fade .22s ease-out; }
+/* 回看页一次把全部层画出来，不用逐层淡入（否则看起来像闪了一下） */
+#app.study.review .layer { animation: none; }
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .wordline { font-size: 34px; line-height: 1.5; text-align: center; font-weight: 600; }
 .wordline rt { font-size: 15px; color: var(--dim); font-weight: 400; }

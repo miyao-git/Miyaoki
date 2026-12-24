@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS words (
   has_example  INTEGER NOT NULL DEFAULT 0,
   has_jpn_def  INTEGER NOT NULL DEFAULT 0,
   archived     INTEGER NOT NULL DEFAULT 0,
+  archive_reason TEXT,
   added_at     TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL
@@ -109,7 +110,7 @@ UPDATE_COLS = [
     "pos_class", "freq_rank", "jlpt", "is_common", "senses", "jpn_defs", "extras",
     "examples", "status", "has_example", "has_jpn_def", "added_at", "updated_at",
 ]
-INSERT_COLS = ["identifier"] + UPDATE_COLS + ["manual", "archived", "created_at"]
+INSERT_COLS = ["identifier"] + UPDATE_COLS + ["manual", "archived", "archive_reason", "created_at"]
 
 
 def jdump(x):
@@ -135,6 +136,9 @@ def main():
     con = sqlite3.connect(args.db)
     con.execute("pragma journal_mode=wal")
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("pragma table_info(words)")}
+    if "archive_reason" not in cols:   # 老库补列
+        con.execute("alter table words add column archive_reason text")
     now = dt.datetime.now().isoformat(timespec="seconds")
     known = {r[0] for r in con.execute("select identifier from words")}
     seen, added, updated = set(), 0, 0
@@ -191,10 +195,15 @@ def main():
         if ident in known:
             updated += 1
             sets = ", ".join(f"{c}=:{c}" for c in UPDATE_COLS)
-            con.execute(f"UPDATE words SET {sets}, archived=0 WHERE identifier=:identifier", v)
+            # 手工归档的词保持归档；其余（自动归档过 / 恢复过）重新激活
+            con.execute(
+                f"UPDATE words SET {sets}, "
+                f"archived=(case when archive_reason='manual' then 1 else 0 end), "
+                f"archive_reason=(case when archive_reason='manual' then 'manual' else null end) "
+                f"WHERE identifier=:identifier", v)
         else:
             added += 1
-            v.update({"manual": None, "archived": 0, "created_at": now})
+            v.update({"manual": None, "archived": 0, "archive_reason": None, "created_at": now})
             cols = ", ".join(INSERT_COLS)
             marks = ", ".join(f":{c}" for c in INSERT_COLS)
             con.execute(f"INSERT INTO words ({cols}) VALUES ({marks})", v)
@@ -202,7 +211,15 @@ def main():
 
     archived = 0
     for ident in known - seen:
-        con.execute("UPDATE words SET archived=1, updated_at=? WHERE identifier=?", (now, ident))
+        reason = con.execute(
+            "select archive_reason from words where identifier=?", (ident,)
+        ).fetchone()[0]
+        if reason in ("manual", "restored"):
+            continue   # 用户手工归档或恢复过，不动
+        con.execute(
+            "UPDATE words SET archived=1, archive_reason='missing', updated_at=? WHERE identifier=?",
+            (now, ident),
+        )
         archived += 1
 
     con.execute(

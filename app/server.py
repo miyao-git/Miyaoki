@@ -35,11 +35,22 @@ app = FastAPI(title="monokakido 背词")
 
 
 # ---------- 基础工具 ----------
+_MIGRATED = False
+
+
 def db():
     con = sqlite3.connect(DB)
     con.row_factory = sqlite3.Row
     con.execute("pragma foreign_keys=on")
     con.execute("pragma journal_mode=wal")   # 构建脚本同时在写，WAL 让读写不打架
+    global _MIGRATED
+    if not _MIGRATED:
+        # 老库里没有 archive_reason（区分「书签消失的自动归档」和「手工归档」）
+        cols = {r[1] for r in con.execute("pragma table_info(words)")}
+        if "archive_reason" not in cols:
+            con.execute("alter table words add column archive_reason text")
+            con.commit()
+        _MIGRATED = True
     return con
 
 
@@ -124,6 +135,7 @@ def card_payload(row, mode, last_mode=None):
         "mode": mode,
         "is_new": row["state"] == 0,
         "reps": row["reps"],
+        "archived": bool(row["archived"]),
     }
 
 
@@ -464,7 +476,7 @@ LAST_RATING = "(select rating from reviews r where r.identifier=w.identifier ord
 @app.get("/api/words")
 def words(q: str = "", kind: str = "all", limit: int = Query(50, ge=1, le=200), offset: int = 0):
     con = db()
-    where = ["w.archived=0"]
+    where = ["w.archived=1" if kind == "archived" else "w.archived=0"]
     params = []
     if q.strip():
         where.append("(w.headline like ? or w.reading like ?)")
@@ -480,7 +492,8 @@ def words(q: str = "", kind: str = "all", limit: int = Query(50, ge=1, le=200), 
     ).fetchone()[0]
     rows = con.execute(
         f"""select w.identifier, w.headline, w.reading, w.primary_form, w.audio, w.freq_rank,
-                   w.jlpt, w.status, w.has_example, w.has_jpn_def, c.state, c.due, c.reps,
+                   w.jlpt, w.status, w.has_example, w.has_jpn_def, w.archived, w.archive_reason,
+                   c.state, c.due, c.reps,
                    {LAST_RATING} as last_rating
             from words w join cards c using(identifier) where {cond}
             order by (w.freq_rank is null), w.freq_rank asc, w.added_at desc
@@ -491,6 +504,8 @@ def words(q: str = "", kind: str = "all", limit: int = Query(50, ge=1, le=200), 
         "select count(*) from words w join cards c using(identifier) where w.archived=0"
     ).fetchone()[0], "new": con.execute(
         "select count(*) from words w join cards c using(identifier) where w.archived=0 and c.state=0"
+    ).fetchone()[0], "archived": con.execute(
+        "select count(*) from words w join cards c using(identifier) where w.archived=1"
     ).fetchone()[0]}
     for name, rating in RATING_KINDS.items():
         counts[name] = con.execute(
@@ -511,6 +526,33 @@ def word(identifier: str):
     if not row:
         raise HTTPException(404, "no such word")
     return card_payload(row, "kanji" if row["has_kanji"] else "reading")
+
+
+class ArchiveIn(BaseModel):
+    archived: bool = True
+
+
+@app.post("/api/word/{identifier}/archive")
+def set_archive(identifier: str, body: ArchiveIn):
+    """手工归档 / 恢复。archive_reason 记下来，构建脚本导入时不会把手工归档冲掉。"""
+    con = db()
+    row = con.execute("select identifier from words where identifier=?", (identifier,)).fetchone()
+    if not row:
+        con.close()
+        raise HTTPException(404, "no such word")
+    if body.archived:
+        con.execute(
+            "update words set archived=1, archive_reason='manual', updated_at=? where identifier=?",
+            (iso(utcnow()), identifier),
+        )
+    else:
+        con.execute(
+            "update words set archived=0, archive_reason='restored', updated_at=? where identifier=?",
+            (iso(utcnow()), identifier),
+        )
+    con.commit()
+    con.close()
+    return {"ok": True, "archived": body.archived}
 
 
 # ---------- 静态资源 ----------

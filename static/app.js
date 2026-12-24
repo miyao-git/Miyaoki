@@ -188,6 +188,9 @@ async function startSession() {
   if (!r.cards.length) return toast('カードがありません');
   S.cards = r.cards;
   S.i = 0;
+  S.done = [];        // 已评分的卡片，回看用
+  S.revIdx = 0;       // 回看游标，等于 S.done.length 时表示不在回看
+  S.savedLayer = 0;
   S.dueLeft = r.due_left;
   renderCard();
 }
@@ -244,47 +247,30 @@ function layerHTML(c, key) {
   return '';
 }
 
-function renderCard() {
-  S.view = 'study';
-  setMode(true);
-  const c = S.cards[S.i];
-  S.layer = 0;
-  S.t0 = Date.now();
-  drawCard();
-  const sc = $('#scroller');
-  if (sc) sc.scrollTop = 0;
-  if (c.mode === 'audio' && c.audio) play('/' + c.audio);
-}
-
-function drawCard() {
-  const c = S.cards[S.i];
-  const layers = layersOf(c);
-  const done = S.layer >= layers.length;
-  const pct = Math.round((S.i / S.cards.length) * 100);
-  app.innerHTML = `
+/* 顶栏：学習中と見直し中で表示する位置だけ違う */
+function topbarHTML(c, idx, total, pct, modeLabel) {
+  return `
     <div class="topbar">
       <button class="small ghost" id="quit">‹ ホーム</button>
       <div class="progress"><i style="width:${pct}%"></i></div>
-      <span class="dim small">${S.i + 1}/${S.cards.length}</span>
-      <span class="chip mode">${MODE_LABEL[c.mode] || c.mode}</span>
+      <span class="dim small">${idx + 1}/${total}</span>
+      <span class="chip mode">${modeLabel}</span>
       <button class="small ghost" id="flag">⚑</button>
-    </div>
-    <div class="scroller" id="scroller">
-      <div class="question card">${questionHTML(c)}</div>
-      ${layers.slice(0, S.layer).map(l => layerHTML(c, l.key)).join('')}
-    </div>
-    <div class="bottombar">
-      <div class="hint">${done ? 'すべて表示済み' : `画面をタップで次へ：${LAYER_LABEL[layers[S.layer].key]}`}</div>
-      <div class="rates">
-        <button class="r1" data-rate="1">忘れた</button>
-        <button class="r2" data-rate="2">むずかしい</button>
-        <button class="r3" data-rate="3">できた</button>
-        <button class="r4" data-rate="4">かんたん</button>
-      </div>
+      <button class="small ghost" id="more">⋯</button>
     </div>`;
+}
 
+function hintText(c) {
+  const layers = layersOf(c);
+  return S.layer >= layers.length
+    ? 'すべて表示済み'
+    : `画面をタップで次へ：${LAYER_LABEL[layers[S.layer].key]}`;
+}
+
+function bindCard(c) {
   $('#quit').onclick = () => viewHome();
   $('#flag').onclick = e => { e.stopPropagation(); openFeedback(c); };
+  $('#more').onclick = e => { e.stopPropagation(); openMore(c); };
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
     e.stopPropagation(); play(b.dataset.play);
   });
@@ -293,21 +279,60 @@ function drawCard() {
   });
   // 空白でもカードでも、次の層を出す（ボタン・リンク・details・顶栏・底栏は除く）
   app.onclick = e => {
+    if (S.swiped) return;   // スワイプ直後のクリックはタップ扱いしない
     if (e.target.closest('button, a, summary, details, input, textarea, select, .topbar, .bottombar')) return;
     nextLayer();
   };
-  if (debugOn()) app.insertAdjacentHTML('beforeend', debugPanel());
 }
 
+function renderCard(resume) {
+  S.view = 'study';
+  setMode(true);
+  const c = S.cards[S.i];
+  S.layer = resume ? (S.savedLayer || 0) : 0;
+  if (!resume) S.t0 = Date.now();
+  const layers = layersOf(c);
+  app.innerHTML = `
+    ${topbarHTML(c, S.i, S.cards.length, Math.round((S.i / S.cards.length) * 100), MODE_LABEL[c.mode] || c.mode)}
+    <div class="scroller" id="scroller">
+      <div class="question card">${questionHTML(c)}</div>
+      ${layers.slice(0, S.layer).map(l => layerHTML(c, l.key)).join('')}
+    </div>
+    <div class="bottombar">
+      <div class="hint" id="hint">${hintText(c)}</div>
+      <div class="rates">
+        <button class="r1" data-rate="1">忘れた</button>
+        <button class="r2" data-rate="2">むずかしい</button>
+        <button class="r3" data-rate="3">できた</button>
+        <button class="r4" data-rate="4">かんたん</button>
+      </div>
+    </div>`;
+  bindCard(c);
+  if (debugOn()) app.insertAdjacentHTML('beforeend', debugPanel());
+  const sc = $('#scroller');
+  if (sc) sc.scrollTop = resume ? sc.scrollHeight : 0;
+  if (!resume && c.mode === 'audio' && c.audio) play('/' + c.audio);
+}
+
+/* 層は足すだけ。全部描き直すと、既に出た層まで fade が再生されてチラつく。 */
 function nextLayer() {
+  if (S.view !== 'study') return;
   const c = S.cards[S.i];
   const layers = layersOf(c);
   if (S.layer >= layers.length) return;
   const key = layers[S.layer].key;
   S.layer++;
-  drawCard();
   const sc = $('#scroller');
-  if (sc && sc.lastElementChild) sc.lastElementChild.scrollIntoView({ block: 'nearest' });
+  sc.insertAdjacentHTML('beforeend', layerHTML(c, key));
+  const el = sc.lastElementChild;
+  if (el) {
+    el.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
+      e.stopPropagation(); play(b.dataset.play);
+    });
+    el.scrollIntoView({ block: 'nearest' });
+  }
+  const hint = $('#hint');
+  if (hint) hint.textContent = hintText(c);
   if (key === 'word' && c.audio) play('/' + c.audio);
   if (key === 'examples' && c.examples[0] && c.examples[0].audio) play('/' + c.examples[0].audio);
 }
@@ -322,9 +347,90 @@ async function rate(rating) {
   } catch (e) {
     return toast('保存に失敗：' + e.message);
   }
+  S.done.push({ card: c, rating });
+  S.revIdx = S.done.length;
   S.i++;
   if (S.i >= S.cards.length) return viewDone();
   renderCard();
+  if (S.done.length === 1) toast('右スワイプで前の語に戻れます');
+}
+
+/* 見直し：評価済みの語を全部開いた状態で見る（再評価はしない） */
+function renderReview() {
+  const entry = S.done[S.revIdx];
+  if (!entry) return;
+  const c = entry.card;
+  S.view = 'review';
+  setMode(true);
+  app.classList.add('review');
+  const layers = layersOf(c);
+  const pct = Math.round(((S.revIdx + 1) / S.done.length) * 100);
+  app.innerHTML = `
+    ${topbarHTML(c, S.revIdx, S.done.length, pct, '見直し')}
+    <div class="scroller" id="scroller">
+      <div class="question card">${questionHTML(c)}</div>
+      ${layers.map(l => layerHTML(c, l.key)).join('')}
+    </div>
+    <div class="bottombar">
+      <div class="hint">評価済み：${RATING_LABEL[entry.rating] || '—'}</div>
+      <div class="row">
+        <button class="grow" id="prev" ${S.revIdx === 0 ? 'disabled' : ''}>‹ 前の語</button>
+        <button class="grow primary" id="next">${S.revIdx + 1 < S.done.length ? '次の語 ›' : '学習に戻る'}</button>
+      </div>
+    </div>`;
+  bindCard(c);
+  $('#prev').onclick = e => { e.stopPropagation(); back(); };
+  $('#next').onclick = e => { e.stopPropagation(); forward(); };
+  const sc = $('#scroller');
+  if (sc) sc.scrollTop = 0;
+}
+
+function back() {
+  if (!['study', 'review', 'done'].includes(S.view)) return;
+  if (S.view === 'study') S.savedLayer = S.layer;   // 戻った先の層を保つ
+  if (S.revIdx <= 0) return;
+  S.revIdx--;
+  renderReview();
+}
+
+function forward() {
+  if (S.view !== 'review') return;
+  S.revIdx++;
+  if (S.revIdx < S.done.length) return renderReview();
+  S.revIdx = S.done.length;
+  if (S.i >= S.cards.length) return viewDone();
+  renderCard(true);
+}
+
+/* ⋯ メニュー：報告とアーカイブ */
+function openMore(c) {
+  const el = sheet(`
+    <h2>${esc(c.headline)}</h2>
+    <div class="dim small">${esc(c.reading)}</div>
+    <button class="ghost" id="m-report" style="width:100%;margin-top:12px">⚑ 問題を報告</button>
+    <button class="ghost" id="m-arch" style="width:100%;margin-top:8px">✕ アーカイブ（学習対象から外す）</button>
+    <div class="dim small" style="margin-top:8px">アーカイブした語は「単語一覧 › アーカイブ」から復元できます。学習記録は残ります。</div>
+    <button class="primary" id="m-cancel" style="width:100%;margin-top:12px">閉じる</button>`);
+  $('#m-cancel', el).onclick = () => el.remove();
+  $('#m-report', el).onclick = () => { el.remove(); openFeedback(c); };
+  $('#m-arch', el).onclick = async () => {
+    try {
+      await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
+        { method: 'POST', body: { archived: true } });
+    } catch (e) {
+      return toast('失敗：' + e.message);
+    }
+    el.remove();
+    toast('アーカイブしました');
+    if (S.view === 'study') {   // 復習には数えずに次の語へ
+      S.i++;
+      S.revIdx = S.done.length;
+      if (S.i >= S.cards.length) return viewDone();
+      renderCard();
+    } else {
+      renderReview();
+    }
+  };
 }
 
 function viewDone() {
@@ -340,9 +446,12 @@ function viewDone() {
         <button class="grow" id="home">ホーム</button>
         <button class="grow primary" id="again">もう 1 セット</button>
       </div>
+      ${S.done.length ? '<button class="ghost" id="last" style="width:100%;margin-top:10px">‹ 直前の語を見直す</button>' : ''}
     </div>`;
   $('#home').onclick = () => viewHome();
   $('#again').onclick = () => startSession();
+  const last = $('#last');
+  if (last) last.onclick = () => back();
 }
 
 /* ---------- 報告 ---------- */
@@ -474,7 +583,7 @@ function openManual(it) {
 
 /* ---------- 単語一覧 ---------- */
 const W_TABS = [['all', 'すべて'], ['new', '未学習'], ['r1', '忘れた'], ['r2', 'むずかしい'],
-                ['r3', 'できた'], ['r4', 'かんたん']];
+                ['r3', 'できた'], ['r4', 'かんたん'], ['archived', 'アーカイブ']];
 const RATING_LABEL = { 1: '忘れた', 2: 'むずかしい', 3: 'できた', 4: 'かんたん' };
 
 async function viewWords(append) {
@@ -504,6 +613,7 @@ async function viewWords(append) {
               : '<span class="chip">未学習</span>'}
             ${it.has_example ? '' : '<span class="chip">例文なし</span>'}
             ${it.status === 'no_dict' ? '<span class="chip">辞書なし</span>' : ''}
+            ${it.archived ? '<span class="chip">アーカイブ済み</span>' : ''}
           </div>
         </div>
         ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">🔊</button>` : ''}
@@ -544,11 +654,23 @@ async function openWord(identifier) {
     ${keys.map(k => layerHTML(c, k)).join('')}
     <div class="row" style="margin-top:6px">
       <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(c.primary_form)}">物書堂で調べる</a>
+      <button class="small grow" id="w-arch">${c.archived ? '復元' : 'アーカイブ'}</button>
       <button class="small grow" id="w-close">閉じる</button>
     </div>`);
   el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
   $('#w-close', el).onclick = () => el.remove();
   $('#w-flag', el).onclick = () => { el.remove(); openFeedback(c); };
+  $('#w-arch', el).onclick = async () => {
+    try {
+      await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
+        { method: 'POST', body: { archived: !c.archived } });
+    } catch (e) {
+      return toast('失敗：' + e.message);
+    }
+    el.remove();
+    toast(c.archived ? '復元しました' : 'アーカイブしました');
+    viewWords();
+  };
 }
 
 /* ---------- 設定 ---------- */
@@ -585,6 +707,33 @@ async function viewSettings() {
     viewHome();
   };
 }
+
+/* ---------- スワイプ：右で前の語、左で次の語 ----------
+   縦スクロールと誤爆しないよう、横移動が 60px 以上かつ縦の 1.5 倍以上だけ拾う。
+   ボタン・リンク・入力欄から始まった操作は対象外。 */
+let sw = null;
+app.addEventListener('touchstart', e => {
+  if (S.view !== 'study' && S.view !== 'review') return void (sw = null);
+  const t = e.changedTouches[0];
+  sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0 };
+}, { passive: true });
+app.addEventListener('touchmove', e => {
+  if (!sw) return;
+  const t = e.changedTouches[0];
+  sw.dx = t.clientX - sw.x;
+  sw.dy = t.clientY - sw.y;
+}, { passive: true });
+app.addEventListener('touchend', e => {
+  if (!sw) return;
+  const { dx, dy, t } = sw;
+  sw = null;
+  if (Date.now() - t > 700) return;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  if (e.target.closest('button, a, summary, details, input, textarea, select')) return;
+  S.swiped = true;
+  setTimeout(() => { S.swiped = false; }, 400);
+  if (dx > 0) back(); else forward();
+}, { passive: true });
 
 /* ---------- 起動 ---------- */
 if (navigator.standalone === true
