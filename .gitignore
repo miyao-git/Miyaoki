@@ -2,7 +2,6 @@
 sources/
 data/
 bookmarks.json
-bookmarks.csv
 
 # 环境
 .venv/

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把「辞書 by 物書堂」(大辞泉) 的收藏夹导出成 CSV / JSON / TSV。
+"""把「辞書 by 物書堂」(大辞泉) 的收藏夹导出成 JSON。
 
 数据来源：
   ~/Library/Containers/jp.monokakido.Dictionaries/Data/Library/Application Support/
@@ -15,7 +15,6 @@ headlinestore 格式（小端）:
           strOffset 相对 dataOffset，UTF-16LE、\0\0 结尾
 """
 import argparse
-import csv
 import datetime as dt
 import json
 import os
@@ -124,18 +123,12 @@ def main():
         )
 
     os.makedirs(args.outdir, exist_ok=True)
-    csv_path = os.path.join(args.outdir, "bookmarks.csv")
-    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=list(records[0].keys()))
-        w.writeheader()
-        w.writerows(records)
-
     json_path = os.path.join(args.outdir, "bookmarks.json")
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(records, f, ensure_ascii=False, indent=1)
 
     from collections import Counter
-    print(f"导出 {len(records)} 条 -> {csv_path}")
+    print(f"导出 {len(records)} 条 -> {json_path}")
     print(f"未解析 {missing} 条")
     for k, v in Counter(r["folder"] for r in records).most_common():
         print(f"  {k}: {v}")

@@ -6,7 +6,7 @@
 ## 目录
 
 ```
-extract_bookmarks.py     书签导出（物書堂 sqlite -> bookmarks.json/csv）
+extract_bookmarks.py     书签导出（物書堂 sqlite -> bookmarks.json）
 bookmarks.json           书签导出结果（不入库，可随时重新导出）
 sources/                 开源数据源（构建期用，不入库）
   tomoshi.db             Tomoshi 开放数据层（释义、词频、JLPT、辨析）

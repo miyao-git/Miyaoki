@@ -118,9 +118,9 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 
 - 首页连点标题 5 次（或 URL 加 `?debug=1`）打开设备端测量面板：innerHeight / 100dvh / 100vh /
   safe-area / 评分栏位置 / standalone。iOS 布局问题靠这个定位，不要猜。
-- 音频试听对比页：`/static/samples.html`（同一文本的 open_jtalk vs edge-tts）。
+- iOS 布局问题靠这个定位，不要猜。
 
 ## 不要提交的东西
 
 `.gitignore` 里已经排除：`sources/`（667MB 数据源）、`data/`（数据库 + 音频 + 日志）、
-`.venv/`、`.scratch/`、`bookmarks.json/csv`（导出物，可重新生成）。只提交代码和配置。
+`.venv/`、`.scratch/`、`bookmarks.json`（导出物，可重新生成）。只提交代码和配置。
