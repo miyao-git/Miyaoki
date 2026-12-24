@@ -25,12 +25,33 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-URL = os.environ.get("MAGPIE_URL", "http://127.0.0.1:3425/v1/chat/completions")
-MODEL = os.environ.get("MAGPIE_MODEL", "opencode-go/deepseek-v4.1-flash")
-# 本机 127.0.0.1 不需要 key；局域网/Tailscale 访问（如 http://100.85.212.84:3425）要带 key
-KEY = os.environ.get("MAGPIE_KEY", "")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "data", "build", "verdicts.json")
+
+
+def _load_cfg():
+    """端点配置：本机 127.0.0.1 不需要 key；局域网/Tailscale 访问要带 key。
+
+    优先级：环境变量 > data/magpie.json（{"url":..., "key":...}）> data/magpie.key > 默认
+    两个文件都在 data/ 下，已 gitignore，不会进仓库。
+    """
+    cfg = {}
+    try:
+        cfg = json.load(open(os.path.join(ROOT, "data", "magpie.json"), encoding="utf-8"))
+    except Exception:
+        pass
+    url = os.environ.get("MAGPIE_URL") or cfg.get("url") or "http://127.0.0.1:3425/v1/chat/completions"
+    key = os.environ.get("MAGPIE_KEY") or cfg.get("key") or ""
+    if not key:
+        try:
+            key = open(os.path.join(ROOT, "data", "magpie.key"), encoding="utf-8").read().strip()
+        except Exception:
+            pass
+    return url, key
+
+
+URL, KEY = _load_cfg()
+MODEL = os.environ.get("MAGPIE_MODEL", "opencode-go/deepseek-v4.1-flash")
 TIMEOUT = 90
 # 并发和节奏：宁可慢也别触发风控。默认 3 个线程 + 全局请求间隔 0.5s（硬上限 2 req/s）。
 # 实际速度受模型延迟限制（每条约 2s），约 1.5 req/s；3000 条要半小时左右。
