@@ -3,20 +3,61 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v2';
+const APP_VERSION = 'v3';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 async function api(path, opts) {
-  const r = await fetch(path, {
-    headers: { 'content-type': 'application/json' },
-    ...opts,
-    body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  if (!r.ok) throw new Error(await r.text());
-  return r.json();
+  busy(true);
+  try {
+    const r = await fetch(path, {
+      headers: { 'content-type': 'application/json' },
+      ...opts,
+      body: opts && opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    if (!r.ok) throw new Error(await r.text());
+    return r.json();
+  } finally {
+    busy(false);
+  }
+}
+
+/* ---------- 加载指示（统一）----------
+   顶部细条：任何请求在跑都亮。
+   页面转圈：视图切换超过 150ms 才出现（快网下不闪）。
+   按钮忙：点下去立刻禁用 + 转圈，防连点——公网 500ms 延迟下尤其重要。 */
+let busyN = 0, barHide, pageTimer, pageSafety;
+
+function busy(on) {
+  busyN = Math.max(0, busyN + (on ? 1 : -1));
+  const bar = $('#loadbar');
+  if (!bar) return;
+  if (busyN > 0) {
+    clearTimeout(barHide);
+    bar.classList.add('on');
+  } else {
+    barHide = setTimeout(() => bar.classList.remove('on'), 250);
+  }
+}
+
+function pageLoading(on) {
+  clearTimeout(pageTimer);
+  clearTimeout(pageSafety);
+  const old = document.querySelector('.pageload');
+  if (old) old.remove();
+  if (!on) return;
+  pageTimer = setTimeout(() => {
+    app.insertAdjacentHTML('beforeend', '<div class="pageload"><i class="spin"></i></div>');
+    pageSafety = setTimeout(() => pageLoading(false), 10000);   // 请求挂住也不会一直转
+  }, 150);
+}
+
+async function act(btn, fn) {
+  if (btn) { btn.classList.add('busy'); btn.disabled = true; }
+  try { return await fn(); }
+  finally { if (btn) { btn.classList.remove('busy'); btn.disabled = false; } }
 }
 
 let toastTimer;
@@ -147,7 +188,9 @@ function setMode(study) {
 async function viewHome() {
   S.view = 'home';
   setMode(false);
+  pageLoading(true);
   const h = await api('/api/home');
+  S.sessionSize = h.settings.session_size;
   const nothing = h.due === 0 && h.new_left === 0;
   app.innerHTML = `
     <h1>単語帳</h1>
@@ -167,7 +210,7 @@ async function viewHome() {
       <button data-go="words">単語一覧<br><b>${h.total_words}</b></button>
       <button data-go="settings">設定</button>
     </div>`;
-  $('#start').onclick = () => startSession();
+  $('#start').onclick = e => act(e.currentTarget, () => startSession());
   app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
   // 连点标题 5 次开关调试面板
   let taps = 0, tapTimer;
@@ -182,14 +225,16 @@ async function viewHome() {
       toast(on ? 'デバッグ表示 OFF' : 'デバッグ表示 ON');
     }
   };
+  pageLoading(false);
 }
 
 async function startSession() {
-  const n = (await api('/api/home')).settings.session_size;
+  pageLoading(true);
+  const n = S.sessionSize || (await api('/api/home')).settings.session_size;
   let r = await api(`/api/session?n=${n}`);
   // 今天的额度用完了就无视上限再来一组
   if (!r.cards.length) r = await api(`/api/session?n=${n}&extra=1`);
-  if (!r.cards.length) return toast('カードがありません');
+  if (!r.cards.length) { pageLoading(false); return toast('カードがありません'); }
   S.cards = r.cards;
   S.i = 0;
   S.done = [];        // 已评分的卡片，回看用
@@ -197,6 +242,7 @@ async function startSession() {
   S.savedLayer = 0;
   S.dueLeft = r.due_left;
   renderCard();
+  pageLoading(false);
 }
 
 function go(view) {
@@ -279,7 +325,7 @@ function bindCard(c) {
     e.stopPropagation(); play(b.dataset.play);
   });
   app.querySelectorAll('[data-rate]').forEach(b => b.onclick = e => {
-    e.stopPropagation(); rate(+b.dataset.rate);
+    e.stopPropagation(); act(b, () => rate(+b.dataset.rate));
   });
   // 空白でもカードでも、次の層を出す（ボタン・リンク・details・顶栏・底栏は除く）
   app.onclick = e => {
@@ -342,15 +388,19 @@ function nextLayer() {
 }
 
 async function rate(rating) {
+  if (S.rating) return;   // 请求还没回来就不再记第二次
   const c = S.cards[S.i];
+  S.rating = true;
   try {
     await api('/api/review', {
       method: 'POST',
       body: { identifier: c.identifier, rating, mode: c.mode, duration_ms: Date.now() - S.t0 },
     });
   } catch (e) {
+    S.rating = false;
     return toast('保存に失敗：' + e.message);
   }
+  S.rating = false;
   S.done.push({ card: c, rating });
   S.revIdx = S.done.length;
   S.i++;
@@ -417,12 +467,12 @@ function openMore(c) {
     <button class="primary" id="m-cancel" style="width:100%;margin-top:12px">閉じる</button>`);
   $('#m-cancel', el).onclick = () => el.remove();
   $('#m-report', el).onclick = () => { el.remove(); openFeedback(c); };
-  $('#m-arch', el).onclick = async () => {
+  $('#m-arch', el).onclick = e => act(e.currentTarget, async () => {
     try {
       await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
         { method: 'POST', body: { archived: true } });
-    } catch (e) {
-      return toast('失敗：' + e.message);
+    } catch (err) {
+      return toast('失敗：' + err.message);
     }
     el.remove();
     toast('アーカイブしました');
@@ -434,7 +484,7 @@ function openMore(c) {
     } else {
       renderReview();
     }
-  };
+  });
 }
 
 function viewDone() {
@@ -488,19 +538,20 @@ function openFeedback(c) {
       <button class="grow primary" id="fb-save">記録</button>
     </div>`);
   $('#fb-cancel', el).onclick = () => el.remove();
-  $('#fb-save', el).onclick = async () => {
+  $('#fb-save', el).onclick = e => act(e.currentTarget, async () => {
     await api('/api/feedback', {
       method: 'POST',
       body: { identifier: c.identifier, layer: $('#fb-layer', el).value, note: $('#fb-note', el).value.trim() || null },
     });
     el.remove();
     toast('記録しました');
-  };
+  });
 }
 
 async function viewFeedback() {
   S.view = 'feedback';
   setMode(false);
+  pageLoading(true);
   const r = await api('/api/feedback?resolved=0');
   app.innerHTML = `
     <div class="topbar"><button class="small ghost" data-go="home">‹ ホーム</button><h1 style="margin:0">報告</h1></div>
@@ -516,10 +567,11 @@ async function viewFeedback() {
       </div>`).join('') : '<div class="dim">未処理の報告はありません</div>'}
     </div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
-  app.querySelectorAll('[data-resolve]').forEach(b => b.onclick = async () => {
+  app.querySelectorAll('[data-resolve]').forEach(b => b.onclick = e => act(e.currentTarget, async () => {
     await api(`/api/feedback/${b.dataset.resolve}/resolve`, { method: 'POST' });
     viewFeedback();
-  });
+  }));
+  pageLoading(false);
 }
 
 /* ---------- 補充待ち ---------- */
@@ -527,6 +579,7 @@ async function viewPending(kind) {
   S.view = 'pending';
   setMode(false);
   S.pendingKind = kind;
+  pageLoading(true);
   const r = await api(`/api/pending?kind=${kind}&limit=60`);
   app.innerHTML = `
     <div class="topbar"><button class="small ghost" id="back">‹ ホーム</button><h1 style="margin:0">補充待ち</h1></div>
@@ -537,10 +590,11 @@ async function viewPending(kind) {
     <div class="dim small" style="margin-bottom:8px">全 ${r.total} 件</div>
     <div class="card">${r.items.map(it => `
       <div class="item">
-        <div class="hl">${esc(it.headline)}</div>
+        <div class="hl" data-open="${it.identifier}">${esc(it.headline)}</div>
         <div class="dim small">${esc(it.reading)} ${it.fb ? `· 報告 ${it.fb} 件` : ''}</div>
         <div class="row wrap" style="margin-top:8px">
           ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">🔊</button>` : ''}
+          <button class="small ghost" data-open="${it.identifier}">詳細</button>
           <a class="btn small" href="${esc(it.monokakido)}">物書堂で調べる</a>
           <button class="small" data-edit="${it.identifier}">内容を追加</button>
         </div>
@@ -549,9 +603,11 @@ async function viewPending(kind) {
   $('#back').onclick = () => viewHome();
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => viewPending(b.dataset.kind));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
+  app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openWord(b.dataset.open));
   app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
     openManual(r.items.find(x => x.identifier === b.dataset.edit));
   });
+  pageLoading(false);
 }
 
 function openManual(it) {
@@ -569,7 +625,7 @@ function openManual(it) {
     </div>`);
   const lines = v => v.split('\n').map(s => s.trim()).filter(Boolean);
   $('#m-cancel', el).onclick = () => el.remove();
-  $('#m-save', el).onclick = async () => {
+  $('#m-save', el).onclick = e => act(e.currentTarget, async () => {
     await api('/api/manual', {
       method: 'POST',
       body: {
@@ -582,7 +638,7 @@ function openManual(it) {
     el.remove();
     toast('保存しました');
     viewPending(S.pendingKind);
-  };
+  });
 }
 
 /* ---------- 単語一覧 ---------- */
@@ -596,6 +652,7 @@ async function viewWords(append) {
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
   const keepFocus = document.activeElement && document.activeElement.id === 'wq';
   const offset = append ? S.witems.length : 0;
+  pageLoading(true);
   const r = await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
   S.witems = append ? S.witems.concat(r.items) : r.items;
   app.innerHTML = `
@@ -630,7 +687,7 @@ async function viewWords(append) {
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play); });
   app.querySelectorAll('.wl').forEach(row => row.onclick = () => openWord(row.dataset.id));
   const more = $('#more');
-  if (more) more.onclick = () => viewWords(true);
+  if (more) more.onclick = e => act(e.currentTarget, () => viewWords(true));
   const input = $('#wq');
   let timer;
   input.oninput = () => {
@@ -641,17 +698,26 @@ async function viewWords(append) {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
   }
+  pageLoading(false);
 }
 
 async function openWord(identifier) {
-  const c = await api('/api/word/' + identifier);
+  // 先把弹层打开转圈，请求回来再填内容（公网 500ms 延迟下不用干等）
+  const el = sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
+  let c;
+  try {
+    c = await api('/api/word/' + encodeURIComponent(identifier));
+  } catch (e) {
+    el.remove();
+    return toast('読み込みに失敗：' + e.message);
+  }
   const keys = ['word', 'examples', 'jpn', 'zh'].filter(k =>
     k === 'word' ||
     (k === 'examples' && c.examples.length) ||
     (k === 'jpn' && c.jpn_defs.length) ||
     (k === 'zh' && c.senses.length));
-  const el = sheet(`
-    <div class="row">
+  el.firstElementChild.innerHTML = `
+    <div class="row" style="margin-bottom:12px">
       <div class="grow"><b>${esc(c.headline)}</b></div>
       <button class="small ghost" id="w-flag">⚑</button>
     </div>
@@ -660,27 +726,29 @@ async function openWord(identifier) {
       <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(c.primary_form)}">物書堂で調べる</a>
       <button class="small grow" id="w-arch">${c.archived ? '復元' : 'アーカイブ'}</button>
       <button class="small grow" id="w-close">閉じる</button>
-    </div>`);
+    </div>`;
   el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
   $('#w-close', el).onclick = () => el.remove();
   $('#w-flag', el).onclick = () => { el.remove(); openFeedback(c); };
-  $('#w-arch', el).onclick = async () => {
+  $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
     try {
       await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
         { method: 'POST', body: { archived: !c.archived } });
-    } catch (e) {
-      return toast('失敗：' + e.message);
+    } catch (err) {
+      return toast('失敗：' + err.message);
     }
     el.remove();
     toast(c.archived ? '復元しました' : 'アーカイブしました');
-    viewWords();
-  };
+    if (S.view === 'pending') viewPending(S.pendingKind);
+    else viewWords();
+  });
 }
 
 /* ---------- 設定 ---------- */
 async function viewSettings() {
   S.view = 'settings';
   setMode(false);
+  pageLoading(true);
   const s = (await api('/api/home')).settings;
   app.innerHTML = `
     <div class="topbar"><button class="small ghost" id="back">‹ ホーム</button><h1 style="margin:0">設定</h1></div>
@@ -697,7 +765,7 @@ async function viewSettings() {
       ビルド ${APP_VERSION}</div>
     </div>`;
   $('#back').onclick = () => viewHome();
-  $('#save').onclick = async () => {
+  $('#save').onclick = e => act(e.currentTarget, async () => {
     await api('/api/settings', {
       method: 'POST',
       body: {
@@ -710,7 +778,8 @@ async function viewSettings() {
     });
     toast('保存しました');
     viewHome();
-  };
+  });
+  pageLoading(false);
 }
 
 /* ---------- スワイプ：右で前の語、左で次の語 ----------

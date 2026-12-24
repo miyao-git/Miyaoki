@@ -57,11 +57,37 @@ button, .btn {
   font: inherit; color: var(--fg); background: var(--card2); border: 1px solid var(--line);
   border-radius: 12px; padding: 12px 16px; min-height: 48px; cursor: pointer;
 }
+/* <a class="btn"> 要和 <button> 长得一样：自己也是 flex 容器，文字垂直居中 */
+.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 button:active { transform: scale(.98); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 button.ghost { background: transparent; }
-button.small { min-height: 36px; padding: 6px 10px; font-size: 14px; }
+button.small, .btn.small { min-height: 36px; padding: 6px 10px; font-size: 14px; }
 button:disabled { opacity: .5; }
+[data-open] { cursor: pointer; }
+
+/* 统一的加载指示：顶部细条（任何请求）/ 页面转圈（视图切换）/ 按钮忙（防连点） */
+#loadbar {
+  position: fixed; left: 0; top: 0; z-index: 60; height: 3px; width: 100%;
+  pointer-events: none; opacity: 0; transition: opacity .15s;
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 40%, #fff 50%, var(--accent) 60%, transparent 100%);
+  background-size: 200% 100%;
+}
+#loadbar.on { opacity: 1; animation: loadbar 1s linear infinite; }
+@keyframes loadbar { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.pageload { display: flex; justify-content: center; padding: 40px 0; }
+.spin {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 3px solid var(--line); border-top-color: var(--accent);
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+button.busy { opacity: .65; pointer-events: none; }
+button.busy::after {
+  content: ''; display: inline-block; width: 12px; height: 12px; margin-left: 6px;
+  border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%;
+  animation: spin .7s linear infinite; vertical-align: -1px;
+}
 .row { display: flex; gap: 10px; align-items: center; }
 .row.wrap { flex-wrap: wrap; }
 .grow { flex: 1; }
