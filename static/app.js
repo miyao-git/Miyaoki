@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v29';
+const APP_VERSION = 'v30';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
@@ -952,7 +952,7 @@ async function openWord(identifier) {
 }
 
 /* ---------- 長押し検索：例句・释义里的词就地查 ----------
-   长按（450ms）层文本 → caretRangeFromPoint 找到落点字符 → 向两侧扩到词字符连续段 →
+   长按（340ms，早于系统选区发起）层文本 → caretRangeFromPoint 找到落点字符 → 向两侧扩到词字符连续段 →
    生成包含落点的候选子串（长优先、每长度取两端）一次问 /api/lookup。在库的点开详情，
    没在库的给物書堂入口（在那边收藏后下次构建自动进学習対象）。「もっと見る」里结构化的
    关联词是 .lk span，点击（capture 阶段拦截，不触发点空白披露）走同一条路。 */
@@ -1025,6 +1025,57 @@ function segmentAt(text, offset) {
   return null;
 }
 
+/* 动词/形容词变形还原：把查到的活用形变回词典形当候选（服务端只认精确命中，多生成无害）。
+   恵まれている → 恵まれて → 恵まれる → 恵む 这样链式还原；促音便/拨音便/イ音便
+   一并生成同行候选（って→う・つ・る、んで→ぬ・む・ぶ、いで→く・ぐ），真词由服务端筛。 */
+const A2U = {'か':'く','が':'ぐ','さ':'す','ざ':'ず','た':'つ','だ':'つ','な':'ぬ','は':'う','ば':'ぶ','ぱ':'ぷ','ま':'む','や':'う','ら':'る','わ':'う'};
+const I2U = {'き':'く','ぎ':'ぐ','し':'す','じ':'ず','ち':'つ','に':'ぬ','ひ':'う','び':'ぶ','み':'む','り':'る','い':'う'};
+const E2U = {'け':'く','げ':'ぐ','せ':'す','ぜ':'ず','て':'つ','で':'つ','ね':'ぬ','へ':'う','べ':'ぶ','め':'む','れ':'る','え':'う'};
+const O2U = {'こ':'く','ご':'ぐ','そ':'す','と':'つ','の':'ぬ','も':'む','ぼ':'ぶ','ろ':'る','お':'う'};
+function mapLast(s, map) { const m = map[s[s.length - 1]]; return m ? s.slice(0, -1) + m : null; }
+function deinflectForms(s) {
+  const out = new Set();
+  let frontier = [s];
+  for (let round = 0; round < 3; round++) {
+    const next = [];
+    const add = x => { if (x && x.length >= 2 && x !== s && !out.has(x)) { out.add(x); next.push(x); } };
+    for (const f of frontier) {
+      for (const suf of ['ています','ていた','ている','てある','ておく','てしまう','ちゃう','じゃう'])
+        if (f.endsWith(suf)) add(f.slice(0, -suf.length) + 'て');
+      if (f.endsWith('って')) { const st = f.slice(0, -2); add(st + 'う'); add(st + 'つ'); add(st + 'る'); }
+      else if (f.endsWith('んで')) { const st = f.slice(0, -2); add(st + 'ぬ'); add(st + 'む'); add(st + 'ぶ'); }
+      else if (f.endsWith('いで')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
+      else if (f.endsWith('して')) { const st = f.slice(0, -2); add(st + 'す'); add(st + 'する'); }
+      else if (f.endsWith('て')) add(f.slice(0, -1) + 'る');
+      if (f.endsWith('った')) { const st = f.slice(0, -2); add(st + 'う'); add(st + 'つ'); add(st + 'る'); }
+      else if (f.endsWith('んだ')) { const st = f.slice(0, -2); add(st + 'ぬ'); add(st + 'む'); add(st + 'ぶ'); }
+      else if (f.endsWith('いだ')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
+      else if (f.endsWith('した')) { const st = f.slice(0, -2); add(st + 'す'); add(st + 'する'); }
+      else if (f.endsWith('た')) add(f.slice(0, -1) + 'る');
+        else if (f.endsWith('だ')) add(f.slice(0, -1) + 'る');
+      if (f.endsWith('ない')) { const st = f.slice(0, -2); add(mapLast(st, A2U)); add(st + 'る'); }
+      for (const suf of ['ました','ません','ます','たい']) {
+        if (f.endsWith(suf)) { const st = f.slice(0, -suf.length); add(mapLast(st, I2U)); add(st + 'る'); break; }
+      }
+      if (f.endsWith('られる')) add(f.slice(0, -3) + 'る');
+      else if (f.endsWith('れる')) add(mapLast(f.slice(0, -2), A2U));
+      if (f.endsWith('させる')) add(f.slice(0, -3) + 'る');
+      else if (f.endsWith('せる')) add(mapLast(f.slice(0, -2), A2U));
+      if (f.endsWith('よう')) { add(f.slice(0, -2) + 'る'); add(mapLast(f.slice(0, -1), O2U)); }
+      if (f.endsWith('れば')) { const st = f.slice(0, -2); add(mapLast(st, E2U)); add(st + 'る'); }
+      if (f.endsWith('くない')) add(f.slice(0, -3) + 'い');
+      else if (f.endsWith('かった')) add(f.slice(0, -3) + 'い');
+      else if (f.endsWith('くて')) add(f.slice(0, -2) + 'い');
+      else if (f.endsWith('ければ')) add(f.slice(0, -3) + 'い');
+      if (f.endsWith('じゃない')) add(f.slice(0, -4));
+      else if (f.endsWith('なった')) add(f.slice(0, -3));
+    }
+    if (!next.length) break;
+    frontier = next;
+  }
+  return [...out];
+}
+
 function doLookupAt(x, y) {
   const range = document.caretRangeFromPoint(x, y);
   if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return;
@@ -1034,14 +1085,41 @@ function doLookupAt(x, y) {
   while (r < text.length && WORD_CHAR.test(text[r])) r++;
   if (!l && !r) return;
   let run = text.slice(l, r);
+  const fullRun = run, fullPos = range.startOffset - l;
   let cands = lookupCandidates(run, range.startOffset - l);
   // 例句是一整块文本节点，直接扩段会把整句当词：先用分词定位到落点所在的词，
   // 分词结果排最前，扩段候选留作兜底（分词切错时还能搜到）。
   const seg = segmentAt(text, range.startOffset);
+  let segText = null;
   if (seg && seg.segment.trim() && !/^[。、．，！？「」『』（）()【】・:：;；\s]+$/.test(seg.segment)) {
+    segText = seg.segment;
     run = seg.segment;
     const segCands = lookupCandidates(seg.segment, Math.min(range.startOffset - seg.index, seg.segment.length - 1));
     cands = [...segCands, ...cands.filter(c => !segCands.includes(c))].slice(0, 24);
+  }
+  // 活用形还原排最前：分词常把 恵まれている 切成 恵|まれ|て|いる，落点在假名片段上时
+  // 直接查片段会配到无关词（まれ=稀）。还原只跑落点附近的有限窗口（分词前后扩几个字、
+  // 含落点的 ≤12 字子串），过长的中间形（如整句+て）直接丢掉，不让它们挤占候选名额。
+  const bases = [];
+  const addBase = s => { if (s && s.length >= 2 && !bases.includes(s)) bases.push(s); };
+  if (segText) {
+    addBase(segText);
+    addBase(text.slice(Math.max(l, seg.index - 3), Math.min(r, seg.index + seg.segment.length + 6)));
+  }
+  for (let len = 2; len <= Math.min(12, fullRun.length); len++)
+    for (let s0 = Math.max(0, fullPos - len + 1); s0 <= Math.min(fullPos, fullRun.length - len); s0++)
+      addBase(fullRun.slice(s0, s0 + len));
+  const deinf = [];
+  for (const base of bases)
+    for (const d of deinflectForms(base)) if (!deinf.includes(d)) deinf.push(d);
+  const filtered = deinf.filter(d => d.length <= (segText ? segText.length + 4 : 12));
+  filtered.sort((a, b) => b.length - a.length);
+  if (filtered.length) {
+    cands = [...filtered, ...cands.filter(c => !filtered.includes(c))].slice(0, 48);
+    if (segText && !/[\u3400-\u9fff]/.test(segText) && segText.length <= 3) {
+      const kj = filtered.filter(d => /[\u3400-\u9fff]/.test(d)).sort((a, b) => a.length - b.length)[0];
+      if (kj) run = kj;
+    }
   }
   // 点在中文释义层时才允许服务端用「释义包含」兜底；日语文本里只认词本身，
   // 否则「女性」会配到一堆释义里提到女性的无关词。
@@ -1071,7 +1149,7 @@ document.addEventListener('pointerdown', e => {
     doLookupAt(lpXY[0], lpXY[1]);
     clearInterval(lpClearTimer);
     lpClearTimer = setInterval(() => window.getSelection()?.removeAllRanges(), 80);
-  }, 450);
+  }, 340);
 });
 document.addEventListener('selectionchange', () => {
   if (lpFired && window.getSelection()?.rangeCount > 0) window.getSelection().removeAllRanges();

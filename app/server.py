@@ -685,7 +685,7 @@ def lookup(body: LookupIn):
     con = db()
     items = []
     seen = set()
-    texts = [t.strip() for t in body.texts[:24] if t.strip()]
+    texts = [t.strip() for t in body.texts[:48] if t.strip()]
     for t in texts:
         rows = con.execute(
             """select w.identifier, w.headline, w.reading, w.primary_form, w.jlpt, w.freq_rank,
