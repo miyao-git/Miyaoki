@@ -3,8 +3,9 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v25';
+const APP_VERSION = 'v26';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
+const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
@@ -128,11 +129,15 @@ function play(src) {
   seqN++;   // 手动播放会打断正在播的读音序列
   audioEl.onended = null;
   audioEl.onerror = null;
+  audioEl.ontimeupdate = null;
+  audioEl.onloadedmetadata = null;
   audioEl.src = src;
   audioEl.play().catch(() => {});
 }
 
 /* 依次播放一串音频（异读词的主读音 + 每个 alt_reading 各一遍）。
+   在尾音结束前 0.22s 就切下一条（timeupdate），把每条 mp3 尾部的静音省掉，间隔不再发闷；
+   每步只许推进一次（ended/timeupdate/error/catch 哪个先到算哪个）。
    中途任何手动播放都会让序号对不上而停下，不会接着播错位。 */
 function playSequence(srcs) {
   const list = srcs.filter(Boolean);
@@ -140,15 +145,30 @@ function playSequence(srcs) {
   if (!audioEl) audioEl = new Audio();
   const my = ++seqN;
   let i = 0;
-  const next = () => {
+  const step = () => {
     if (my !== seqN) return;
-    if (i >= list.length) { audioEl.onended = null; audioEl.onerror = null; return; }
+    if (i >= list.length) { audioEl.onended = null; audioEl.onerror = null; audioEl.ontimeupdate = null; audioEl.onloadedmetadata = null; return; }
     audioEl.src = list[i++];
-    audioEl.onended = next;
-    audioEl.onerror = next;
-    audioEl.play().catch(() => { if (my === seqN) next(); });
+    let advanced = false;
+    const adv = () => {
+      if (advanced || my !== seqN) return;
+      advanced = true;
+      audioEl.ontimeupdate = null;
+      audioEl.onloadedmetadata = null;
+      step();
+    };
+    audioEl.onended = adv;
+    audioEl.onerror = adv;
+    audioEl.ontimeupdate = () => {
+      if (audioEl.duration && audioEl.currentTime >= audioEl.duration - 0.22) adv();
+    };
+    // timeupdate 在某些环境下不准时触发：用元数据里的总时长再排一个定时提前切换，双保险
+    audioEl.onloadedmetadata = () => {
+      if (audioEl.duration) setTimeout(adv, Math.max(0, (audioEl.duration - 0.22) * 1000));
+    };
+    audioEl.play().catch(() => adv());
   };
-  next();
+  step();
 }
 
 /* 主读音 + 每个异读读音的音频路径（自动连播用，主读音在前） */
@@ -166,7 +186,7 @@ function preloadAudio(c) {
     el.preload = 'auto';
     el.src = '/' + a;
     preloaded.push(el);
-    if (preloaded.length > 8) preloaded.shift();
+    if (preloaded.length > 16) preloaded.shift();
   });
 }
 
@@ -267,7 +287,10 @@ async function viewHome() {
   pageLoading(true);
   const h = await api('/api/home');
   S.sessionSize = h.settings.session_size;
-  const nothing = h.due === 0 && h.new_left === 0;
+  S.dayStartHour = h.settings.day_start_hour;
+  S.activityEnd = h.activity_end;   // 服务端按 day_start_hour 切好的学习日，续学有效期以它为准（不用客户端自然日）
+  const resumable = loadSessionSnapshot();
+  const nothing = h.due === 0 && h.new_left === 0 && !resumable;
   app.innerHTML = `
     <h1>単語帳</h1>
     <div class="card startcard">
@@ -276,8 +299,10 @@ async function viewHome() {
         <div><b>${h.new_left}</b><span>新規の残り</span></div>
       </div>
       <button class="primary" id="start">
-        ${nothing ? '上限を無視してもう 1 セット' : `スタート（${h.settings.session_size} 枚）`}
+        ${resumable ? `続きから（あと ${resumable.cards.length - resumable.i} 枚）`
+                    : nothing ? '上限を無視してもう 1 セット' : `スタート（${h.settings.session_size} 枚）`}
       </button>
+      ${resumable ? '<button class="ghost" id="start-fresh" style="width:100%;margin-top:8px">新しいセットを始める</button>' : ''}
       <div class="dim small progress-line">新規 ${h.new_today} / ${h.settings.new_per_day}　・　復習 ${h.reviews_today} / ${h.settings.review_cap}　・　未学習 ${h.new_total} 語　・　学習 ${h.active_days} 日</div>
     </div>
     <div class="card heat-card">${heatmapHTML(h.activity, h.activity_end)}</div>
@@ -287,10 +312,15 @@ async function viewHome() {
       <button data-go="words">単語一覧<br><b>${h.total_words}</b></button>
       <button data-go="settings">設定</button>
     </div>`;
-  $('#start').onclick = e => act(e.currentTarget, () => startSession());
+  $('#start').onclick = e => act(e.currentTarget, () => resumable ? resumeSession(resumable) : startSession());
+  const freshBtn = $('#start-fresh');
+  if (freshBtn) freshBtn.onclick = e => act(e.currentTarget, async () => {
+    localStorage.removeItem(SESSION_KEY);
+    await startSession();
+  });
   app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-  // 预取下一组：点「スタート」时不用等（弱网下每次请求都要几百毫秒）
-  S.prefetch = api(`/api/session?n=${h.settings.session_size}`).catch(() => null);
+  // 预取下一组：点「スタート」时不用等（弱网下每次请求都要几百毫秒）。有未完成的组时不用预取。
+  S.prefetch = resumable ? null : api(`/api/session?n=${h.settings.session_size}`).catch(() => null);
   // 连点标题 5 次开关调试面板
   let taps = 0, tapTimer;
   $('h1').onclick = () => {
@@ -316,9 +346,55 @@ async function viewHome() {
   }
 }
 
+/* 学習セットの途中状態を localStorage に保存し、アプリを閉じても／ホームに戻っても続きから再開できる。
+   有効なのは保存した学习日当日まで：跨天后额度与到期状态都重置了，旧组直接作废、重新开一组。 */
+function studyDayKey(d = new Date()) {
+  const x = new Date(d);
+  x.setHours(x.getHours() - (S.dayStartHour ?? 4));
+  const p = n => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
+}
+function saveSession() {
+  if (!S.cards || S.i >= S.cards.length) { localStorage.removeItem(SESSION_KEY); return; }
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({
+      v: 1, at: Date.now(), day: S.activityEnd || studyDayKey(), view: S.view, cards: S.cards, i: S.i,
+      done: S.done || [], revIdx: S.revIdx || 0, layer: S.layer || 0,
+      savedLayer: S.savedLayer || 0, dueLeft: S.dueLeft || 0,
+    }));
+  } catch {}
+}
+function loadSessionSnapshot() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s || !Array.isArray(s.cards) || !s.cards.length || s.i < 0 || s.i >= s.cards.length) throw 0;
+    if (s.day !== (S.activityEnd || studyDayKey())) throw 0;   // 跨学习日作废（切分点以设置与服务端为准）
+    return s;
+  } catch { localStorage.removeItem(SESSION_KEY); return null; }
+}
+function resumeSession(snap) {
+  S.cards = snap.cards;
+  S.i = snap.i;
+  S.done = snap.done || [];
+  S.revIdx = snap.revIdx ?? S.done.length;
+  S.savedLayer = snap.layer || 0;
+  S.dueLeft = snap.dueLeft || 0;
+  if (snap.view === 'review' && S.done[S.revIdx]) { renderReview(); return; }
+  renderCard(true);
+  S.t0 = Date.now();
+}
+document.addEventListener('pagehide', saveSession);
+
 async function startSession() {
   pageLoading(true);
-  const n = S.sessionSize || (await api('/api/home')).settings.session_size;
+  if (!S.sessionSize) {
+    const h0 = await api('/api/home');
+    S.sessionSize = h0.settings.session_size;
+    S.dayStartHour = h0.settings.day_start_hour;
+  }
+  const n = S.sessionSize;
   let r = (S.prefetch && await S.prefetch) || await api(`/api/session?n=${n}`);
   S.prefetch = null;
   // 今天的额度用完了就无视上限再来一组
@@ -462,6 +538,7 @@ function renderCard(resume) {
     preloadAudio(c);
     if (c.mode === 'audio' && c.audio) play('/' + c.audio);
   }
+  saveSession();
 }
 
 /* 層は足すだけ。全部描き直すと、既に出た層まで fade が再生されてチラつく。 */
@@ -484,6 +561,7 @@ function nextLayer() {
   if (key === 'word') playSequence(wordAudioSeq(c));
   if (key === 'examples' && c.examples[0] && c.examples[0].audio) play('/' + c.examples[0].audio);
   if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();
+  saveSession();
 }
 
 async function rate(rating) {
@@ -537,6 +615,7 @@ function renderReview() {
   $('#next').onclick = e => { e.stopPropagation(); forward(); };
   const sc = $('#scroller');
   if (sc) sc.scrollTop = 0;
+  saveSession();
 }
 
 function back() {
@@ -588,6 +667,7 @@ function openMore(c) {
 }
 
 function viewDone() {
+  localStorage.removeItem(SESSION_KEY);
   S.view = 'done';
   setMode(false);
   const news = S.cards.filter(c => c.is_new).length;
@@ -769,7 +849,7 @@ async function viewWords(append) {
   S.witems = append ? S.witems.concat(r.items) : r.items;
   app.innerHTML = `
     ${subTopbar('単語一覧')}
-    <div class="search"><input id="wq" type="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
+    <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
     <div class="tabs">${W_TABS.map(([k, label]) =>
       `<button data-kind="${k}" class="${k === S.wkind ? 'on' : ''}">${label}<br><span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
     <div class="dim small" style="margin-bottom:8px">${r.total} 件</div>
