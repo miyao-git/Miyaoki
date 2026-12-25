@@ -253,9 +253,12 @@ summary { cursor: pointer; color: var(--dim); }
 /* 弹层 */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 20; }
 /* iOS standalone 下 inset:0 的高度只有 100dvh（扣掉状态栏那 62pt），底部会漏一条
-   背景白边；这里按学习页外壳的口径在 standalone 下补到 100vh（top+height 时 bottom 被忽略）。
-   Safari 标签页里 dvh 正好是可见区，不受影响。 */
-html.standalone .sheet { height: 100vh; }
+   背景白边；只加 height:100vh 没用——top/height/bottom 三个都非 auto 时 Safari 保住
+   top+bottom 把 height 解掉（实测还有白边）。改成 bottom 锚定 + top:auto + 100vh 强制
+   高度生效，且用的是大视口高度，键盘弹起/收起改变可视视口时高度不跟着缩水
+   （部分词条有白边正是因为从搜索键盘那边打开的详情，高度被卡在矮视口上）。
+   Safari 标签页里 dvh 正好是可见区，不走这条。 */
+html.standalone .sheet { top: auto; height: 100vh; }
 .sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto;
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 textarea, input, select {
