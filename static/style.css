@@ -88,8 +88,22 @@ button:disabled { opacity: .5; }
 /* 子页面右滑返回：横向手势交给 JS 做跟手拖拽，纵向滚动仍归浏览器（见 swipeBackHome）。
    背词页用外壳内滚动、且自有滑动判定，不受此条影响。首页进场动画保留。 */
 #app:not(.study) { touch-action: pan-y; }
-#app.view-in { animation: viewIn .24s ease-out; }
-@keyframes viewIn { from { opacity: 0; transform: translateX(-28px); } }
+/* 前進（ホーム→子ページ）は右から、戻る（子ページ→ホーム）は左から入ってくる。260ms 前後で収まる。 */
+#app.view-fwd { animation: viewFwd .26s cubic-bezier(.2,.8,.25,1); }
+#app.view-back { animation: viewBack .26s cubic-bezier(.2,.8,.25,1); }
+@keyframes viewFwd { from { transform: translateX(36px); } }
+@keyframes viewBack { from { transform: translateX(-36px); } }
+/* 子ページ→ホーム：旧ページの層。ホームを下に敷き、層を右へ滑らせて退場させる */
+.pop-layer {
+  position: fixed; inset: 0; z-index: 15; overflow: hidden; pointer-events: none;
+  background: var(--bg); box-shadow: -12px 0 32px rgba(0,0,0,.35); will-change: transform;
+}
+.pop-inner { max-width: 720px; margin: 0 auto; padding: 14px 14px 40px; }
+/* 右滑返回时垫在下层的主页：固定全屏、不可交互，露出部分就是主页本身 */
+.pop-bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: var(--bg); will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+  #app.view-fwd, #app.view-back { animation: none; }
+}
 .pageload { display: flex; justify-content: center; padding: 40px 0; }
 .spin {
   width: 26px; height: 26px; border-radius: 50%;
@@ -142,8 +156,9 @@ a { color: var(--accent); }
 .heat-months { display: flex; gap: 3px; margin-left: 19px; margin-bottom: 4px; height: 12px; }
 .heat-months span { flex: 1; min-width: 0; font-size: 9px; line-height: 12px; color: var(--dim); white-space: nowrap; }
 .heat-body { display: flex; gap: 3px; }
-.heat-wd { flex: none; width: 16px; display: flex; flex-direction: column; gap: 3px; }
-.heat-wd span { flex: 1; display: flex; align-items: center; justify-content: flex-end; font-size: 8px; color: var(--dim); }
+/* 曜日ラベルは格子行と同寸均分にしないと、文字の最小高さ（行高）に引っ張られてずれるため grid で固定 */
+.heat-wd { flex: none; width: 16px; display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.heat-wd span { display: flex; align-items: center; justify-content: flex-end; min-height: 0; font-size: 8px; line-height: 1; color: var(--dim); }
 .heat-week { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .heat-card i { display: block; width: 100%; aspect-ratio: 1; border-radius: 2px; background: var(--card2); }
 .heat-card i.l1 { background: var(--heat1); }
@@ -152,7 +167,9 @@ a { color: var(--accent); }
 .heat-card i.l4 { background: var(--heat4); }
 .heat-card i.fut { background: transparent; }
 .heat-card i.today { box-shadow: inset 0 0 0 1px var(--fg); }
-.heat-legend { display: flex; align-items: center; justify-content: center; gap: 3px; margin-top: 8px; font-size: 10px; color: var(--dim); }
+/* 天数（左）と色図例（右）を同一行に左右対で置く */
+.heat-subrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.heat-legend { display: flex; align-items: center; gap: 3px; font-size: 13px; color: var(--dim); }   /* 左の天数テキストと同サイズ */
 .heat-legend i { width: 8px; height: 8px; }
 
 /* 顶部：常驻置顶，不随页面滚动。与底栏同款渐变模糊、方向相反：背景与模糊画在 ::before 上，

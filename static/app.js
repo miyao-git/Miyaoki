@@ -3,10 +3,11 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v31';
-const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
+const APP_VERSION = 'v47';
+const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '' };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
-let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
+let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
+let enterFwd = false;      // go() 経由で開いた子ページは右から入ってくる（前進）。一度で消費され、タブ切替・検索の再描画では再生しない
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -235,9 +236,47 @@ function setMode(study) {
   if (!study) app.onclick = null;   // 学习页的「点空白披露」不能带到别的页面
 }
 
+/* 画面遷移の入場：前進（ホーム→子ページ）は右から、戻る（子ページ→ホーム）は左から。
+   方向を直感に合わせるためのもので、内容の取得が終わってから再生する。 */
+function playEnter(dir) {
+  if (dir === 'fwd') { if (!enterFwd) return; enterFwd = false; }
+  const cls = dir === 'fwd' ? 'view-fwd' : 'view-back';
+  app.classList.remove('view-fwd', 'view-back');
+  void app.offsetWidth;   // 前回のクラスが残っていてもアニメーションを再起動させる
+  app.classList.add(cls);
+  setTimeout(() => app.classList.remove(cls), 300);
+}
+
+/* 子ページ→ホームの戻る遷移：現在のページをそのまま一枚の層にして上に残し、
+   下にホームを描いてから層を右へ滑らせる（背景＝ホーム、旧ページが退場する側）。
+   層は fixed で pointer-events なし。スクロール位置は marginTop と translateY で再現する。 */
+function snapshotLayer() {
+  const layer = document.createElement('div');
+  layer.className = 'pop-layer';
+  const inner = document.createElement('div');
+  inner.className = 'pop-inner';
+  const r = app.getBoundingClientRect();
+  inner.style.marginTop = `${r.top + window.scrollY}px`;
+  inner.style.transform = `translateY(${-window.scrollY}px)`;
+  inner.append(...app.childNodes);   // 現在のページの中身を層へ移す（#app 自体は空になる）
+  layer.append(inner);
+  document.body.append(layer);
+  setTimeout(() => layer.remove(), 2000);   // 安全网：アニメーション側で消し損ねても残らない
+  return layer;
+}
+function popOut(layer) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove();
+  void layer.offsetWidth;   // 初始位置先算定，避免和最终 transform 同帧跳变
+  requestAnimationFrame(() => {
+    layer.style.transition = 'transform .26s cubic-bezier(.2,.8,.25,1)';
+    layer.style.transform = 'translateX(100%)';
+  });
+  setTimeout(() => layer.remove(), 300);
+}
+
 /* ---------- ホーム ---------- */
 /* GitHub 式热力图：直近26週，每天格子深浅表示当天学过的单词数（distinct 词数） */
-function heatmapHTML(activity, endStr) {
+function heatmapHTML(activity, endStr, activeDays) {
   if (!endStr) return '';
   const byDay = new Map((activity || []).map(a => [a.d, a.n]));
   const [ey, em, ed] = endStr.split('-').map(Number);
@@ -268,6 +307,14 @@ function heatmapHTML(activity, endStr) {
     weeks.push({ cells: cells.join(''), monthLabel });
   }
   const wd = ['', '月', '', '水', '', '金', ''];
+  // 最大連続は熱力図の範囲（直近182日）の中で数える。累計はサーバの全期間分（active_days）
+  let streak = 0, run = 0, prevT = null;
+  for (const a of activity || []) {
+    const t = Date.parse(`${a.d}T00:00:00Z`);
+    run = prevT !== null && t - prevT === 86400000 ? run + 1 : 1;
+    streak = Math.max(streak, run);
+    prevT = t;
+  }
   return `
     <div class="heat-head"><span>学習記録</span><span class="dim small">直近26週・${total}語</span></div>
     <div class="heat-inner">
@@ -277,10 +324,15 @@ function heatmapHTML(activity, endStr) {
         ${weeks.map(w => `<div class="heat-week">${w.cells}</div>`).join('')}
       </div>
     </div>
-    <div class="heat-legend"><span>少ない</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>多い</span></div>`;
+    <div class="heat-subrow">
+      ${activeDays != null ? `<span class="dim small">累計 ${activeDays}日 ・ 最大連続 ${streak}日</span>` : '<span></span>'}
+      <span class="heat-legend"><span>少ない</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>多い</span></span>
+    </div>`;
 }
 
 async function viewHome() {
+  const prev = S.view;
+  const back = prev !== 'home';   // 他の画面から戻る場合は左から入ってくる
   S.view = 'home';
   S.wq = ''; S.wkind = 'all'; S.witems = []; S.wsel = null;   // 离开单词一覧时清掉搜索与筛选
   setMode(false);
@@ -291,6 +343,16 @@ async function viewHome() {
   S.activityEnd = h.activity_end;   // 服务端按 day_start_hour 切好的学习日，续学有效期以它为准（不用客户端自然日）
   const resumable = loadSessionSnapshot();
   const nothing = h.due === 0 && h.new_left === 0 && !resumable;
+  // ボタンの枚数は実際に組まれる見込み枚数（session() と同じ切り方）：到期の復習を上限分入れ、
+  // 残りを今日の新規名額で埋める。固定の session_size を出すと「15枚やらないと」と誤解する。
+  const revN = Math.min(h.due, h.settings.session_size, h.review_left ?? h.settings.session_size);
+  let nextN = revN + Math.min(h.settings.session_size - revN, h.new_left);
+  if (!nextN && h.due) nextN = h.settings.session_size;  // 復習上限で0枚になる場合は extra（上限無視）で組み直す
+  // 子ページから戻るときは旧ページを層として残し、ホームを下に敷いてから層を右へ滑らせる。
+  // 右滑帰りは既に旧ページが滑り出た後なので層は作らず、ホーム側の入場で足りる。
+  const hadBg = !!bgLayer;   // 右滑中に下へ敷いた旧ホーム（スワイプ帰り）
+  if (hadBg) hideHomeBehind();   // 新ホームを描く前に外す（下層の複製とIDが重なり #start を取り違えるため）
+  const popLayer = back && !swipingBack && SUB_VIEWS.includes(prev) ? snapshotLayer() : null;
   app.innerHTML = `
     <h1>単語帳</h1>
     <div class="card startcard">
@@ -300,16 +362,16 @@ async function viewHome() {
       </div>
       <button class="primary" id="start">
         ${resumable ? `続きから（あと ${resumable.cards.length - resumable.i} 枚）`
-                    : nothing ? '上限を無視してもう 1 セット' : `スタート（${h.settings.session_size} 枚）`}
+                    : nothing ? '上限を無視してもう 1 セット' : `スタート（${nextN} 枚）`}
       </button>
       ${resumable ? '<button class="ghost" id="start-fresh" style="width:100%;margin-top:8px">新しいセットを始める</button>' : ''}
-      <div class="dim small progress-line">新規 ${h.new_today} / ${h.settings.new_per_day}　・　復習 ${h.reviews_today} / ${h.settings.review_cap}　・　未学習 ${h.new_total} 語　・　学習 ${h.active_days} 日</div>
+      <div class="dim small progress-line">新規 ${h.new_today} / ${h.settings.new_per_day}　・　復習 ${h.reviews_today} / ${h.settings.review_cap}　・　未学習 ${h.new_total} 語</div>
     </div>
-    <div class="card heat-card">${heatmapHTML(h.activity, h.activity_end)}</div>
+    <div class="card heat-card">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
     <div class="nav">
-      <button data-go="pending">補充待ち<br><b>${h.pending_total}</b></button>
-      <button data-go="feedback">報告<br><b>${h.open_feedback}</b></button>
-      <button data-go="words">単語一覧<br><b>${h.total_words}</b></button>
+      <button data-go="pending">補充待ち</button>
+      <button data-go="feedback">報告</button>
+      <button data-go="words">単語一覧</button>
       <button data-go="settings">設定</button>
     </div>`;
   $('#start').onclick = e => act(e.currentTarget, () => resumable ? resumeSession(resumable) : startSession());
@@ -319,6 +381,21 @@ async function viewHome() {
     await startSession();
   });
   app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  // 図例のセルを熱力図の実際のセルと同サイズにする（セル幅は画面幅で変わるため描画後に測る）
+  const heatCell = document.querySelector('.heat-card .heat-week i');
+  if (heatCell) {
+    const cs = heatCell.getBoundingClientRect().width;
+    document.querySelectorAll('.heat-legend i').forEach(el => { el.style.width = `${cs}px`; el.style.height = `${cs}px`; });
+  }
+  // 曜日ラベル列の高さを格子7行分に钉死する（不定高の grid はブラウザ差で伸び、行がずれる）
+  const firstCol = document.querySelector('.heat-card .heat-week')?.children;
+  const heatWd = document.querySelector('.heat-wd');
+  if (firstCol?.length === 7 && heatWd) {
+    heatWd.style.height = `${firstCol[6].offsetTop + firstCol[6].offsetHeight - firstCol[0].offsetTop}px`;
+  }
+  // 右滑返回の背景用にここで複製する（図例・曜日列の実寸調整が済んだ状態をキャッシュしないと、
+  // 落地時に新ホームへ替わった瞬間だけ図例が大きくなったり曜日が動いたりする）
+  S.homeHTML = app.innerHTML;
   // 预取下一组：点「スタート」时不用等（弱网下每次请求都要几百毫秒）。有未完成的组时不用预取。
   S.prefetch = resumable ? null : api(`/api/session?n=${h.settings.session_size}`).catch(() => null);
   // 连点标题 5 次开关调试面板
@@ -335,15 +412,8 @@ async function viewHome() {
     }
   };
   pageLoading(false);
-  if (enterNext) {   // 右滑返回的进场动画：清掉等待期的隐形状态，从左滑入
-    enterNext = false;
-    swipingBack = false;
-    app.style.opacity = '';
-    app.classList.remove('view-in');
-    void app.offsetWidth;   // 重启动画
-    app.classList.add('view-in');
-    setTimeout(() => app.classList.remove('view-in'), 260);
-  }
+  if (swipingBack) { swipingBack = false; app.style.opacity = ''; }   // 右滑返回の待ち時間中は不可見だった分を戻す
+  if (popLayer) popOut(popLayer); else if (back && !hadBg) playEnter('back');   // 下に旧ホームが見えていた帰りは、新ホームが同じ位置に置き換わるだけ
 }
 
 /* 学習セットの途中状態を localStorage に保存し、アプリを閉じても／ホームに戻っても続きから再開できる。
@@ -356,6 +426,7 @@ function studyDayKey(d = new Date()) {
 }
 function saveSession() {
   if (!S.cards || S.i >= S.cards.length) { localStorage.removeItem(SESSION_KEY); return; }
+  if (!S.i) return;   // まだ1枚も進んでいない組は記録しない（開いてすぐ戻っただけなら「続きから」は出さない）
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify({
       v: 1, at: Date.now(), day: S.activityEnd || studyDayKey(), view: S.view, cards: S.cards, i: S.i,
@@ -369,7 +440,7 @@ function loadSessionSnapshot() {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw);
-    if (!s || !Array.isArray(s.cards) || !s.cards.length || s.i < 0 || s.i >= s.cards.length) throw 0;
+    if (!s || !Array.isArray(s.cards) || !s.cards.length || s.i <= 0 || s.i >= s.cards.length) throw 0;   // 零進度の旧快照も作废
     if (s.day !== (S.activityEnd || studyDayKey())) throw 0;   // 跨学习日作废（切分点以设置与服务端为准）
     return s;
   } catch { localStorage.removeItem(SESSION_KEY); return null; }
@@ -411,6 +482,7 @@ async function startSession() {
 }
 
 function go(view) {
+  enterFwd = view !== 'home';   // 子ページへ進むときだけ右からの入場を予約する
   if (view === 'pending') return viewPending(S.pendingKind);
   if (view === 'feedback') return viewFeedback();
   if (view === 'settings') return viewSettings();
@@ -676,11 +748,9 @@ function viewDone() {
     <div class="card">
       <div>全 ${S.cards.length} 枚（新規 ${news} 枚）</div>
       <div class="dim small" style="margin-top:6px">残り ${S.dueLeft} 枚が復習待ち</div>
-      <div class="row" style="margin-top:14px">
-        <button class="grow" id="home">ホーム</button>
-        <button class="grow primary" id="again">もう 1 セット</button>
-      </div>
-      ${S.done.length ? '<button class="ghost" id="last" style="width:100%;margin-top:10px">‹ 直前の語を見直す</button>' : ''}
+      ${S.done.length ? '<button id="last" style="width:100%;margin-top:14px">‹ 直前の語を見直す</button>' : ''}
+      <button id="again" style="width:100%;margin-top:${S.done.length ? 10 : 14}px">もう 1 セット</button>
+      <button class="primary" id="home" style="width:100%;margin-top:10px">ホーム</button>
     </div>`;
   $('#home').onclick = () => viewHome();
   $('#again').onclick = () => startSession();
@@ -765,6 +835,7 @@ async function viewFeedback() {
     viewFeedback();
   }));
   pageLoading(false);
+  playEnter('fwd');
 }
 
 /* ---------- 補充待ち ---------- */
@@ -800,6 +871,7 @@ async function viewPending(kind) {
     openManual(r.items.find(x => x.identifier === b.dataset.edit));
   });
   pageLoading(false);
+  playEnter('fwd');
 }
 
 function openManual(it) {
@@ -903,6 +975,7 @@ async function viewWords(append) {
     S.wsel = null;
   }
   pageLoading(false);
+  playEnter('fwd');
 }
 
 async function openWord(identifier) {
@@ -1230,9 +1303,9 @@ async function viewSettings() {
       <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
       <div class="dim small" style="margin-top:10px">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、
       上限がないと初回に全 3580 枚が期限切れになります。いつでも変更できます。<br>
-      「1 日の切り替わり」より前に学習した分は前日扱いになります（既定は朝 4 時）。<br>
-      ビルド ${APP_VERSION}</div>
-    </div>`;
+      「1 日の切り替わり」より前に学習した分は前日扱いになります。</div>
+    </div>
+    <div class="dim small" style="text-align:center;margin-top:14px;line-height:1.7">Miyaoki<br>build ${APP_VERSION}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   $('#save').onclick = e => act(e.currentTarget, async () => {
     await api('/api/settings', {
@@ -1249,6 +1322,7 @@ async function viewSettings() {
     viewHome();
   });
   pageLoading(false);
+  playEnter('fwd');
 }
 
 /* ---------- スワイプ：右で前の語、左で次の語。子ページでは右スワイプでホームへ戻る ----------
@@ -1325,18 +1399,56 @@ function suppressNextClick() {
   setTimeout(() => document.removeEventListener('click', kill, true), 500);
 }
 
-/* 拖拽中的页面边缘：圆角 + 微缩放 + 浅阴影（原生返回手势那种）。
-   #app 本身透明，直接在它上面加阴影只会看到内容边缘的污渍；先把背景补上 var(--bg)
-   并裁圆角，边缘读起来是「一张页」而不是一团模糊。回弹/提交后统一清除。 */
+/* 右滑返回的双层结构：下层是主页快照（全屏垫底），上层是当前子页面全屏平移覆盖。
+   两层都是满屏卡片、只做横向位移（下层带一点视差），不缩放、不圆角。
+   下層は最後に描画したホームの HTML を使い回す：数字は少々古くても、落点で新渲染に替わる。 */
+let bgLayer = null;
+function showHomeBehind() {
+  if (bgLayer || !S.homeHTML) return;
+  bgLayer = document.createElement('div');
+  bgLayer.className = 'pop-bg';
+  bgLayer.innerHTML = `<div class="pop-inner">${S.homeHTML}</div>`;
+  const inner = bgLayer.firstElementChild;
+  inner.style.marginTop = getComputedStyle(document.body).paddingTop;
+  document.body.insertBefore(bgLayer, app);
+  app.style.position = 'relative';   // #app を下層より上に（同格の位置要素は DOM 順で上）
+}
+function hideHomeBehind() {
+  if (!bgLayer) return;
+  bgLayer.remove();
+  bgLayer = null;
+  app.style.position = '';
+}
+/* 拖拽时把上层背景延长到屏幕上下之外：#app 顶边被 body 的安全区内边距推到状态栏下面、
+   底边又常够不到屏底（standalone 的 vh 坑），阴影溢出顶/底边就成两条分界线。
+   向上的部分用 paddingTop 补回，内容位置不变；向下多垫 50vh，边缘直接出屏被裁掉。 */
+let dragCover = null;
+function applyDragCover() {
+  if (dragCover) return;
+  dragCover = {marginTop: app.style.marginTop, paddingTop: app.style.paddingTop, paddingBottom: app.style.paddingBottom};
+  app.style.marginTop = 'calc(var(--sat) * -1)';
+  app.style.paddingTop = 'calc(14px + var(--sat))';
+  app.style.paddingBottom = 'calc(40px + var(--sat) + 50vh)';
+}
+function clearDragCover() {
+  if (!dragCover) return;
+  app.style.marginTop = dragCover.marginTop;
+  app.style.paddingTop = dragCover.paddingTop;
+  app.style.paddingBottom = dragCover.paddingBottom;
+  dragCover = null;
+}
 function dragStyles(x, w) {
   const p = w ? x / w : 0;
+  applyDragCover();
+  showHomeBehind();
+  if (bgLayer) bgLayer.style.transform = `translateX(${-24 * (1 - p)}px)`;   // 下層の軽い視差
   app.style.transition = 'none';
-  app.style.background = 'var(--bg)';
-  app.style.borderRadius = '18px 0 0 18px';
+  app.style.background = 'var(--bg)';   // 上層を不透明にして下層が透けないようにする
+  app.style.borderRadius = '0px';
   app.style.overflow = 'hidden';
-  app.style.transform = `translate3d(${x}px,0,0) scale(${1 - 0.03 * p})`;
-  app.style.opacity = String(1 - 0.18 * p);
-  app.style.boxShadow = '-8px 0 24px rgba(0,0,0,.35)';
+  app.style.transform = `translate3d(${x}px,0,0)`;
+  app.style.opacity = '1';
+  app.style.boxShadow = '-8px 0 24px rgba(0,0,0,.35)';   // 左縁の陰影だけ残して「覆う」感覚を作る
 }
 function clearDragStyles() {
   app.style.transform = '';
@@ -1350,7 +1462,7 @@ function resetAppDrag() {
   app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1), opacity .28s, box-shadow .28s, border-radius .28s';
   void app.offsetWidth;
   clearDragStyles();
-  setTimeout(() => { if (!sw || !sw.dragging) app.style.transition = ''; }, 300);
+  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; hideHomeBehind(); clearDragCover(); } }, 300);
 }
 
 /* 子页面右滑返回：从松手位置继续滑出到屏外，请求期间保持不可见（内联 opacity，
@@ -1359,19 +1471,25 @@ function swipeBackHome() {
   if (swipingBack) return;
   swipingBack = true;
   const w = app.clientWidth || innerWidth;
-  app.style.transition = 'transform .22s ease-out, opacity .22s ease-out, box-shadow .22s, border-radius .22s';
+  app.style.transition = 'transform .22s ease-out, opacity .22s ease-out, box-shadow .22s';
   void app.offsetWidth;
-  app.style.transform = `translate3d(${w}px,0,0) scale(.97)`;
+  app.style.transform = `translate3d(${document.documentElement.clientWidth || innerWidth}px,0,0)`;
+  if (bgLayer) {   // 下層の視差（左へのずれ）を、上層が滑り出る間に同じ時間で戻しておく。戻さないと新ホームへの置き換えで右へ跳ねる
+    bgLayer.style.transition = 'transform .22s ease-out';
+    bgLayer.style.transform = 'translateX(0px)';
+  }
   app.style.opacity = '0';
   setTimeout(() => {
     app.style.transition = '';
     clearDragStyles();
-    app.style.opacity = '0';
-    enterNext = true;
+    clearDragCover();
+    app.style.opacity = '0';   // viewHome 末尾で戻る入場と一緒に復帰させる
     viewHome().catch(() => {
-      enterNext = false;
       swipingBack = false;
       app.style.opacity = '';
+      clearDragStyles();
+      clearDragCover();
+      hideHomeBehind();
     });
   }, 230);
 }
