@@ -51,7 +51,8 @@ body.sheet-open { overflow: hidden; }
   display: flex; flex-direction: column;
   height: 100vh;
   height: 100dvh;
-  padding: calc(14px + var(--sat)) 16px 0;
+  /* 横向不留 padding：滚动条要贴屏幕右沿，内边距改由顶栏/滚动区/底栏各自承担（效果同前） */
+  padding: calc(14px + var(--sat)) 0 0;
 }
 /* iOS standalone（加到主屏幕）：100dvh 只有 894（屏幕 956 减去状态栏 62），
    要贴到真正的屏幕底边必须用 100vh。Safari 标签页里 dvh 才等于可见区。 */
@@ -60,12 +61,12 @@ html.standalone #app.study { height: 100vh; }
 /* 学习页顶栏不能用 sticky（外壳定高结构），改 relative 只为给 ::before 定位，top 必须清掉
    （外壳 padding 已含安全区，基础规则的 top 会把它整体下移留空缝）；--sext 清零是不让
    ::before 往上伸出盒子（外壳里没有条带可盖，伸了只会让渐变错位）。负边距把顶叠到滚动区上。 */
-#app.study .topbar { position: relative; top: auto; flex: none; --tfade: 40px; --sext: 0px; margin-bottom: calc(-1 * var(--tfade)); }
+#app.study .topbar { position: relative; top: auto; flex: none; --tfade: 40px; --sext: 0px; margin-bottom: calc(-1 * var(--tfade)); padding-inline: 16px; }
 .scroller {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   /* 上下各留一段渐变区的高度：顶栏负边距叠上来 40px、底栏叠上来 64px（都是渐变区），
      这样静止时第一张卡不进入顶部渐变、最后一张卡能滚出底部渐变，都不被糊住 */
-  overscroll-behavior: contain; padding-top: 40px; padding-bottom: 78px;
+  overscroll-behavior: contain; padding-top: 40px; padding-bottom: 78px; padding-inline: 16px;
 }
 .boot { color: var(--dim); text-align: center; padding: 60px 0; }
 h1 { font-size: 20px; margin: 6px 0 14px; }
@@ -199,7 +200,7 @@ a { color: var(--accent); }
   position: relative;
   flex: none; z-index: 10; pointer-events: none;
   margin-top: -64px;
-  padding: 70px 0 calc(8px + var(--sab));
+  padding: 70px 16px calc(8px + var(--sab));
 }
 .bottombar::before {
   content: ''; position: absolute; inset: 0; z-index: -1;
