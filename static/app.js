@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v20';
+const APP_VERSION = 'v21';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
 
@@ -796,13 +796,25 @@ async function viewWords(append) {
   if (more) more.onclick = e => act(e.currentTarget, () => viewWords(true));
   const input = $('#wq');
   let timer;
-  input.oninput = () => {
+  // 组字期间（IME 还在选词）不能触发搜索重渲染：重渲染会换掉输入框 DOM，
+  // composition 被强制结束、假名直接上屏，汉字选不出来。选完词（compositionend）再搜。
+  let composing = false;
+  const schedule = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => { S.wq = input.value; viewWords(); }, 300);
+    timer = setTimeout(() => {
+      S.wq = input.value;
+      S.wsel = [input.selectionStart, input.selectionEnd];   // 重渲染后把光标放回原处
+      viewWords();
+    }, 300);
   };
+  input.addEventListener('compositionstart', () => { composing = true; });
+  input.addEventListener('compositionend', () => { composing = false; schedule(); });
+  input.oninput = e => { if (!composing && !e.isComposing) schedule(); };
   if (keepFocus) {
     input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    const [a, b] = S.wsel || [input.value.length, input.value.length];
+    try { input.setSelectionRange(a, b); } catch { input.setSelectionRange(input.value.length, input.value.length); }
+    S.wsel = null;
   }
   pageLoading(false);
 }
