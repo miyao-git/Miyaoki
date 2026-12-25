@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v27';
+const APP_VERSION = 'v28';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
@@ -1054,14 +1054,27 @@ function doLookupAt(x, y) {
   openLookup(run, cands, inZh);
 }
 
-let lpTimer = null, lpXY = null, lpFired = false;
+let lpTimer = null, lpXY = null, lpFired = false, lpTouchEv = null, lpClearTimer = null;
+document.addEventListener('touchstart', e => { lpTouchEv = e; }, { passive: false });
 document.addEventListener('pointerdown', e => {
   if (!e.target.closest || !e.target.closest('.layer')) return;
   if (e.target.closest('button, a, input, textarea, select, summary, .lk')) return;
   lpFired = false;
   lpXY = [e.clientX, e.clientY];
   clearTimeout(lpTimer);
-  lpTimer = setTimeout(() => { lpTimer = null; lpFired = true; doLookupAt(lpXY[0], lpXY[1]); }, 450);
+  lpTimer = setTimeout(() => {
+    lpTimer = null;
+    lpFired = true;
+    // 查词已触发：取消这次触摸的默认行为（系统选区/放大镜的源头），并在松手前持续清选区——
+    // iOS 的长按选区在 500ms 左右才发起，正好在弹层打开之后，样式压不住，只能现场清。
+    try { lpTouchEv?.preventDefault(); } catch {}
+    doLookupAt(lpXY[0], lpXY[1]);
+    clearInterval(lpClearTimer);
+    lpClearTimer = setInterval(() => window.getSelection()?.removeAllRanges(), 80);
+  }, 450);
+});
+document.addEventListener('selectionchange', () => {
+  if (lpFired && window.getSelection()?.rangeCount > 0) window.getSelection().removeAllRanges();
 });
 document.addEventListener('pointermove', e => {
   if (lpTimer && lpXY && Math.hypot(e.clientX - lpXY[0], e.clientY - lpXY[1]) > 10) clearTimeout(lpTimer);
@@ -1069,6 +1082,8 @@ document.addEventListener('pointermove', e => {
 ['pointerup', 'pointercancel'].forEach(ev =>
   document.addEventListener(ev, () => {
     clearTimeout(lpTimer);
+    clearInterval(lpClearTimer);
+    lpClearTimer = null;
     // 长按已触发查词时，松手瞬间再清一次选区（iOS 可能在弹层打开后才补发起选区）
     if (lpFired) { lpFired = false; window.getSelection()?.removeAllRanges(); }
   }, { passive: true }));
