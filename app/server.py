@@ -673,34 +673,53 @@ def words(q: str = "", kind: str = "all", limit: int = Query(50, ge=1, le=200), 
 
 class LookupIn(BaseModel):
     texts: list[str] = []
+    mention: bool = False   # 点在中文释义层时才允许「释义里提到这个词」的兜底命中
 
 
 @app.post("/api/lookup")
 def lookup(body: LookupIn):
     """长按例句/释义里的词查词：一次传多个候选子串，返回在库词的命中（按候选顺序）。
-    表记/读音精确命中优先，其次标题包含、中文释义/日语释义包含（点在中文词上时）。"""
+    只认身份命中：主表记/读音相等，或标题【】里列的某个表记相等。释义全文 LIKE 会把
+    「女性」这种词配到一堆释义里提到它的无关词上（内、素人、色気…），所以 senses/
+    jpn_defs 的包含匹配只在 mention=True（点在中文层、且没有任何身份命中）时兜底。"""
     con = db()
     items = []
     seen = set()
-    for t in body.texts[:24]:
-        t = t.strip()
-        if not t:
-            continue
+    texts = [t.strip() for t in body.texts[:24] if t.strip()]
+    for t in texts:
         rows = con.execute(
             """select w.identifier, w.headline, w.reading, w.primary_form, w.jlpt, w.freq_rank,
                       c.state, c.reps
                from words w join cards c using(identifier)
                where w.archived=0 and (w.primary_form=? or w.reading=?
-                       or w.headline like ? or w.senses like ? or w.jpn_defs like ?)
+                       or w.headline like ? or w.headline like ? or w.headline like ?)
                order by (w.primary_form=?) desc, (w.reading=?) desc, (w.freq_rank is null), w.freq_rank asc
                limit 3""",
-            (t, t, f"%【{t}】%", f"%{t}%", f"%{t}%", t, t),
+            (t, t, f"%【{t}】%", f"%・{t}】%", f"%【{t}・%", t, t),
         ).fetchall()
         for r in rows:
             if r["identifier"] in seen:
                 continue
             seen.add(r["identifier"])
             items.append({**dict(r), "q": t})
+    if body.mention and not items:
+        for t in texts:
+            if len(t) < 2:
+                continue
+            rows = con.execute(
+                """select w.identifier, w.headline, w.reading, w.primary_form, w.jlpt, w.freq_rank,
+                          c.state, c.reps
+                   from words w join cards c using(identifier)
+                   where w.archived=0 and (w.senses like ? or w.jpn_defs like ?)
+                   order by (w.freq_rank is null), w.freq_rank asc
+                   limit 3""",
+                (f"%{t}%", f"%{t}%"),
+            ).fetchall()
+            for r in rows:
+                if r["identifier"] in seen:
+                    continue
+                seen.add(r["identifier"])
+                items.append({**dict(r), "q": t})
     con.close()
     return {"items": items}
 

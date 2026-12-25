@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v22';
+const APP_VERSION = 'v23';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
 
@@ -897,11 +897,11 @@ function maybeLookupHint() {
   toast('単語を長押しすると調べられます');
 }
 
-async function openLookup(run, cands) {
+async function openLookup(run, cands, mention) {
   const el = sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
   let items = [];
   try {
-    const r = await api('/api/lookup', { method: 'POST', body: { texts: cands } });
+    const r = await api('/api/lookup', { method: 'POST', body: { texts: cands, mention: !!mention } });
     items = r.items || [];
   } catch (err) {
     el.remove();
@@ -962,11 +962,15 @@ function doLookupAt(x, y) {
     const segCands = lookupCandidates(seg.segment, Math.min(range.startOffset - seg.index, seg.segment.length - 1));
     cands = [...segCands, ...cands.filter(c => !segCands.includes(c))].slice(0, 24);
   }
+  // 点在中文释义层时才允许服务端用「释义包含」兜底；日语文本里只认词本身，
+  // 否则「女性」会配到一堆释义里提到女性的无关词。
+  const layerEl = range.startContainer.parentElement?.closest('.layer');
+  const inZh = !!layerEl?.querySelector('h2')?.textContent.startsWith('中国語');
   window.getSelection()?.removeAllRanges();
   S.swiped = true;
   setTimeout(() => { S.swiped = false; }, 600);
   suppressNextClick();
-  openLookup(run, cands);
+  openLookup(run, cands, inZh);
 }
 
 let lpTimer = null, lpXY = null;
