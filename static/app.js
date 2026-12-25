@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v19';
+const APP_VERSION = 'v20';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
 
@@ -121,19 +121,41 @@ function extrasHTML(e) {
 }
 
 /* ---------- 音声 ---------- */
-let audioEl;
+let audioEl, seqN = 0;
 function play(src) {
   if (!src) return;
   if (!audioEl) audioEl = new Audio();
+  seqN++;   // 手动播放会打断正在播的读音序列
+  audioEl.onended = null;
+  audioEl.onerror = null;
   audioEl.src = src;
   audioEl.play().catch(() => {});
+}
+
+/* 依次播放一串音频（异读词的主读音 + 每个 alt_reading 各一遍）。
+   中途任何手动播放都会让序号对不上而停下，不会接着播错位。 */
+function playSequence(srcs) {
+  const list = srcs.filter(Boolean);
+  if (!list.length) return;
+  if (!audioEl) audioEl = new Audio();
+  const my = ++seqN;
+  let i = 0;
+  const next = () => {
+    if (my !== seqN) return;
+    if (i >= list.length) { audioEl.onended = null; audioEl.onerror = null; return; }
+    audioEl.src = list[i++];
+    audioEl.onended = next;
+    audioEl.onerror = next;
+    audioEl.play().catch(() => { if (my === seqN) next(); });
+  };
+  next();
 }
 
 // 预取当前卡的音频（单词 + 第一条例句），揭示时不用等网络。
 // 留几个引用在数组里，否则元素被回收会掐掉预取。
 const preloaded = [];
 function preloadAudio(c) {
-  [c.audio, c.examples[0] && c.examples[0].audio].forEach(a => {
+  [c.audio, ...(c.alt_readings || []).map(a => a.audio), c.examples[0] && c.examples[0].audio].forEach(a => {
     if (!a) return;
     const el = new Audio();
     el.preload = 'auto';
@@ -453,7 +475,7 @@ function nextLayer() {
     });
     el.scrollIntoView({ block: 'nearest' });
   }
-  if (key === 'word' && c.audio) play('/' + c.audio);
+  if (key === 'word') playSequence([c.audio, ...(c.alt_readings || []).map(a => a.audio)].map(a => a && '/' + a));
   if (key === 'examples' && c.examples[0] && c.examples[0].audio) play('/' + c.examples[0].audio);
   if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();
 }
