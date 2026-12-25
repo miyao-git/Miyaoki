@@ -252,6 +252,10 @@ summary { cursor: pointer; color: var(--dim); }
 
 /* 弹层 */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 20; }
+/* iOS standalone 下 inset:0 的高度只有 100dvh（扣掉状态栏那 62pt），底部会漏一条
+   背景白边；这里按学习页外壳的口径在 standalone 下补到 100vh（top+height 时 bottom 被忽略）。
+   Safari 标签页里 dvh 正好是可见区，不受影响。 */
+html.standalone .sheet { height: 100vh; }
 .sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto;
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 textarea, input, select {

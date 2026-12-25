@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v21';
+const APP_VERSION = 'v22';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
 
@@ -149,6 +149,11 @@ function playSequence(srcs) {
     audioEl.play().catch(() => { if (my === seqN) next(); });
   };
   next();
+}
+
+/* 主读音 + 每个异读读音的音频路径（自动连播用，主读音在前） */
+function wordAudioSeq(c) {
+  return [c.audio, ...(c.alt_readings || []).map(a => a.audio)].map(a => a && '/' + a);
 }
 
 // 预取当前卡的音频（单词 + 第一条例句），揭示时不用等网络。
@@ -475,7 +480,7 @@ function nextLayer() {
     });
     el.scrollIntoView({ block: 'nearest' });
   }
-  if (key === 'word') playSequence([c.audio, ...(c.alt_readings || []).map(a => a.audio)].map(a => a && '/' + a));
+  if (key === 'word') playSequence(wordAudioSeq(c));
   if (key === 'examples' && c.examples[0] && c.examples[0].audio) play('/' + c.examples[0].audio);
   if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();
 }
@@ -838,6 +843,7 @@ async function openWord(identifier) {
     <div class="row" style="margin-bottom:12px">
       <div class="grow"><b>${esc(c.headline)}</b></div>
       <button class="small ghost" id="w-flag">⚑</button>
+      <button class="small ghost" id="w-close-top">✕</button>
     </div>
     ${keys.map(k => layerHTML(c, k)).join('')}
     <div class="row" style="margin-top:6px">
@@ -846,7 +852,9 @@ async function openWord(identifier) {
       <button class="small grow" id="w-close">閉じる</button>
     </div>`;
   el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
+  playSequence(wordAudioSeq(c));   // 打开详情自动播一遍读音（异读每个读音各一遍）
   $('#w-close', el).onclick = () => el.remove();
+  $('#w-close-top', el).onclick = () => el.remove();
   $('#w-flag', el).onclick = () => { el.remove(); openFeedback(c); };
   $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
     try {
@@ -901,7 +909,10 @@ async function openLookup(run, cands) {
   }
   const best = items.length ? items[0].q : run;
   el.firstElementChild.innerHTML = `
-    <h2>「${esc(run)}」</h2>
+    <div class="row" style="margin-bottom:8px">
+      <h2 class="grow" style="margin:0">「${esc(run)}」</h2>
+      <button class="small ghost" id="lk-close-top">✕</button>
+    </div>
     ${items.length ? items.map(it => `
       <div class="wl" data-id="${esc(it.identifier)}">
         <div class="main">
@@ -921,7 +932,16 @@ async function openLookup(run, cands) {
     </div>
     ${items.length ? '' : '<div class="dim small" style="margin-top:8px">物書堂でブックマークすると、次回の取り込みで学習対象になります。</div>'}`;
   el.querySelectorAll('.wl').forEach(row => row.onclick = () => { el.remove(); openWord(row.dataset.id); });
-  $('#lk-close', el).onclick = () => el.remove();
+  el.querySelectorAll('#lk-close, #lk-close-top').forEach(b => b.onclick = () => el.remove());
+}
+
+function segmentAt(text, offset) {
+  try {
+    for (const s of new Intl.Segmenter('ja-JP', { granularity: 'word' }).segment(text)) {
+      if (offset >= s.index && offset < s.index + s.segment.length) return s;
+    }
+  } catch {}
+  return null;
 }
 
 function doLookupAt(x, y) {
@@ -932,12 +952,21 @@ function doLookupAt(x, y) {
   while (l > 0 && WORD_CHAR.test(text[l - 1])) l--;
   while (r < text.length && WORD_CHAR.test(text[r])) r++;
   if (!l && !r) return;
-  const run = text.slice(l, r);
+  let run = text.slice(l, r);
+  let cands = lookupCandidates(run, range.startOffset - l);
+  // 例句是一整块文本节点，直接扩段会把整句当词：先用分词定位到落点所在的词，
+  // 分词结果排最前，扩段候选留作兜底（分词切错时还能搜到）。
+  const seg = segmentAt(text, range.startOffset);
+  if (seg && seg.segment.trim() && !/^[。、．，！？「」『』（）()【】・:：;；\s]+$/.test(seg.segment)) {
+    run = seg.segment;
+    const segCands = lookupCandidates(seg.segment, Math.min(range.startOffset - seg.index, seg.segment.length - 1));
+    cands = [...segCands, ...cands.filter(c => !segCands.includes(c))].slice(0, 24);
+  }
   window.getSelection()?.removeAllRanges();
   S.swiped = true;
   setTimeout(() => { S.swiped = false; }, 600);
   suppressNextClick();
-  openLookup(run, lookupCandidates(run, range.startOffset - l));
+  openLookup(run, cands);
 }
 
 let lpTimer = null, lpXY = null;
@@ -963,6 +992,43 @@ document.addEventListener('click', e => {
   e.preventDefault();
   openLookup(b.dataset.lookup, [b.dataset.lookup, b.dataset.reading].filter(Boolean));
 }, true);
+
+/* 弹层下拉关闭：卡片滚到顶时从页眉往下拉，卡片跟手走，过 110px 松手就关掉整层，
+   不够则回弹。滚到中间时下拉照常滚内容，不接管。 */
+let sheetDrag = null;
+document.addEventListener('touchstart', e => {
+  const card = e.target.closest && e.target.closest('.sheet > div');
+  if (!card || card.scrollTop > 0) return;
+  sheetDrag = { y: e.changedTouches[0].clientY, dy: 0, card, sheet: card.parentElement };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!sheetDrag) return;
+  sheetDrag.dy = e.changedTouches[0].clientY - sheetDrag.y;
+  if (sheetDrag.dy > 0) {
+    sheetDrag.card.style.transition = 'none';
+    sheetDrag.card.style.transform = `translateY(${sheetDrag.dy}px)`;
+  }
+}, { passive: true });
+function sheetDragEnd(commit) {
+  if (!sheetDrag) return;
+  const { card, sheet, dy } = sheetDrag;
+  sheetDrag = null;
+  if (commit && dy > 110) {
+    card.style.transition = 'transform .22s ease-out';
+    sheet.style.transition = 'opacity .22s';
+    void card.offsetWidth;
+    card.style.transform = `translateY(${card.clientHeight}px)`;
+    sheet.style.opacity = '0';
+    setTimeout(() => sheet.remove(), 230);
+  } else if (dy > 0) {
+    card.style.transition = 'transform .25s cubic-bezier(.2,.8,.25,1)';
+    void card.offsetWidth;
+    card.style.transform = '';
+    setTimeout(() => { card.style.transition = ''; }, 280);
+  }
+}
+document.addEventListener('touchend', () => sheetDragEnd(true), { passive: true });
+document.addEventListener('touchcancel', () => sheetDragEnd(false), { passive: true });
 
 /* ---------- 設定 ---------- */
 async function viewSettings() {
