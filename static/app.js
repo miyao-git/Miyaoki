@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v18';
+const APP_VERSION = 'v19';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
 
@@ -106,13 +106,13 @@ function extrasHTML(e) {
   }
   if (e.relations && e.relations.items) {
     out.push(`<div><span class="k">類義</span> ` + e.relations.items.map(it =>
-      `<b>${esc(it.word)}</b>${it.reading ? `（${esc(it.reading)}）` : ''}` +
+      `<span class="lk" data-lookup="${esc(it.word)}" data-reading="${esc(it.reading || '')}"><b>${esc(it.word)}</b></span>${it.reading ? `（${esc(it.reading)}）` : ''}` +
       `${it.formality ? `[${esc(it.formality)}]` : ''}：${esc(it.note || '')}`).join('<br>') +
       (e.relations.summary ? `<br><span class="k">まとめ</span> ${esc(e.relations.summary)}` : '') + `</div>`);
   }
   if (e.contrast && e.contrast.length) {
     out.push(e.contrast.map(c => `<div><span class="k">対訳</span> 「${esc(c.cn)}」→ ` +
-      `<b>${esc(c.ja)}</b>${c.reading ? `（${esc(c.reading)}）` : ''}` +
+      `<span class="lk" data-lookup="${esc(c.ja)}" data-reading="${esc(c.reading || '')}"><b>${esc(c.ja)}</b></span>${c.reading ? `（${esc(c.reading)}）` : ''}` +
       `${c.register ? `[${esc(c.register)}]` : ''}：${esc(c.note || '')}` +
       (c.collocation ? `<br><span class="k">連語</span> ${esc(c.collocation)}` : '') + `</div>`).join(''));
   }
@@ -455,6 +455,7 @@ function nextLayer() {
   }
   if (key === 'word' && c.audio) play('/' + c.audio);
   if (key === 'examples' && c.examples[0] && c.examples[0].audio) play('/' + c.examples[0].audio);
+  if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();
 }
 
 async function rate(rating) {
@@ -503,6 +504,7 @@ function renderReview() {
       </div>
     </div>`;
   bindCard(c);
+  maybeLookupHint();
   $('#prev').onclick = e => { e.stopPropagation(); back(); };
   $('#next').onclick = e => { e.stopPropagation(); forward(); };
   const sc = $('#scroller');
@@ -825,6 +827,108 @@ async function openWord(identifier) {
     else viewWords();
   });
 }
+
+/* ---------- 長押し検索：例句・释义里的词就地查 ----------
+   长按（450ms）层文本 → caretRangeFromPoint 找到落点字符 → 向两侧扩到词字符连续段 →
+   生成包含落点的候选子串（长优先、每长度取两端）一次问 /api/lookup。在库的点开详情，
+   没在库的给物書堂入口（在那边收藏后下次构建自动进学習対象）。「もっと見る」里结构化的
+   关联词是 .lk span，点击（capture 阶段拦截，不触发点空白披露）走同一条路。 */
+const WORD_CHAR = /[\u3040-\u30ff\u3400-\u9fffA-Za-z0-9]/;
+
+function lookupCandidates(run, pos) {
+  const cands = [];
+  const add = s => { if (s && !cands.includes(s)) cands.push(s); };
+  add(run);
+  for (let len = run.length - 1; len >= 2 && cands.length < 24; len--) {
+    const a = Math.max(0, pos - len + 1);
+    add(run.slice(a, a + len));
+    const b = Math.min(pos, run.length - len);
+    add(run.slice(b, b + len));
+  }
+  if (run.length < 2) add(run);
+  return cands;
+}
+
+function maybeLookupHint() {
+  if (localStorage.getItem('mk_lookup_hint')) return;
+  localStorage.setItem('mk_lookup_hint', '1');
+  toast('単語を長押しすると調べられます');
+}
+
+async function openLookup(run, cands) {
+  const el = sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
+  let items = [];
+  try {
+    const r = await api('/api/lookup', { method: 'POST', body: { texts: cands } });
+    items = r.items || [];
+  } catch (err) {
+    el.remove();
+    return toast('検索に失敗：' + err.message);
+  }
+  const best = items.length ? items[0].q : run;
+  el.firstElementChild.innerHTML = `
+    <h2>「${esc(run)}」</h2>
+    ${items.length ? items.map(it => `
+      <div class="wl" data-id="${esc(it.identifier)}">
+        <div class="main">
+          <div class="hl">${esc(it.headline)}</div>
+          <div class="rd">${esc(it.reading)}</div>
+          <div class="chips">
+            ${it.jlpt ? `<span class="chip">${esc(it.jlpt)}</span>` : ''}
+            ${it.freq_rank ? `<span class="chip">頻度 ${it.freq_rank}</span>` : ''}
+            ${it.state === 0 ? '<span class="chip">未学習</span>' : `<span class="chip">学習 ${it.reps} 回</span>`}
+          </div>
+        </div>
+      </div>`).join('')
+      : '<div class="dim small">単語帳にはまだ登録されていません。</div>'}
+    <div class="row" style="margin-top:12px">
+      <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(best)}">物書堂で調べる</a>
+      <button class="small grow" id="lk-close">閉じる</button>
+    </div>
+    ${items.length ? '' : '<div class="dim small" style="margin-top:8px">物書堂でブックマークすると、次回の取り込みで学習対象になります。</div>'}`;
+  el.querySelectorAll('.wl').forEach(row => row.onclick = () => { el.remove(); openWord(row.dataset.id); });
+  $('#lk-close', el).onclick = () => el.remove();
+}
+
+function doLookupAt(x, y) {
+  const range = document.caretRangeFromPoint(x, y);
+  if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return;
+  const text = range.startContainer.textContent;
+  let l = range.startOffset, r = range.startOffset;
+  while (l > 0 && WORD_CHAR.test(text[l - 1])) l--;
+  while (r < text.length && WORD_CHAR.test(text[r])) r++;
+  if (!l && !r) return;
+  const run = text.slice(l, r);
+  window.getSelection()?.removeAllRanges();
+  S.swiped = true;
+  setTimeout(() => { S.swiped = false; }, 600);
+  suppressNextClick();
+  openLookup(run, lookupCandidates(run, range.startOffset - l));
+}
+
+let lpTimer = null, lpXY = null;
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest || !e.target.closest('.layer')) return;
+  if (e.target.closest('button, a, input, textarea, select, summary, .lk')) return;
+  lpXY = [e.clientX, e.clientY];
+  clearTimeout(lpTimer);
+  lpTimer = setTimeout(() => { lpTimer = null; doLookupAt(lpXY[0], lpXY[1]); }, 450);
+});
+document.addEventListener('pointermove', e => {
+  if (lpTimer && lpXY && Math.hypot(e.clientX - lpXY[0], e.clientY - lpXY[1]) > 10) clearTimeout(lpTimer);
+}, { passive: true });
+['pointerup', 'pointercancel'].forEach(ev =>
+  document.addEventListener(ev, () => clearTimeout(lpTimer), { passive: true }));
+document.addEventListener('contextmenu', e => {
+  if (e.target.closest && e.target.closest('.layer')) e.preventDefault();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-lookup]');
+  if (!b || S.swiped) return;
+  e.stopPropagation();
+  e.preventDefault();
+  openLookup(b.dataset.lookup, [b.dataset.lookup, b.dataset.reading].filter(Boolean));
+}, true);
 
 /* ---------- 設定 ---------- */
 async function viewSettings() {

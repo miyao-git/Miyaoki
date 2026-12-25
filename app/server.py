@@ -671,6 +671,40 @@ def words(q: str = "", kind: str = "all", limit: int = Query(50, ge=1, le=200), 
     return {"items": [dict(r) for r in rows], "total": total, "counts": counts}
 
 
+class LookupIn(BaseModel):
+    texts: list[str] = []
+
+
+@app.post("/api/lookup")
+def lookup(body: LookupIn):
+    """长按例句/释义里的词查词：一次传多个候选子串，返回在库词的命中（按候选顺序）。
+    表记/读音精确命中优先，其次标题包含、中文释义/日语释义包含（点在中文词上时）。"""
+    con = db()
+    items = []
+    seen = set()
+    for t in body.texts[:24]:
+        t = t.strip()
+        if not t:
+            continue
+        rows = con.execute(
+            """select w.identifier, w.headline, w.reading, w.primary_form, w.jlpt, w.freq_rank,
+                      c.state, c.reps
+               from words w join cards c using(identifier)
+               where w.archived=0 and (w.primary_form=? or w.reading=?
+                       or w.headline like ? or w.senses like ? or w.jpn_defs like ?)
+               order by (w.primary_form=?) desc, (w.reading=?) desc, (w.freq_rank is null), w.freq_rank asc
+               limit 3""",
+            (t, t, f"%【{t}】%", f"%{t}%", f"%{t}%", t, t),
+        ).fetchall()
+        for r in rows:
+            if r["identifier"] in seen:
+                continue
+            seen.add(r["identifier"])
+            items.append({**dict(r), "q": t})
+    con.close()
+    return {"items": items}
+
+
 @app.get("/api/word/{identifier}")
 def word(identifier: str):
     con = db()

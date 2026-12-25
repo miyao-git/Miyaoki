@@ -224,7 +224,9 @@ a { color: var(--accent); }
 .question .big.sentence { font-size: 24px; line-height: 1.8; }
 .question .sub { color: var(--dim); margin-top: 10px; }
 .blank { display: inline-block; min-width: 2.2em; border-bottom: 3px solid var(--accent); color: transparent; padding: 0 4px; }
-.layer { animation: fade .22s ease-out; }
+.layer { animation: fade .22s ease-out; -webkit-touch-callout: none; }
+/* もっと見る 里可点的关联词：点击查词（长按查询的跳转入口） */
+.lk { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 /* 回看页一次把全部层画出来，不用逐层淡入（否则看起来像闪了一下） */
 #app.study.review .layer { animation: none; }
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
