@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v24';
+const APP_VERSION = 'v25';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
 
@@ -262,6 +262,7 @@ function heatmapHTML(activity, endStr) {
 
 async function viewHome() {
   S.view = 'home';
+  S.wq = ''; S.wkind = 'all'; S.witems = []; S.wsel = null;   // 离开单词一覧时清掉搜索与筛选
   setMode(false);
   pageLoading(true);
   const h = await api('/api/home');
@@ -1102,14 +1103,10 @@ app.addEventListener('touchmove', e => {
   if (sw.dir !== 'h') return;
   if (sw.dx > 0 && sw.dx > Math.abs(sw.dy)) {
     const w = app.clientWidth || innerWidth;
-    const x = Math.min(sw.dx, w);
-    app.style.transition = 'none';
-    app.style.transform = `translate3d(${x}px,0,0)`;
-    app.style.opacity = String(1 - 0.25 * (x / w));
-    app.style.boxShadow = '-16px 0 40px rgba(0,0,0,.45)';
+    dragStyles(Math.min(sw.dx, w), w);
     sw.dragging = true;
   } else if (sw.dragging) {
-    app.style.transform = `translate3d(${Math.max(0, sw.dx)}px,0,0)`;
+    dragStyles(Math.max(0, sw.dx), app.clientWidth || innerWidth);
   }
 }, { passive: true });
 app.addEventListener('touchcancel', () => {
@@ -1150,12 +1147,31 @@ function suppressNextClick() {
   setTimeout(() => document.removeEventListener('click', kill, true), 500);
 }
 
-function resetAppDrag() {
-  app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1), opacity .28s, box-shadow .28s';
-  void app.offsetWidth;
+/* 拖拽中的页面边缘：圆角 + 微缩放 + 浅阴影（原生返回手势那种）。
+   #app 本身透明，直接在它上面加阴影只会看到内容边缘的污渍；先把背景补上 var(--bg)
+   并裁圆角，边缘读起来是「一张页」而不是一团模糊。回弹/提交后统一清除。 */
+function dragStyles(x, w) {
+  const p = w ? x / w : 0;
+  app.style.transition = 'none';
+  app.style.background = 'var(--bg)';
+  app.style.borderRadius = '18px 0 0 18px';
+  app.style.overflow = 'hidden';
+  app.style.transform = `translate3d(${x}px,0,0) scale(${1 - 0.03 * p})`;
+  app.style.opacity = String(1 - 0.18 * p);
+  app.style.boxShadow = '-8px 0 24px rgba(0,0,0,.35)';
+}
+function clearDragStyles() {
   app.style.transform = '';
   app.style.opacity = '';
   app.style.boxShadow = '';
+  app.style.background = '';
+  app.style.borderRadius = '';
+  app.style.overflow = '';
+}
+function resetAppDrag() {
+  app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1), opacity .28s, box-shadow .28s, border-radius .28s';
+  void app.offsetWidth;
+  clearDragStyles();
   setTimeout(() => { if (!sw || !sw.dragging) app.style.transition = ''; }, 300);
 }
 
@@ -1165,14 +1181,13 @@ function swipeBackHome() {
   if (swipingBack) return;
   swipingBack = true;
   const w = app.clientWidth || innerWidth;
-  app.style.transition = 'transform .22s ease-out, opacity .22s ease-out, box-shadow .22s';
+  app.style.transition = 'transform .22s ease-out, opacity .22s ease-out, box-shadow .22s, border-radius .22s';
   void app.offsetWidth;
-  app.style.transform = `translate3d(${w}px,0,0)`;
+  app.style.transform = `translate3d(${w}px,0,0) scale(.97)`;
   app.style.opacity = '0';
   setTimeout(() => {
     app.style.transition = '';
-    app.style.transform = '';
-    app.style.boxShadow = '';
+    clearDragStyles();
     app.style.opacity = '0';
     enterNext = true;
     viewHome().catch(() => {
