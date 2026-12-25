@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v30';
+const APP_VERSION = 'v31';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict' };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let enterNext = false, swipingBack = false;   // 子页面右滑返回的动画状态（见 swipeBackHome）
@@ -1118,7 +1118,7 @@ function doLookupAt(x, y) {
     cands = [...filtered, ...cands.filter(c => !filtered.includes(c))].slice(0, 48);
     if (segText && !/[\u3400-\u9fff]/.test(segText) && segText.length <= 3) {
       const kj = filtered.filter(d => /[\u3400-\u9fff]/.test(d)).sort((a, b) => a.length - b.length)[0];
-      if (kj) run = kj;
+      if (kj) { run = kj; cands = cands.filter(c => c !== segText); }
     }
   }
   // 点在中文释义层时才允许服务端用「释义包含」兜底；日语文本里只认词本身，
