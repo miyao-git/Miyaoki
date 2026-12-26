@@ -76,6 +76,15 @@ def main():
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     bookmarks = json.load(open(args.bookmarks, encoding="utf-8"))
     con = sqlite3.connect(TOMOSHI_DB)
+    # 源库 forms / jpn_defs 没有索引，按 text / entry_id 查都是全表扫（49.5万 / 21.7万行），
+    # 在 VPS 上逐词扫一遍要 10+ 分钟、还跑不出结果。索引随数据源文件走（已在本机建好同步过去），
+    # 这里只是兜底：缺了就补建，建不了（只读权限）就忽略、走原来的慢路径。
+    try:
+        con.execute("CREATE INDEX IF NOT EXISTS idx_forms_text ON forms(text)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_jpn_defs_entry ON jpn_defs(entry_id)")
+        con.commit()
+    except sqlite3.Error:
+        pass
     contrast = load_cn_contrast(con)
 
     out, miss = {}, []

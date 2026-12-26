@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""定时任务入口：导出书签 + 增量构建 + 推送到 VPS。
+"""定时任务入口：导出书签 + 推送到 VPS（构建在 VPS 端跑，见 sync.py）。
 
 由 launchd 直接用 python 调起（不经过 /bin/sh），这样给完全磁盘访问权限时
 只需要授权这一个解释器。
@@ -27,8 +27,7 @@ def run(title, args, optional=False):
 
 
 run("导出书签", [os.path.join(ROOT, "extract_bookmarks.py")], optional=True)
-run("增量构建", [os.path.join(ROOT, "tools", "build_all.py")])
-run("推送到 VPS", [os.path.join(ROOT, "tools", "sync.py"), "push"])
+run("推送到 VPS（VPS 端构建）", [os.path.join(ROOT, "tools", "sync.py"), "push"])
 # 线上库的备份拉回本地一份（防实例没了 / 磁盘坏了）。拉不到不影响学习，下一轮再试。
 run("拉回线上库备份", [os.path.join(ROOT, "tools", "sync.py"), "pull-db"], optional=True)
 print(f"=== {dt.datetime.now():%F %T} 完成 ===", flush=True)

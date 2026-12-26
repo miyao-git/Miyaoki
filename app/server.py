@@ -469,6 +469,113 @@ def review(body: ReviewIn):
     return {"due": iso(new_card.due), "interval_days": scheduled}
 
 
+class UndoIn(BaseModel):
+    identifier: str
+
+
+@app.post("/api/undo-review")
+def undo_review(body: UndoIn):
+    """直前の評定を取り消して進度を巻き戻す（背詞ページで前の語に戻る用）。
+    state_before からカードを復元し、その評定ログも消すので日次カウントも戻る。"""
+    con = db()
+    row = con.execute("select * from cards where identifier=?", (body.identifier,)).fetchone()
+    if not row:
+        con.close()
+        raise HTTPException(404, "no such card")
+    rev = con.execute(
+        "select * from reviews where identifier=? order by id desc limit 1", (body.identifier,)
+    ).fetchone()
+    if not rev:
+        con.close()
+        raise HTTPException(404, "no review to undo")
+    start = day_start_utc(get_settings(con)["day_start_hour"])
+    if parse_dt(rev["reviewed_at"]) < start:   # 只许撤销今天的评分，历史记录不往回删
+        con.close()
+        raise HTTPException(409, "review is not from today")
+    after = json.loads(rev["state_after"]) if rev["state_after"] else None
+    if after and (after["state"] != row["state"] or after["stability"] != row["stability"]
+                  or after["difficulty"] != row["difficulty"] or after["due"] != row["due"]):
+        con.close()
+        raise HTTPException(409, "card changed since review")
+    prev = con.execute(
+        "select reviewed_at from reviews where identifier=? and id<? order by id desc limit 1",
+        (body.identifier, rev["id"]),
+    ).fetchone()
+    prev_at = prev["reviewed_at"] if prev else None
+    before = json.loads(rev["state_before"]) if rev["state_before"] else None
+    if before is None:
+        # 新規カードだった頃に戻す（build_db の INSERT OR IGNORE の初期値）
+        con.execute("""update cards set state=0, step=null, stability=null, difficulty=null,
+                       elapsed_days=null, scheduled_days=null, reps=0, lapses=0,
+                       due=null, last_review=null, introduced_at=null where identifier=?""", (body.identifier,))
+    else:
+        step = 0 if before["state"] in (1, 3) else None   # state_before に step は無い。学習/再学習は単一ステップのみ
+        elapsed = (parse_dt(rev["reviewed_at"]) - parse_dt(prev_at)).days if prev_at else None
+        scheduled = (parse_dt(before["due"]) - parse_dt(prev_at)).days if prev_at and before["due"] else None
+        con.execute("""update cards set state=?, step=?, stability=?, difficulty=?, elapsed_days=?,
+                       scheduled_days=?, reps=max(reps-1,0), lapses=max(lapses-?,0), due=?, last_review=?
+                       where identifier=?""",
+                    (before["state"], step, before["stability"], before["difficulty"], elapsed, scheduled,
+                     1 if rev["rating"] == 1 else 0, before["due"], prev_at, body.identifier))
+    con.execute("delete from reviews where id=?", (rev["id"],))
+    con.commit()
+    con.close()
+    return {"ok": True}
+
+
+class AddWordIn(BaseModel):
+    text: str
+
+
+@app.post("/api/add-word")
+def add_word(body: AddWordIn):
+    """长按查到未登录的词时直接追加：先建待处理词条（归档停用，不会进当前组），
+    清单留在 data/pending_additions.json，Mac 下次取り込み（merge_pending）で
+    ブックマークに統合して読み・意味・例文を補う。"""
+    text = body.text.strip()
+    if not text or len(text) > 40 or any(ch.isspace() for ch in text):
+        raise HTTPException(400, "invalid text")
+    con = db()
+    found = con.execute(
+        "select identifier from words where primary_form=? or headline=?", (text, text)
+    ).fetchone()
+    if found:
+        con.close()
+        return {"ok": True, "exists": True, "identifier": found[0]}
+    # identifier は既存の英数字+ハイフン形式に合わせ、末尾が数値になるようにする（FSRS card_id が int 化するため）
+    base = int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000) % (10 ** 13)
+    while True:
+        num = f"{base:013d}"
+        ident = f"9{num[:5]}-{num[5:9]}-{num[9:]}"
+        if not con.execute("select 1 from words where identifier=?", (ident,)).fetchone():
+            break
+        base += 1
+    now = iso(utcnow())
+    has_kanji = any('\u4e00' <= ch <= '\u9fff' for ch in text)
+    con.execute(
+        """insert into words (identifier, headline, reading, kanji, forms, primary_form, has_kanji,
+           tts_text, examples, status, archived, archive_reason, added_at, created_at, updated_at)
+           values (?,?,?,?,?,?,?,?,?, 'no_dict', 1, 'pending', ?, ?, ?)""",
+        (ident, text, text, text if has_kanji else "", json.dumps([text] if has_kanji else [], ensure_ascii=False),
+         text, int(has_kanji), text, "[]", now, now, now),
+    )
+    con.execute("insert or ignore into cards (identifier) values (?)", (ident,))
+    con.commit()
+    con.close()
+    pfile = os.path.join(ROOT, "data", "pending_additions.json")
+    try:
+        pending = json.load(open(pfile, encoding="utf-8"))
+    except Exception:
+        pending = []
+    if all(p.get("identifier") != ident for p in pending):
+        pending.append({"identifier": ident, "text": text, "at": now})
+        tmp = pfile + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(pending, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, pfile)
+    return {"ok": True, "exists": False, "identifier": ident}
+
+
 class FeedbackIn(BaseModel):
     identifier: str
     layer: str | None = None

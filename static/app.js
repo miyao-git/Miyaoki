@@ -3,8 +3,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v47';
-const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '' };
+const APP_VERSION = 'v52';
+const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
 let enterFwd = false;      // go() 経由で開いた子ページは右から入ってくる（前進）。一度で消費され、タブ切替・検索の再描画では再生しない
@@ -426,11 +426,11 @@ function studyDayKey(d = new Date()) {
 }
 function saveSession() {
   if (!S.cards || S.i >= S.cards.length) { localStorage.removeItem(SESSION_KEY); return; }
-  if (!S.i) return;   // まだ1枚も進んでいない組は記録しない（開いてすぐ戻っただけなら「続きから」は出さない）
+  if (!S.i) { localStorage.removeItem(SESSION_KEY); return; }   // まだ1枚も進んでいない組は記録しない（巻き戻して0枚に戻った場合も残快照を消す）
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify({
       v: 1, at: Date.now(), day: S.activityEnd || studyDayKey(), view: S.view, cards: S.cards, i: S.i,
-      done: S.done || [], revIdx: S.revIdx || 0, layer: S.layer || 0,
+      done: S.done || [], revIdx: S.revIdx || 0, layer: S.layer || 0, skipped: [...(S.skipped || [])],
       savedLayer: S.savedLayer || 0, dueLeft: S.dueLeft || 0,
     }));
   } catch {}
@@ -449,11 +449,11 @@ function resumeSession(snap) {
   S.cards = snap.cards;
   S.i = snap.i;
   S.done = snap.done || [];
-  S.revIdx = snap.revIdx ?? S.done.length;
+  S.revIdx = S.done.length;
+  S.skipped = new Set(snap.skipped || []);
   S.savedLayer = snap.layer || 0;
   S.dueLeft = snap.dueLeft || 0;
-  if (snap.view === 'review' && S.done[S.revIdx]) { renderReview(); return; }
-  renderCard(true);
+  renderCard(true);   // 旧版の review 表示で保存された快照も、現在のカードから再開する
   S.t0 = Date.now();
 }
 document.addEventListener('pagehide', saveSession);
@@ -473,8 +473,9 @@ async function startSession() {
   if (!r.cards.length) { pageLoading(false); return toast('カードがありません'); }
   S.cards = r.cards;
   S.i = 0;
-  S.done = [];        // 已评分的卡片，回看用
-  S.revIdx = 0;       // 回看游标，等于 S.done.length 时表示不在回看
+  S.done = [];        // 已评分的卡片（返回时按此回退进度）
+  S.skipped = new Set();   // 操作中にアーカイブして飛ばしたカードの位置
+  S.revIdx = 0;
   S.savedLayer = 0;
   S.dueLeft = r.due_left;
   renderCard();
@@ -636,6 +637,14 @@ function nextLayer() {
   saveSession();
 }
 
+/* 次のカードへ進む。操作中にアーカイブして飛ばしたカードは除く */
+function nextCard() {
+  while (S.i < S.cards.length && S.skipped.has(S.i)) S.i++;
+  if (S.i >= S.cards.length) { viewDone(); return false; }
+  renderCard();
+  return true;
+}
+
 async function rate(rating) {
   if (S.rating) return;   // 请求还没回来就不再记第二次
   const c = S.cards[S.i];
@@ -653,58 +662,30 @@ async function rate(rating) {
   S.done.push({ card: c, rating });
   S.revIdx = S.done.length;
   S.i++;
-  if (S.i >= S.cards.length) return viewDone();
-  renderCard();
-  if (S.done.length === 1) toast('右スワイプで前の語に戻れます');
+  if (nextCard() && S.done.length === 1) toast('右スワイプで前の語に戻れます');
 }
 
-/* 見直し：評価済みの語を全部開いた状態で見る（再評価はしない） */
-function renderReview() {
-  const entry = S.done[S.revIdx];
+/* 前の語に戻る＝進度を巻き戻す。サーバで直前の評定を取り消してから、その語を当前カードとして出し直す。
+   取り消しに失敗したら本地の進度は変えない。 */
+async function back() {
+  if (S.rating || S.undoing) return;
+  if (!['study', 'done'].includes(S.view)) return;
+  const entry = S.done[S.done.length - 1];
   if (!entry) return;
-  const c = entry.card;
-  S.view = 'review';
-  setMode(true);
-  app.classList.add('review');
-  const layers = layersOf(c);
-  const pct = Math.round(((S.revIdx + 1) / S.done.length) * 100);
-  app.innerHTML = `
-    ${topbarHTML(c, S.revIdx, S.done.length, pct, '見直し')}
-    <div class="scroller" id="scroller">
-      <div class="question card">${questionHTML(c)}</div>
-      ${layers.map(l => layerHTML(c, l.key)).join('')}
-    </div>
-    <div class="bottombar">
-      <div class="hint">評価済み：${RATING_LABEL[entry.rating] || '—'}</div>
-      <div class="row">
-        <button class="grow" id="prev" ${S.revIdx === 0 ? 'disabled' : ''}>‹ 前の語</button>
-        <button class="grow primary" id="next">${S.revIdx + 1 < S.done.length ? '次の語 ›' : '学習に戻る'}</button>
-      </div>
-    </div>`;
-  bindCard(c);
-  maybeLookupHint();
-  $('#prev').onclick = e => { e.stopPropagation(); back(); };
-  $('#next').onclick = e => { e.stopPropagation(); forward(); };
-  const sc = $('#scroller');
-  if (sc) sc.scrollTop = 0;
-  saveSession();
-}
-
-function back() {
-  if (!['study', 'review', 'done'].includes(S.view)) return;
-  if (S.view === 'study') S.savedLayer = S.layer;   // 戻った先の層を保つ
-  if (S.revIdx <= 0) return;
-  S.revIdx--;
-  renderReview();
-}
-
-function forward() {
-  if (S.view !== 'review') return;
-  S.revIdx++;
-  if (S.revIdx < S.done.length) return renderReview();
+  S.undoing = true;
+  try {
+    await api('/api/undo-review', {method: 'POST', body: {identifier: entry.card.identifier}});
+  } catch (e) {
+    S.undoing = false;
+    return toast('巻き戻しに失敗：' + e.message);
+  }
+  S.undoing = false;
+  S.done.pop();
+  S.i = S.cards.indexOf(entry.card);
+  if (S.i < 0) S.i = S.done.length;
   S.revIdx = S.done.length;
-  if (S.i >= S.cards.length) return viewDone();
-  renderCard(true);
+  S.savedLayer = 0;
+  renderCard();
 }
 
 /* ⋯ メニュー：報告とアーカイブ */
@@ -727,13 +708,10 @@ function openMore(c) {
     }
     el.remove();
     toast('アーカイブしました');
-    if (S.view === 'study') {   // 復習には数えずに次の語へ
+    if (S.view === 'study') {   // 復習には数えずに次の語へ（巻き戻しでもこのカードは飛ばす）
+      S.skipped.add(S.i);
       S.i++;
-      S.revIdx = S.done.length;
-      if (S.i >= S.cards.length) return viewDone();
-      renderCard();
-    } else {
-      renderReview();
+      nextCard();
     }
   });
 }
@@ -748,9 +726,9 @@ function viewDone() {
     <div class="card">
       <div>全 ${S.cards.length} 枚（新規 ${news} 枚）</div>
       <div class="dim small" style="margin-top:6px">残り ${S.dueLeft} 枚が復習待ち</div>
-      ${S.done.length ? '<button id="last" style="width:100%;margin-top:14px">‹ 直前の語を見直す</button>' : ''}
+      ${S.done.length ? '<button id="last" style="width:100%;margin-top:14px">‹ 直前の語に戻る</button>' : ''}
       <button id="again" style="width:100%;margin-top:${S.done.length ? 10 : 14}px">もう 1 セット</button>
-      <button class="primary" id="home" style="width:100%;margin-top:10px">ホーム</button>
+      <button class="primary" id="home" style="width:100%;margin-top:10px;min-height:64px;font-size:18px">ホーム</button>
     </div>`;
   $('#home').onclick = () => viewHome();
   $('#again').onclick = () => startSession();
@@ -997,18 +975,14 @@ async function openWord(identifier) {
     <div class="row" style="margin-bottom:12px">
       <div class="grow"><b>${esc(c.headline)}</b></div>
       <button class="small ghost" id="w-flag">⚑</button>
-      <button class="small ghost" id="w-close-top">✕</button>
     </div>
     ${keys.map(k => layerHTML(c, k)).join('')}
     <div class="row" style="margin-top:6px">
       <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(c.primary_form)}">物書堂で調べる</a>
       <button class="small grow" id="w-arch">${c.archived ? '復元' : 'アーカイブ'}</button>
-      <button class="small grow" id="w-close">閉じる</button>
     </div>`;
   el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
   playSequence(wordAudioSeq(c));   // 打开详情自动播一遍读音（异读每个读音各一遍）
-  $('#w-close', el).onclick = () => el.remove();
-  $('#w-close-top', el).onclick = () => el.remove();
   $('#w-flag', el).onclick = () => { el.remove(); openFeedback(c); };
   $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
     try {
@@ -1065,7 +1039,6 @@ async function openLookup(run, cands, mention) {
   el.firstElementChild.innerHTML = `
     <div class="row" style="margin-bottom:8px">
       <h2 class="grow" style="margin:0">「${esc(run)}」</h2>
-      <button class="small ghost" id="lk-close-top">✕</button>
     </div>
     ${items.length ? items.map(it => `
       <div class="wl" data-id="${esc(it.identifier)}">
@@ -1082,17 +1055,34 @@ async function openLookup(run, cands, mention) {
       : '<div class="dim small">単語帳にはまだ登録されていません。</div>'}
     <div class="row" style="margin-top:12px">
       <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(best)}">物書堂で調べる</a>
-      <button class="small grow" id="lk-close">閉じる</button>
+      ${items.length ? '' : '<button class="small grow primary" id="lk-add">単語帳に追加</button>'}
     </div>
-    ${items.length ? '' : '<div class="dim small" style="margin-top:8px">物書堂でブックマークすると、次回の取り込みで学習対象になります。</div>'}`;
+    ${items.length ? '' : '<div class="dim small" style="margin-top:8px">追加すると、次回の取り込みで読み・意味・例文が補われます。</div>'}`;
   el.querySelectorAll('.wl').forEach(row => row.onclick = () => { el.remove(); openWord(row.dataset.id); });
-  el.querySelectorAll('#lk-close, #lk-close-top').forEach(b => b.onclick = () => el.remove());
+  const addBtn = $('#lk-add', el);
+  if (addBtn) addBtn.onclick = e => act(e.currentTarget, async () => {
+    try {
+      const r = await api('/api/add-word', {method: 'POST', body: {text: best}});
+      el.remove();
+      toast(r.exists ? 'すでに登録されています' : '追加しました');
+    } catch (err) {
+      toast('追加に失敗：' + err.message);
+    }
+  });
 }
 
 function segmentAt(text, offset) {
   try {
-    for (const s of new Intl.Segmenter('ja-JP', { granularity: 'word' }).segment(text)) {
-      if (offset >= s.index && offset < s.index + s.segment.length) return s;
+    const segs = [...new Intl.Segmenter('ja-JP', { granularity: 'word' }).segment(text)];
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (offset >= s.index && offset < s.index + s.segment.length) {
+        // WebKit 会把 ますます 切成 ます+ます（次々・さま... 这类叠词同理），落点在其中一段时
+        // 查到的词只剩一半、还原还会拿着半截词乱配。相邻段与本段全等就并起来，其余不动。
+        let seg = s.segment;
+        while (segs[i + 1] && segs[i + 1].segment === s.segment) seg += segs[++i].segment;
+        return seg === s.segment ? s : { segment: seg, index: s.index };
+      }
     }
   } catch {}
   return null;
@@ -1112,30 +1102,42 @@ function deinflectForms(s) {
   for (let round = 0; round < 3; round++) {
     const next = [];
     const add = x => { if (x && x.length >= 2 && x !== s && !out.has(x)) { out.add(x); next.push(x); } };
+    // 一段動詞の「+る」候補は語幹末がえ段・漢字のときだけ出す。助詞や連用形の残り（はます→はる、
+    // すます→する）のように、たまたま実在する単語に化けるゴミ候補を防ぐ。する/くる/いる の
+    // 語幹1字の例外は個別に足す（きます は着る・来るの両方あり得るので両方出す）。
+    const addIchidan = st => {
+      if (!st) return;
+      if (st === 'し') { add('する'); return; }
+      if (st === 'き') { add('くる'); add('きる'); return; }
+      const last = st[st.length - 1];
+      if (/[\u3400-\u9fff]/.test(last) || 'けげせぜてでねへべめれえい'.includes(last)) add(st + 'る');
+    };
     for (const f of frontier) {
       for (const suf of ['ています','ていた','ている','てある','ておく','てしまう','ちゃう','じゃう'])
         if (f.endsWith(suf)) add(f.slice(0, -suf.length) + 'て');
-      if (f.endsWith('って')) { const st = f.slice(0, -2); add(st + 'う'); add(st + 'つ'); add(st + 'る'); }
+      if (f.endsWith('って')) { const st = f.slice(0, -2); add(st + 'う'); add(st + 'つ'); if (st.length >= 2 || (st && 'あない'.includes(st)) || /[\u3400-\u9fff]/.test(st[st.length - 1] || '')) add(st + 'る'); if (/[\u3400-\u9fff]/.test(st[st.length - 1] || '')) add(st + 'く'); }
       else if (f.endsWith('んで')) { const st = f.slice(0, -2); add(st + 'ぬ'); add(st + 'む'); add(st + 'ぶ'); }
       else if (f.endsWith('いで')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
+      else if (f.endsWith('いて')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
       else if (f.endsWith('して')) { const st = f.slice(0, -2); add(st + 'す'); add(st + 'する'); }
-      else if (f.endsWith('て')) add(f.slice(0, -1) + 'る');
-      if (f.endsWith('った')) { const st = f.slice(0, -2); add(st + 'う'); add(st + 'つ'); add(st + 'る'); }
+      else if (f.endsWith('て')) addIchidan(f.slice(0, -1));
+      if (f.endsWith('った')) { const st = f.slice(0, -2); add(st + 'う'); add(st + 'つ'); if (st.length >= 2 || (st && 'あない'.includes(st)) || /[\u3400-\u9fff]/.test(st[st.length - 1] || '')) add(st + 'る'); if (/[\u3400-\u9fff]/.test(st[st.length - 1] || '')) add(st + 'く'); }
       else if (f.endsWith('んだ')) { const st = f.slice(0, -2); add(st + 'ぬ'); add(st + 'む'); add(st + 'ぶ'); }
       else if (f.endsWith('いだ')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
+      else if (f.endsWith('いた')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
       else if (f.endsWith('した')) { const st = f.slice(0, -2); add(st + 'す'); add(st + 'する'); }
-      else if (f.endsWith('た')) add(f.slice(0, -1) + 'る');
-        else if (f.endsWith('だ')) add(f.slice(0, -1) + 'る');
-      if (f.endsWith('ない')) { const st = f.slice(0, -2); add(mapLast(st, A2U)); add(st + 'る'); }
+      else if (f.endsWith('た')) addIchidan(f.slice(0, -1));
+        else if (f.endsWith('だ')) addIchidan(f.slice(0, -1));
+      if (f.endsWith('ない')) { const st = f.slice(0, -2); add(mapLast(st, A2U)); addIchidan(st); }
       for (const suf of ['ました','ません','ます','たい']) {
-        if (f.endsWith(suf)) { const st = f.slice(0, -suf.length); add(mapLast(st, I2U)); add(st + 'る'); break; }
+        if (f.endsWith(suf)) { const st = f.slice(0, -suf.length); add(mapLast(st, I2U)); addIchidan(st); break; }
       }
-      if (f.endsWith('られる')) add(f.slice(0, -3) + 'る');
+      if (f.endsWith('られる')) addIchidan(f.slice(0, -3));
       else if (f.endsWith('れる')) add(mapLast(f.slice(0, -2), A2U));
-      if (f.endsWith('させる')) add(f.slice(0, -3) + 'る');
+      if (f.endsWith('させる')) addIchidan(f.slice(0, -3));
       else if (f.endsWith('せる')) add(mapLast(f.slice(0, -2), A2U));
-      if (f.endsWith('よう')) { add(f.slice(0, -2) + 'る'); add(mapLast(f.slice(0, -1), O2U)); }
-      if (f.endsWith('れば')) { const st = f.slice(0, -2); add(mapLast(st, E2U)); add(st + 'る'); }
+      if (f.endsWith('よう')) { addIchidan(f.slice(0, -2)); add(mapLast(f.slice(0, -1), O2U)); }
+      if (f.endsWith('れば')) { const st = f.slice(0, -2); add(mapLast(st, E2U)); addIchidan(st); }
       if (f.endsWith('くない')) add(f.slice(0, -3) + 'い');
       else if (f.endsWith('かった')) add(f.slice(0, -3) + 'い');
       else if (f.endsWith('くて')) add(f.slice(0, -2) + 'い');
@@ -1255,6 +1257,7 @@ let sheetDrag = null;
 document.addEventListener('touchstart', e => {
   const card = e.target.closest && e.target.closest('.sheet > div');
   if (!card || card.scrollTop > 0) return;
+  if (e.target.closest('input, textarea, select')) return;   // 入力中はカードを動かさない（タップでのカーソル位置決めがずれるため。入力欄内のスクロールもブラウザに任せる）
   sheetDrag = { y: e.changedTouches[0].clientY, dy: 0, card, sheet: card.parentElement };
 }, { passive: true });
 document.addEventListener('touchmove', e => {
@@ -1338,7 +1341,7 @@ async function viewSettings() {
 const SUB_VIEWS = ['pending', 'feedback', 'words', 'settings'];
 let sw = null;
 app.addEventListener('touchstart', e => {
-  if (S.view !== 'study' && S.view !== 'review' && !SUB_VIEWS.includes(S.view)) return void (sw = null);
+  if (S.view !== 'study' && S.view !== 'done' && !SUB_VIEWS.includes(S.view)) return void (sw = null);
   const t = e.changedTouches[0];
   sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, dir: null,
          allowDrag: !e.target.closest('input, textarea, select') };
@@ -1390,7 +1393,7 @@ app.addEventListener('touchend', e => {
   if (e.target.closest('button, a, summary, details, input, textarea, select')) return;
   S.swiped = true;
   setTimeout(() => { S.swiped = false; }, 400);
-  if (dx > 0) back(); else forward();
+  if (dx > 0) back();   // 右スワイプ＝前の語に巻き戻す。左は当前カードのまま（回看モードは廃止）
 }, { passive: true });
 
 function suppressNextClick() {

@@ -166,6 +166,10 @@ def main():
         else:
             audio = None
 
+        # 汉字だけの見出し（アプリ内追加した詞など）は norm_headline の reading が漢字のままになるため、
+        # open_jtalk の朗読テキスト（仮名）があればそちらを読みにする
+        if am.get("text") and any('\u4e00' <= ch <= '\u9fff' for ch in reading):
+            reading = am["text"]
         v = {
             "identifier": ident,
             "headline": b["headline"],

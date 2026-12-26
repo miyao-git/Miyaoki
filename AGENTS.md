@@ -9,15 +9,16 @@
 
 **正式服务跑在阿里云 VPS 上**（`/opt/monokakido`，systemd），手机通过 Tailscale 直连它：
 `https://<机器名>.<tailnet>.ts.net`（真实地址在 `data/vps.json`，或 VPS 上 `tailscale serve status`；仓库是公开的，别把域名写进来）。
-Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk 读音元数据）
-+ 推送（`tools/sync.py push`），本地服务已停掉。**线上库在 VPS 上，Mac 上的 `data/app.db` 只是构建用的临时库，不要当数据源。**
+Mac 这边只负责导出书签并上传（`tools/sync.py push`），构建（词典内容 / 例句 /
+open_jtalk 读音元数据）已于 2026-12 全部迁到 VPS 跑（见 `tools/sync.py`），本地服务已停掉。**线上库在 VPS 上，Mac 上的 `data/app.db` 只是构建用的临时库，不要当数据源。**
 **edge-tts 音频也在 VPS 上生成**（推送时由它跑 `build_audio_edge.py`），Mac 不再装 edge-tts，也不再推音频。
 
 当前数据规模：约 3580 个词，其中 99% 有中日释义、80% 有例句、100% 有发音。
 
-## 常用命令
+## 工作节奏
 
-```bash
+- **每做完一个功能就提交一次**：功能部署到 VPS（`sync.py push`）验证通过后，立即 `git commit` +
+  `git push`，不要攒着多个功能一起提交（回滚和定位困难；提交前按下面约定扫一遍敏感信息）。
 # 改完代码后推送（代码有变化才重启线上服务）
 .venv/bin/python tools/sync.py push
 
@@ -29,19 +30,21 @@ journalctl -u monokakido -f
 # 调试前端时在本地临时起一个（线上库在 VPS，本地这个是旧数据）
 .venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
 
-# 重新导出书签 + 全量增量构建 + 推送（launchd 每 6 小时自动跑）
-python3 extract_bookmarks.py && python3 tools/build_all.py && python3 tools/sync.py push
+# 重新导出书签 + 推送（VPS 端构建，launchd 每 6 小时自动跑）
+python3 extract_bookmarks.py && python3 tools/sync.py push
+# Mac 本地全量构建只剩调试用（本地临时库）：python3 tools/build_all.py
 ```
 
 依赖装在 `.venv`（Python 3.12，uv 管理）：`fastapi uvicorn fsrs`。
-open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上构建时用，
+open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 VPS 的 apt `open-jtalk`），
 而且**只用来取 trace（分词 + 读音 + 音调）**——音频丢到 `/dev/null`，不写 m4a。
 **edge-tts 只装在 VPS 上**（`/opt/monokakido/.venv`），音频在那边生成。
 
 ## 结构
 
 - `extract_bookmarks.py` — 读物書堂的 `UserData.sqlite` + headlinestore，导出 `bookmarks.json`
-- `tools/build_*.py` — Mac 上的构建管线（词典内容 / 例句 / open_jtalk 读音元数据 / 汇总入库），全部增量、可重复跑
+- `tools/build_*.py` — 构建管线（词典内容 / 例句 / open_jtalk 读音元数据 / 汇总入库），全部增量、可重复跑；
+  现在在 VPS 上跑（`sync.py push` 时），`build_all.py` 仅在 Mac 本地调试时用
   （`build_audio.py` 只产出 `data/build/audio.json`，不合成音频）
   `build_examples.py` = open_jtalk 分词复核 + 可疑例句问本地模型（见下）
 - `tools/llm_judge.py` — 本地模型（magpie，默认 `group/deepseek`）判定 + 缓存 `data/build/verdicts.json`。
@@ -50,12 +53,14 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 - `tools/merge_variants.py` — 同汉字的异读合并：模型判是不是同一个词、主卡选哪个读音；
   主卡写 `alt_readings`，重复项归档 `archive_reason='duplicate'`
 - `tools/build_audio_edge.py` — **只在 VPS 上跑**，生成缺失的 edge-tts 音频（已缓存的跳过）
-- `tools/sync.py` — 推代码 + 构建产物到 VPS，VPS 自己跑 `build_db.py` → `build_audio_edge.py` → `build_db.py` →
-  `merge_variants.py --apply`；`sync.py pull-db` 把 VPS 上最新的线上库备份拉回本地 `data/vps_backup/`（本地只留 3 份）
+- `tools/sync.py` — 推代码 + `bookmarks.json` + `sources/`（数据源，增量）到 VPS，VPS 自己跑
+  `merge_pending.py` → `build_dict.py` → `build_examples.py` → `build_audio.py` → `build_db.py` →
+  `build_audio_edge.py` → `build_db.py` → `merge_variants.py --apply`；`sync.py pull-db` 把 VPS 上最新的
+  线上库备份拉回本地 `data/vps_backup/`（本地只留最近 3 份）
 - `tools/backup_db.py` — 线上库在线快照（VPS 上 systemd timer 每天跑）
 - `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`
 - `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
-- `launchd/` — 两个 plist：服务常驻（已停用）+ 每 6 小时导出构建推送
+- `launchd/` — 两个 plist：服务常驻（已停用）+ 每 6 小时导出书签并推送（构建在 VPS）
 
 ## 关键设计决定（改之前先确认要不要动）
 
@@ -67,6 +72,11 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
   汉字撞车只出 reading/audio）；两边都撞的少数词给例句提示（`hint`，例句里目标词换成读音）。
 - **异读合并**：同一个词的异读合成一张卡（`alt_readings` 存其它读音 + 音频），重复项归 `duplicate`；
   判定以模型为准（规则「释义重合」只做离线兜底）。
+- **直接追加单词**：长按查到未登录的词时弹窗可「単語帳に追加」→ `POST /api/add-word` 在 VPS 建
+  待处理词条（`archived=1, archive_reason='pending'`，不进当前组）并写入 VPS `data/pending_additions.json`；
+  `sync.py push` 在 VPS 上、构建三步之前先用 `tools/merge_pending.py` 把清单在本地合并进
+  `bookmarks.json`（清单保留不删，靠去重幂等），再走正常构建补齐读音/释义/例句，`build_db` 重新激活
+  （含汉字词用 open_jtalk 读音作 reading）。
 - **例句不带译文**：用户不想依赖母语。
 - **FSRS 学习步长 = 1 天**（不是默认的 1 分钟/10 分钟）：一次一组，不逼一天刷好几轮。
 - **每天上限**（新词 20 / 复习 200 / 一组 15）是保护机制，不是硬限制：额度用完后首页按钮会变成
@@ -78,8 +88,10 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
 - **归档分四种**：`words.archive_reason` = `manual`（用户手工归档）/ `missing`（书签里没了，
   构建脚本自动归档）/ `duplicate`（异读合并归档）/ `restored`（用户恢复过）。构建脚本导入时只重新激活
   非 manual/duplicate 的词，手工归档和合并归档不会被下一次导入冲掉。
-- **回看（滑动返回上一词）是只读的**：右滑回到已评分的词，全部层展开，不再评分
-  （避免同一时间点重复记复习）；左滑或「学習に戻る」回到当前卡，已揭示的层会保留。
+- **返回上一词是回退进度**（不是只读回看）：右滑（或完成页「直前の語に戻る」）调
+  `POST /api/undo-review` 撤销该词最近一次评分（服务端按 `reviews.state_before` 还原卡片状态并删除该条日志，
+  日计数/热力图跟着回退），再把它当当前卡重新答；撤销失败则不改本地进度。
+  操作中归档跳过的卡记在 `S.skipped`（含快照持久化），回退再往前答也不会落到被归档的卡上。
 - **加载指示是统一的两层**，不要自己另外写 spinner：
   页面转圈（视图函数里 `pageLoading(true/false)`，超过 150ms 才出现）、
   按钮忙（`act(btn, fn)`，点下去立刻禁用 + 转圈）。
@@ -139,6 +151,17 @@ open_jtalk 是 brew 装的（`/opt/homebrew/opt/open-jtalk`），只在 Mac 上�
    `overflow:auto` 滚到底后滚动链会传给背后的单語一覧（内容在移动、详情不动）。`sheet()` 打开时给
    body 加 `sheet-open`（`overflow:hidden`）、卡片加 `overscroll-behavior:contain`，另外 iOS 上
    `overflow:hidden` 锁不住背景滚动，靠 `app.js` 里一个非 passive 的 touchmove 守卫拦遮罩区的滑动。
+15. **`sync.py push` 在 agent/手动跑时必须带 `--detach`**：构建链在 VPS 上是分钟到半小时级，挂前台等
+   会被命令时限（约 10 分钟）杀掉，VPS 那步跟着中断，一重跑又从头来——死循环（2026-12-27 实测）。
+   `--detach` 让构建链在 VPS 上 `setsid+nohup` 后台跑完（日志 `/tmp/mk-build.log`），本机立即返回，
+   断线也不中断，构建没跑完不要重复 push；launchd 无人值守跑不带它（要靠退出码判断成败）。各步缓存
+   都在 VPS `data/build/` 里、推送不覆盖：模型判定 `verdicts.json`、例句复核 `verify_cache.json`
+   （按句子+span+词性哈希，`verify_job` 规则改了 bump 掉 key 里的 `v1`）、匹配 `ranked_cache.json`
+   （按词条 headline+词典表记+词性签名存每词 ranked，语料哈希/tomoshi.db 变了整表失效，匹配/打分
+   逻辑改了 bump `word_sig` 的 `v1`）、单词读音 meta 里的 `_sig`
+   （headline 没变就跳过 trace）、edge 音频按文件存在与否；`forms.text`/`jpn_defs.entry_id` 的索引随
+   `tomoshi.db` 一起同步（源库没建时 `build_dict` 启动会 `CREATE INDEX IF NOT EXISTS` 兜底，但 VPS 上
+   文件属 root、`mk` 写不进去，所以索引必须在本机先建好再靠同步带过去）。
 
 ## 调试
 

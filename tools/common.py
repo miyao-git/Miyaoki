@@ -14,9 +14,21 @@ KANJIUM = os.path.join(SOURCES, "kanjium", "accents.txt")
 BOOKMARKS = os.path.join(ROOT, "bookmarks.json")
 APP_DB = os.path.join(DATA, "app.db")
 
-OJT = "/opt/homebrew/opt/open-jtalk"
-OJT_DIC = os.path.join(OJT, "dic")
-OJT_VOICE = os.path.join(OJT, "voice", "mei", "mei_normal.htsvoice")
+def _first_path(candidates):
+    for p in candidates:
+        if p and os.path.exists(p):
+            return p
+    return next(p for p in candidates if p)
+
+
+# open_jtalk の居場所は環境で違う（Mac は brew、VPS は apt の open-jtalk）ため、あるものを探す。
+# 音色の違いは accent フィールドにしか出ず（未使用）、分詞・読みは辞書側で決まるため同じ結果になる。
+OJT_BIN = _first_path([os.environ.get("OPEN_JTALK_BIN"), "/opt/homebrew/bin/open_jtalk", "/usr/bin/open_jtalk"])
+OJT_DIC = _first_path([os.environ.get("OPEN_JTALK_DIC"), "/opt/homebrew/opt/open-jtalk/dic",
+                       "/var/lib/mecab/dic/open-jtalk/naist-jdic"])
+OJT_VOICE = _first_path([os.environ.get("OPEN_JTALK_VOICE"),
+                         "/opt/homebrew/opt/open-jtalk/voice/mei/mei_normal.htsvoice",
+                         "/usr/share/hts-voice/nitech-jp-atr503-m001/nitech_jp_atr503_m001.htsvoice"])
 
 KANJI_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\u3005]")
 KANA_RE = re.compile(r"[\u3041-\u309f\u30a1-\u30ff\u30fc]")

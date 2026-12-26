@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""把代码和构建产物推到 VPS，让 VPS 自己跑 build_db.py 汇总进线上库、并生成缺失的 edge 音频。
+"""把代码、书签和数据源推到 VPS，让 VPS 自己跑完整构建（合并直接追加的词 -> 词典 -> 例句 ->
+open_jtalk 读音 -> 入库 -> edge 音频 -> 异读合并）。
 
-Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk 的读音元数据）。
+Mac 这边只负责从物書堂导出书签（bookmarks.json）并上传。构建在 VPS 上跑：数据源在
+sources/（tomoshi.db 等，增量同步），判定缓存 verdicts.json 也以 VPS 为准（迁移时拷过去）。
 线上库（复习记录、反馈、手工内容、归档状态）始终在 VPS 上，**不做整库同步**——
 否则推送会覆盖掉手机上刚做的复习。
 音频（edge-tts）在 VPS 上生成，直接落在它自己的 data/audio 下，不用再传。
@@ -10,7 +12,7 @@ Mac 这边只负责导出书签 + 构建（词典内容 / 例句 / open_jtalk �
   {"host": "root@1.2.3.4", "key": "/path/to/key.pem", "dir": "/opt/monokakido",
    "known_hosts": "/path/to/data/known_hosts"}
 
-  python3 tools/sync.py push        # 推代码 + 构建产物，VPS 自己入库 + 生成音频
+  python3 tools/sync.py push        # 推代码 + 书签 + 数据源，VPS 自己构建 + 入库 + 生成音频
   python3 tools/sync.py pull-db     # 把 VPS 上最新的线上库备份拉回本地 data/vps_backup/
 """
 import argparse
@@ -23,7 +25,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from common import BOOKMARKS, BUILD  # noqa: E402
+from common import BOOKMARKS  # noqa: E402
 
 CFG = os.path.join(ROOT, "data", "vps.json")
 
@@ -79,7 +81,7 @@ def code_hash():
     return h.hexdigest()
 
 
-def push(c):
+def push(c, detach=False):
     host, rdir = c["host"], c["dir"]
 
     h = code_hash()
@@ -97,20 +99,34 @@ def push(c):
 
     print("→ bookmarks.json", flush=True)
     rsync(c, BOOKMARKS, f"{host}:{rdir}/bookmarks.json")
-    print("→ 构建产物（dict / examples / audio.json）", flush=True)
-    rsync(c, BUILD + "/", f"{host}:{rdir}/data/build/")
-    print("→ VPS 上汇总入库 + 生成缺失的 edge 音频", flush=True)
-    # 先入库（edge 音频要读库里的 tts_text / 例句），再生成音频，最后再入库一次让音频路径就位。
-    # edge-tts 失败不阻断：音频下次推送再补。
+    print("→ 数据源 sources/（增量）", flush=True)
+    rsync(c, os.path.join(ROOT, "sources") + "/", f"{host}:{rdir}/sources/")
+    print("→ VPS 上合并直接追加 + 三步构建 + 入库 + 生成缺失的 edge 音频", flush=True)
+    # 合并直接追加的词（pending 清单在 VPS 本地）→ 词典/例句/读音三步构建（产物落在 VPS data/build）→
+    # 入库（edge 音频要读库里的 tts_text / 例句）→ 生成音频 → 再入库一次让音频路径就位。
+    # edge-tts 失败不阻断：音频下次推送再补。例句判定走 VPS 的 magpie 配置远程调 Mac 上的模型，
+    # 连不上时只用缓存/规则（llm_judge 的既有兜底）。
     # 以 mk 用户跑（和 systemd 服务同一个身份），否则它写出来的文件 root:root，服务读得到但后续维护容易混。
     as_mk = f"sudo -u {RUN_USER}"
-    ssh(c, f"cd {shlex.quote(rdir)} && {as_mk} .venv/bin/python tools/build_db.py && "
-           f"{{ {as_mk} .venv/bin/python tools/build_audio_edge.py --what all || "
-           "echo '!!! edge-tts 失败，音频下次推送再补'; } && "
-           f"{as_mk} .venv/bin/python tools/build_db.py && "
-           # 异读合并：VPS 自己调 magpie（局域网端点，见 VPS 上 data/magpie.json/key），
-           # 判定有缓存就复用；连不上就退回「释义重合」规则。归档是 duplicate，可从「アーカイブ」恢复。
-           f"{as_mk} .venv/bin/python tools/merge_variants.py --apply")
+    chain = (f"{as_mk} .venv/bin/python tools/merge_pending.py && "
+             f"{as_mk} .venv/bin/python tools/build_dict.py && "
+             f"{as_mk} .venv/bin/python tools/build_examples.py && "
+             f"{as_mk} .venv/bin/python tools/build_audio.py && "
+             f"{as_mk} .venv/bin/python tools/build_db.py && "
+             f"{{ {as_mk} .venv/bin/python tools/build_audio_edge.py --what all || "
+             "echo '!!! edge-tts 失败，音频下次推送再补'; } && "
+             f"{as_mk} .venv/bin/python tools/build_db.py && "
+             # 异读合并：VPS 自己调 magpie（局域网端点，见 VPS 上 data/magpie.json/key），
+             # 判定有缓存就复用；连不上就退回「释义重合」规则。归档是 duplicate，可从「アーカイブ」恢复。
+             f"{as_mk} .venv/bin/python tools/merge_variants.py --apply")
+    if detach:
+        # 长构建挂前台会被 agent 的命令时限杀掉、进程一死 VPS 那步也中断，一重跑又从头来（死循环）。
+        # detach 时让构建链在 VPS 上 setsid+nohup 脱离本次 ssh 会话在后台跑完（日志 /tmp/mk-build.log），
+        # 本机立即返回；构建完成前不要重复 push。launchd 的无人值守跑不带 --detach（要靠退出码判断成败）。
+        print("→ 构建链已在 VPS 后台启动（日志 /tmp/mk-build.log），本机退出；构建完成前不要重复 push", flush=True)
+        ssh(c, f"cd {shlex.quote(rdir)} && setsid nohup bash -c {shlex.quote(chain)} > /tmp/mk-build.log 2>&1 </dev/null &")
+    else:
+        ssh(c, f"cd {shlex.quote(rdir)} && {chain}")
 
 
 def pull_db(c, keep=3):
@@ -142,8 +158,11 @@ def pull_db(c, keep=3):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("action", choices=["push", "pull-db"])
+    ap.add_argument("--detach", action="store_true",
+                    help="push 时把 VPS 构建链 setsid+nohup 后台跑、立即返回（日志 /tmp/mk-build.log）；agent/手动跑长构建用这个，防前台超时杀进程后重跑死循环")
     cfg = load_cfg()
-    if ap.parse_args().action == "push":
-        push(cfg)
+    args = ap.parse_args()
+    if args.action == "push":
+        push(cfg, detach=args.detach)
     else:
         pull_db(cfg)

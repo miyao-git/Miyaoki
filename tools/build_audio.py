@@ -15,6 +15,7 @@ open_jtalk 跑一遍会输出 trace（分词 + 读音 + 音调），我们要的
 """
 import argparse
 import concurrent.futures as cf
+import hashlib
 import json
 import os
 import shutil
@@ -24,9 +25,7 @@ import tempfile
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import BOOKMARKS, BUILD, KANJI_RE, OJT_DIC, OJT_VOICE, kata2hira, norm_headline
-
-OJT_BIN = "/opt/homebrew/bin/open_jtalk"
+from common import BOOKMARKS, BUILD, KANJI_RE, OJT_BIN, OJT_DIC, OJT_VOICE, kata2hira, norm_headline
 
 
 def parse_trace(path):
@@ -94,6 +93,11 @@ def do_word(b, tmpdir):
                              "accent": rows[0][2] if rows else None}
 
 
+def sig_of(b):
+    # trace 结果是 headline 的纯函数；签名变了才需要重算（规则/open_jtalk 变了就 bump "v1"）。
+    return hashlib.sha256(("v1|" + b["headline"]).encode("utf-8")).hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bookmarks", default=BOOKMARKS)
@@ -109,14 +113,27 @@ def main():
 
     tmpdir = tempfile.mkdtemp(prefix="ojt-")
     stats = {"kanji": 0, "variant": 0, "kana": 0, "fallback": 0}
-    with cf.ThreadPoolExecutor(args.jobs) as ex:
-        futs = [ex.submit(do_word, b, tmpdir) for b in bookmarks]
-        for i, f in enumerate(cf.as_completed(futs), 1):
-            ident, info = f.result()
-            meta[ident] = info
-            stats[info["source"]] += 1
-            if i % 500 == 0:
-                print(f"  单词 {i}/{len(bookmarks)}", file=sys.stderr)
+    # meta 里存了 _sig 的词跳过重算：没变的 headline 重复跑 trace 纯烧 CPU
+    # （VPS 上数千个词要十几分钟）。旧 meta 没有 _sig，首次运行全量重算后生效。
+    todo = []
+    for b in bookmarks:
+        sig = sig_of(b)
+        info = meta.get(b["identifier"]) or {}
+        if info.get("_sig") == sig and "text" in info and "ruby" in info:
+            stats[info.get("source", "fallback")] += 1
+        else:
+            todo.append((b, sig))
+    if todo:
+        with cf.ThreadPoolExecutor(args.jobs) as ex:
+            futs = {ex.submit(do_word, b, tmpdir): sig for b, sig in todo}
+            for i, f in enumerate(cf.as_completed(futs), 1):
+                ident, info = f.result()
+                info["_sig"] = futs[f]
+                meta[ident] = info
+                stats[info["source"]] += 1
+                if i % 500 == 0:
+                    print(f"  单词 {i}/{len(todo)}", file=sys.stderr)
+    print(f"  缓存跳过 {len(bookmarks) - len(todo)}/{len(bookmarks)}（meta 里 _sig 未变）", file=sys.stderr)
     shutil.rmtree(tmpdir, ignore_errors=True)
 
     os.makedirs(os.path.dirname(args.meta), exist_ok=True)
