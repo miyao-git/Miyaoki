@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v64';
+const APP_VERSION = 'v65';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -804,10 +804,14 @@ function positionSheets() {
     sheets.forEach(el => { el.style.top = window.scrollY + 'px'; el.style.height = sheetFullHeight() + 'px'; });
     return;
   }
-  const targetBottom = vv.offsetTop + vv.height;
+  // 目标底边（client 坐标）= 状态栏高 + 可视高，不是 offsetTop+height：
+  // 键盘弹起实测 vv.h=495、offY=461（含平移量），按 offY+height 算底边=956 正好压在键盘下面；
+  // 可视视口的物理顶边始终在状态栏下沿（sat），物理底边 = sat+height（键盘开时停在键盘上沿，关时=956 屏底）。
+  const sat = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0;
+  const targetBottom = sat + vv.height;
   sheets.forEach(el => {
     el.style.height = vv.height + 'px';
-    el.style.top = (window.scrollY + vv.offsetTop) + 'px';
+    el.style.top = (window.scrollY + sat) + 'px';
     const delta = targetBottom - el.getBoundingClientRect().bottom;
     if (Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
   });
@@ -1009,6 +1013,7 @@ function openAsk(c, firstMsg) {
   el.firstElementChild.classList.add('chat-sheet');
   const send = wireAsk(el, c);
   if (firstMsg) send(firstMsg);
+  else $('#ask-in', el).focus();   // 点 💬 进来就直接弹键盘（同步在点击手势里调，iOS 才放行）；报告页自动发问的路径不聚焦
 }
 
 async function viewFeedback() {
