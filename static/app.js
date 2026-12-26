@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v57';
+const APP_VERSION = 'v58';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -806,6 +806,54 @@ function askChatHTML() {
     </div>`;
 }
 
+/* AI 回复的迷你 markdown：模型常输出 **粗体**、列表、链接，纯文本上屏会把标记原样露出来。
+   先整体转义再做变换（esc 在 mdHTML 里），只认 http(s) 链接，所以拼出来的 HTML 不可注入。
+   流式时 ** 等标记可能还没闭合：正则只配对闭合的，未闭合部分保持原文，闭合后下一次增量自动生效。 */
+function mdInlineLite(s) {
+  return s
+    .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_]+?)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^\w*])\*([^*\s](?:[^*]*[^*\s])?)\*/g, '$1<em>$2</em>')
+    .replace(/(^|[^\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])/g, '$1<em>$2</em>')
+    .replace(/~~([^~]+?)~~/g, '<del>$1</del>');
+}
+function mdInline(s) {          // s 已转义；code 和链接先摘出来防误伤别的变换
+  const stash = [];
+  const keep = html => '\u0001' + (stash.push(html) - 1) + '\u0001';
+  s = s.replace(/`([^`\n]+)`/g, (m, c) => keep('<code>' + c + '</code>'));
+  s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    (m, t, u) => keep('<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + mdInlineLite(t) + '</a>'));
+  s = mdInlineLite(s);
+  let guard = 0;               // 链接里的 code 占位符要多轮才能还原完（上限防死循环）
+  while (s.includes('\u0001') && guard++ < 10)
+    s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => stash[+i]);
+  return s;
+}
+function mdHTML(text) {
+  let html = '', para = [], list = null;
+  const flushPara = () => { if (para.length) { html += '<p>' + para.map(mdInline).join('<br>') + '</p>'; para = []; } };
+  const closeList = () => { if (list) { html += '</' + list + '>'; list = null; } };
+  for (const raw of esc(text).split('\n')) {
+    const t = raw.trim();
+    let m;
+    if (!t) { flushPara(); closeList(); continue; }
+    if (/^(-{3,}|\*{3,})$/.test(t)) { flushPara(); closeList(); html += '<hr>'; continue; }
+    if (m = t.match(/^#{1,6}\s+(.*)$/)) { flushPara(); closeList(); html += '<div class="md-h">' + mdInline(m[1]) + '</div>'; continue; }
+    if (m = t.match(/^&gt;\s?(.*)$/)) { flushPara(); closeList(); html += '<blockquote>' + mdInline(m[1]) + '</blockquote>'; continue; }
+    if (m = t.match(/^[-*•・]\s+(.*)$/)) {
+      flushPara(); if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; }
+      html += '<li>' + mdInline(m[1]) + '</li>'; continue;
+    }
+    if (m = t.match(/^\d+[.)]\s+(.*)$/)) {
+      flushPara(); if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; }
+      html += '<li>' + mdInline(m[1]) + '</li>'; continue;
+    }
+    closeList(); para.push(t);
+  }
+  flushPara(); closeList();
+  return html;
+}
+
 function wireAsk(el, c) {
   const hist = [];
   const log = $('#ask-log', el);
@@ -817,6 +865,12 @@ function wireAsk(el, c) {
     return log.lastElementChild;
   };
   const send = async text => {
+    // ⋯ 菜单里跟着的归档按钮（及其说明）：对话开始就收起来，不占聊天区的地方
+    const arch = $('#m-arch', el);
+    if (arch) {
+      arch.style.display = 'none';
+      if (arch.nextElementSibling) arch.nextElementSibling.style.display = 'none';
+    }
     bubble('user', text);
     // 等待动画：三个点轮流跳；首个增量到达时换成逐渐长出来的气泡
     log.hidden = false;
@@ -849,7 +903,7 @@ function wireAsk(el, c) {
           if (ev.t === 'd') {
             if (!ai) { wait.remove(); ai = bubble('ai', ''); }
             full += ev.v;
-            ai.textContent = full;          // .msg 是 pre-wrap，\n 直接换行
+            ai.innerHTML = mdHTML(full);
             log.scrollTop = log.scrollHeight;
           } else if (ev.t === 'end') {
             end = ev;
@@ -864,11 +918,11 @@ function wireAsk(el, c) {
           wait.remove();
           full = end.reply;
           ai = bubble('ai', '');
-          ai.textContent = full;
+          ai.innerHTML = mdHTML(full);
         }
         if (end.done.length) {
           full += '\n✅ ' + end.done.join('\n✅ ');
-          ai.textContent = full;
+          ai.innerHTML = mdHTML(full);
           toast('修正しました');
         }
       }
@@ -876,7 +930,7 @@ function wireAsk(el, c) {
     } catch (err) {
       let msg = err.message;
       try { msg = JSON.parse(msg).detail || msg; } catch {}
-      if (ai) { full += '\n失敗しました：' + msg; ai.textContent = full; }
+      if (ai) { full += '\n失敗しました：' + msg; ai.innerHTML = mdHTML(full); }
       else wait.textContent = '失敗しました：' + msg;
     }
   };

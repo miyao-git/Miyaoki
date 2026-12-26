@@ -330,8 +330,20 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
   white-space: pre-wrap; word-break: break-word; max-width: 88%; -webkit-user-select: text; user-select: text; }
 .msg-user { align-self: flex-end; background: #2a3550; color: #fff; }
 .msg-ai { align-self: flex-start; background: var(--card2); }
+/* AI 气泡里的迷你 markdown（mdHTML 生成） */
+.msg p { margin: 0 0 .45em; }
+.msg p:last-child, .msg ul:last-child, .msg ol:last-child, .msg blockquote:last-child { margin-bottom: 0; }
+.msg ul, .msg ol { margin: .25em 0 .45em; padding-left: 1.25em; }
+.msg li { margin: .18em 0; }
+.msg .md-h { font-weight: 700; margin: .55em 0 .3em; }
+.msg .md-h:first-child { margin-top: 0; }
+.msg blockquote { margin: .3em 0 .45em; padding-left: .7em; border-left: 3px solid var(--line); color: var(--dim); }
+.msg code { background: rgba(127,127,127,.18); border-radius: 5px; padding: .05em .35em; font-size: .9em; font-family: ui-monospace, monospace; }
+.msg a { color: var(--accent); }
+.msg hr { border: none; border-top: 1px solid var(--line); margin: .6em 0; }
 /* 等待动画：三个点轮流跳（错峰 0.2s） */
-.msg-typing { display: inline-flex; gap: 5px; align-items: center; }
+/* 高度对齐一行文本（15px×1.6 + 上下 padding 16 = 40px），免得文字到达时气泡跳高 */
+.msg-typing { display: inline-flex; gap: 5px; align-items: center; min-height: 40px; }
 .msg-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); animation: typing 1.2s ease-in-out infinite; }
 .msg-typing i:nth-child(2) { animation-delay: .2s; }
 .msg-typing i:nth-child(3) { animation-delay: .4s; }
