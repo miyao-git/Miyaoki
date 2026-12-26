@@ -316,9 +316,22 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
   font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: nowrap;
 }
 
-/* AI 聊天弹层（openAsk）：消息流 + 底部输入行 */
+/* AI 聊天（⋯ 菜单直埋 / 单独 sheet 共用）：消息流 + 外框一体型输入盒。
+   chat-sheet：卡片纵向 flex，日志区自己滚，输入盒贴在卡片底部。 */
+.chat-sheet { display: flex; flex-direction: column; }
 .ask-log { max-height: 46vh; overflow: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
+.chat-sheet .ask-log { flex: 1 1 auto; min-height: 0; }
 .msg { padding: 8px 12px; border-radius: 14px; font-size: 15px; line-height: 1.6;
   white-space: pre-wrap; word-break: break-word; max-width: 88%; -webkit-user-select: text; user-select: text; }
 .msg-user { align-self: flex-end; background: #2a3550; color: #fff; }
 .msg-ai { align-self: flex-start; background: var(--card2); }
+.ask-box { display: flex; align-items: center; gap: 8px; background: var(--card2);
+  border: 1px solid var(--line); border-radius: 22px; padding: 6px 6px 6px 14px; margin-top: 12px; }
+.ask-box input { flex: 1; min-width: 0; margin-top: 0; background: transparent; border: none; }
+.ask-box input:focus { outline: none; }
+.ask-send { flex: none; width: 38px; height: 38px; min-height: 38px; padding: 0; border: none;
+  border-radius: 50%; background: var(--good); border-color: var(--good); color: #fff;
+  font-size: 19px; line-height: 1; display: flex; align-items: center; justify-content: center; }
+/* 圆按钮 busy 时只留转圈（默认的 ::after 会排在 ↑ 后面挤成两个） */
+.ask-send.busy { font-size: 0; }
+.ask-send.busy::after { margin-left: 0; width: 14px; height: 14px; border-width: 2px; }

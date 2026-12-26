@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -697,19 +697,16 @@ async function back() {
   renderCard();
 }
 
-/* ⋯ メニュー：AIへの質問・報告・アーカイブ */
+/* ⋯ メニュー：アーカイブ + AI チャット直埋め（報告は AI 経由に一本化したのでボタンは廃止） */
 function openMore(c) {
   const el = sheet(`
     <h2>${esc(c.headline)}</h2>
     <div class="dim small">${esc(c.reading)}</div>
-    <button class="ghost" id="m-ask" style="width:100%;margin-top:12px">💬 AIに質問・修正</button>
-    <button class="ghost" id="m-report" style="width:100%;margin-top:8px">⚑ 問題を報告</button>
-    <button class="ghost" id="m-arch" style="width:100%;margin-top:8px">✕ アーカイブ（学習対象から外す）</button>
+    <button class="ghost" id="m-arch" style="width:100%;margin-top:12px">✕ アーカイブ（学習対象から外す）</button>
     <div class="dim small" style="margin-top:8px">アーカイブした語は「単語一覧 › アーカイブ」から復元できます。学習記録は残ります。</div>
-    <button class="primary" id="m-cancel" style="width:100%;margin-top:12px">閉じる</button>`);
-  $('#m-cancel', el).onclick = () => el.remove();
-  $('#m-ask', el).onclick = () => { el.remove(); openAsk(c); };
-  $('#m-report', el).onclick = () => { el.remove(); openFeedback(c); };
+    ${askChatHTML()}`);
+  el.firstElementChild.classList.add('chat-sheet');
+  wireAsk(el, c);
   $('#m-arch', el).onclick = e => act(e.currentTarget, async () => {
     try {
       await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
@@ -770,21 +767,24 @@ document.addEventListener('touchmove', e => {
   if (!(e.target.closest && e.target.closest('.sheet > div'))) e.preventDefault();
 }, { passive: false });
 
-/* ---------- AI 質問 ----------
-   現在の語に結びついたチャット。質問にも使うし、内容の修正指示にも使う。
-   修正が実行されたら返ってきた done（処理内容）を吹き出しの下に並べて表示。 */
-function openAsk(c, firstMsg) {
-  const el = sheet(`
-    <h2>AIに質問</h2>
-    <div class="dim small">${esc(c.headline || c.identifier)}${c.reading ? ' ' + esc(c.reading) : ''}</div>
-    <div class="ask-log" id="ask-log"></div>
-    <div class="row" style="margin-top:10px">
-      <input id="ask-in" class="grow" style="margin-top:0" placeholder="質問・修正の指示" autocomplete="off">
-      <button class="primary" id="ask-send" style="margin-top:0">送信</button>
-    </div>`);
+/* ---------- AI チャット ----------
+   ⋯ メニューへの直埋めと報告リスト・単語一覧からの単独シートで共用。
+   質問にも使うし内容の修正指示にも使う；修正が実行されたら done（処理内容）を並べて表示。
+   入力ボックスは外枠一体型（左入力欄 + 右下の丸い送信ボタン）、
+   ログは最初の送信まで畳んである。 */
+function askChatHTML() {
+  return `<div class="ask-log" id="ask-log" hidden></div>
+    <div class="ask-box">
+      <input id="ask-in" placeholder="AIに質問・修正の指示" autocomplete="off" enterkeyhint="send">
+      <button class="ask-send" id="ask-send" aria-label="送信">↑</button>
+    </div>`;
+}
+
+function wireAsk(el, c) {
   const hist = [];
   const log = $('#ask-log', el);
   const bubble = (role, text) => {
+    log.hidden = false;
     log.insertAdjacentHTML('beforeend',
       `<div class="msg msg-${role}">${esc(text).replace(/\n/g, '<br>')}</div>`);
     log.scrollTop = log.scrollHeight;
@@ -819,37 +819,17 @@ function openAsk(c, firstMsg) {
   $('#ask-in', el).addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); $('#ask-send', el).click(); }
   });
-  if (firstMsg) send(firstMsg);
+  return send;
 }
 
-function openFeedback(c) {
+function openAsk(c, firstMsg) {
   const el = sheet(`
-    <h2>問題を報告</h2>
-    <div class="dim small">${esc(c.headline)}</div>
-    <label>どの部分
-      <select id="fb-layer">
-        <option value="word">表記・読み</option>
-        <option value="examples">例文</option>
-        <option value="jpn">日本語の意味</option>
-        <option value="zh">中国語の意味</option>
-        <option value="audio">発音</option>
-        <option value="other">その他</option>
-      </select>
-    </label>
-    <label>メモ（任意）<textarea id="fb-note" placeholder="例：読みが違う／例文が別の語"></textarea></label>
-    <div class="row" style="margin-top:14px">
-      <button class="grow ghost" id="fb-cancel">キャンセル</button>
-      <button class="grow primary" id="fb-save">記録</button>
-    </div>`);
-  $('#fb-cancel', el).onclick = () => el.remove();
-  $('#fb-save', el).onclick = e => act(e.currentTarget, async () => {
-    await api('/api/feedback', {
-      method: 'POST',
-      body: { identifier: c.identifier, layer: $('#fb-layer', el).value, note: $('#fb-note', el).value.trim() || null },
-    });
-    el.remove();
-    toast('記録しました');
-  });
+    <h2>AIに質問</h2>
+    <div class="dim small">${esc(c.headline || c.identifier)}${c.reading ? ' ' + esc(c.reading) : ''}</div>
+    ${askChatHTML()}`);
+  el.firstElementChild.classList.add('chat-sheet');
+  const send = wireAsk(el, c);
+  if (firstMsg) send(firstMsg);
 }
 
 async function viewFeedback() {
@@ -1042,7 +1022,7 @@ async function openWord(identifier) {
   el.firstElementChild.innerHTML = `
     <div class="row" style="margin-bottom:12px">
       <div class="grow"><b>${esc(c.headline)}</b></div>
-      <button class="small ghost" id="w-flag">⚑</button>
+      <button class="small ghost" id="w-ask" aria-label="AIに質問">💬</button>
     </div>
     ${keys.map(k => layerHTML(c, k)).join('')}
     <div class="row" style="margin-top:6px">
@@ -1051,7 +1031,7 @@ async function openWord(identifier) {
     </div>`;
   el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
   playSequence(wordAudioSeq(c));   // 打开详情自动播一遍读音（异读每个读音各一遍）
-  $('#w-flag', el).onclick = () => { el.remove(); openFeedback(c); };
+  $('#w-ask', el).onclick = () => openAsk(c);
   $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
     try {
       await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
