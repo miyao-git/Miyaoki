@@ -167,7 +167,7 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
    （service worker 的 `fetch()` 也是走 HTTP 缓存）。现在 `/` 和无版本号的资源发 `no-cache`，
    `/api/*` 发 `no-store`，**带 `?v=N` 的资源发 `immutable`（内容不会变，直接长期缓存，省一次往返）**。
    **改前端代码时把 `static/app.js` 里的 `APP_VERSION` 和 `index.html` / `sw.js` 里的版本号一起 +1**，
-   否则手机上会一直拿旧文件。
+   否则手机上会一直拿旧文件。`tools/sync.py push` 推送前会自动校验这四处一致，不一致拒绝推送。
    首页渲染完会预取 `/api/session`，点「スタート」不用等（弱网下每次请求 0.5s+）。
 11. **service worker 的作用域默认是脚本所在目录**：`/static/sw.js` 只管 `/static/`，首页永远不受控
    （之前一直是这样，所以离线外壳其实没生效）。注册要显式 `{scope:'/'}`，服务端给

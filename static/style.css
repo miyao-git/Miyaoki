@@ -290,6 +290,7 @@ textarea, input, select {
   width: 100%; font: inherit; color: var(--fg); background: var(--card2);
   border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 6px;
 }
+#s-llm-key::placeholder { font-weight: 700; }
 textarea { min-height: 90px; resize: vertical; }
 label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 #toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); background: #000c; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; }

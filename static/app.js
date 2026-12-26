@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v63';
+const APP_VERSION = 'v64';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -241,6 +241,7 @@ function ensureDbgOverlay() {
   const upd = () => {
     if (!debugOn()) { d.remove(); clearInterval(dbgOverlayTimer); return; }
     const vv = window.visualViewport;
+    d.style.top = ((vv ? vv.offsetTop : 62) + 190) + 'px';   // 键盘弹起时 fixed 会被顶飞，每次刷新重锚到可视视口顶边下方
     const sheets = document.querySelectorAll('.sheet');
     const r = sheets.length ? sheets[sheets.length - 1].getBoundingClientRect() : null;
     d.innerHTML = [
@@ -1550,7 +1551,7 @@ async function viewSettings() {
     <div class="card" style="margin-top:14px">
       <h2>AI（質問・修正）</h2>
       <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
-      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '••••••••' : '未設定'}"></label>
+      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
       <label>モデル</label>
       <div class="row">
         <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts(models.models, s.llm_model || '')}</select>
