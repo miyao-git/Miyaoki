@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -330,6 +330,31 @@ function heatmapHTML(activity, endStr, activeDays) {
     </div>`;
 }
 
+function sessionCounts(h, resumable) {
+  // ボタンの枚数は実際に組まれる見込み枚数（session() と同じ切り方）：到期の復習を上限分入れ、
+  // 残りを今日の新規名額で埋める。固定の session_size を出すと「15枚やらないと」と誤解する。
+  const nothing = h.due === 0 && h.new_left === 0 && !resumable;
+  const revN = Math.min(h.due, h.settings.session_size, h.review_left ?? h.settings.session_size);
+  let nextN = revN + Math.min(h.settings.session_size - revN, h.new_left);
+  if (!nextN && h.due) nextN = h.settings.session_size;  // 復習上限で0枚になる場合は extra（上限無視）で組み直す
+  return { nothing, nextN };
+}
+
+function fitHeatmap() {
+  // 図例のセルを熱力図の実際のセルと同サイズにする（セル幅は画面幅で変わるため描画後に測る）
+  const heatCell = document.querySelector('.heat-card .heat-week i');
+  if (heatCell) {
+    const cs = heatCell.getBoundingClientRect().width;
+    document.querySelectorAll('.heat-legend i').forEach(el => { el.style.width = `${cs}px`; el.style.height = `${cs}px`; });
+  }
+  // 曜日ラベル列の高さを格子7行分に钉死する（不定高の grid はブラウザ差で伸び、行がずれる）
+  const firstCol = document.querySelector('.heat-card .heat-week')?.children;
+  const heatWd = document.querySelector('.heat-wd');
+  if (firstCol?.length === 7 && heatWd) {
+    heatWd.style.height = `${firstCol[6].offsetTop + firstCol[6].offsetHeight - firstCol[0].offsetTop}px`;
+  }
+}
+
 async function viewHome() {
   const prev = S.view;
   const back = prev !== 'home';   // 他の画面から戻る場合は左から入ってくる
@@ -342,12 +367,7 @@ async function viewHome() {
   S.dayStartHour = h.settings.day_start_hour;
   S.activityEnd = h.activity_end;   // 服务端按 day_start_hour 切好的学习日，续学有效期以它为准（不用客户端自然日）
   const resumable = loadSessionSnapshot();
-  const nothing = h.due === 0 && h.new_left === 0 && !resumable;
-  // ボタンの枚数は実際に組まれる見込み枚数（session() と同じ切り方）：到期の復習を上限分入れ、
-  // 残りを今日の新規名額で埋める。固定の session_size を出すと「15枚やらないと」と誤解する。
-  const revN = Math.min(h.due, h.settings.session_size, h.review_left ?? h.settings.session_size);
-  let nextN = revN + Math.min(h.settings.session_size - revN, h.new_left);
-  if (!nextN && h.due) nextN = h.settings.session_size;  // 復習上限で0枚になる場合は extra（上限無視）で組み直す
+  const { nothing, nextN } = sessionCounts(h, resumable);
   // 子ページから戻るときは旧ページを層として残し、ホームを下に敷いてから層を右へ滑らせる。
   // 右滑帰りは既に旧ページが滑り出た後なので層は作らず、ホーム側の入場で足りる。
   const hadBg = !!bgLayer;   // 右滑中に下へ敷いた旧ホーム（スワイプ帰り）
@@ -381,18 +401,7 @@ async function viewHome() {
     await startSession();
   });
   app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-  // 図例のセルを熱力図の実際のセルと同サイズにする（セル幅は画面幅で変わるため描画後に測る）
-  const heatCell = document.querySelector('.heat-card .heat-week i');
-  if (heatCell) {
-    const cs = heatCell.getBoundingClientRect().width;
-    document.querySelectorAll('.heat-legend i').forEach(el => { el.style.width = `${cs}px`; el.style.height = `${cs}px`; });
-  }
-  // 曜日ラベル列の高さを格子7行分に钉死する（不定高の grid はブラウザ差で伸び、行がずれる）
-  const firstCol = document.querySelector('.heat-card .heat-week')?.children;
-  const heatWd = document.querySelector('.heat-wd');
-  if (firstCol?.length === 7 && heatWd) {
-    heatWd.style.height = `${firstCol[6].offsetTop + firstCol[6].offsetHeight - firstCol[0].offsetTop}px`;
-  }
+  fitHeatmap();
   // 右滑返回の背景用にここで複製する（図例・曜日列の実寸調整が済んだ状態をキャッシュしないと、
   // 落地時に新ホームへ替わった瞬間だけ図例が大きくなったり曜日が動いたりする）
   S.homeHTML = app.innerHTML;
