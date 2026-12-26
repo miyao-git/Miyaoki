@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v58';
+const APP_VERSION = 'v60';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -746,21 +746,35 @@ function viewDone() {
 
 /* ---------- 報告 ---------- */
 /* standalone 下弹层走绝对定位 + 文档坐标落位（理由见 style.css 里 .sheet 的注释）：
-   键盘收起时 top=滚动位、height=100vh（真屏高），底边贴真屏底；
-   键盘弹起、可视视口明显缩小时改贴可视视口盒（top=滚动位+offsetTop、height=可视视口高），
-   弹层停在键盘上沿而不是沉到键盘下面。非 standalone（Safari 标签页）继续用 CSS 的 fixed inset:0。 */
+   开环算 top/height 靠不住：不同页面（背词页 vs 报告页）下实测落点差一个状态栏高，
+   表现就是底边漏白边或按钮被切。所以这里闭环：先按可视视口盒粗定位，再实测弹层
+   底边与可视视口底边（offsetTop+height，均为 client 坐标）的差，直接修正 top。
+   另有轮询兜底：standalone 下键盘收起时 visualViewport 的 resize 有时会不触发，
+   弹层开着期间定期重算（无弹层时自停）。非 standalone（Safari 标签页）用 CSS fixed inset:0。 */
+function sheetFullHeight() {
+  const p = document.createElement('div');
+  p.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:100vh';
+  document.body.appendChild(p);
+  const vh = p.offsetHeight;
+  p.remove();
+  const scr = window.innerWidth < window.innerHeight && window.screen ? window.screen.height : 0;
+  return Math.max(vh, scr);
+}
 function positionSheets() {
   if (!document.documentElement.classList.contains('standalone')) return;
+  const sheets = document.querySelectorAll('.sheet');
+  if (!sheets.length) return;
   const vv = window.visualViewport;
-  const kbOpen = vv && vv.height < window.innerHeight - 80;
-  document.querySelectorAll('.sheet').forEach(el => {
-    if (kbOpen) {
-      el.style.top = (window.scrollY + vv.offsetTop) + 'px';
-      el.style.height = vv.height + 'px';
-    } else {
-      el.style.top = window.scrollY + 'px';
-      el.style.height = '100vh';
-    }
+  if (!vv) {
+    sheets.forEach(el => { el.style.top = window.scrollY + 'px'; el.style.height = sheetFullHeight() + 'px'; });
+    return;
+  }
+  const targetBottom = vv.offsetTop + vv.height;
+  sheets.forEach(el => {
+    el.style.height = vv.height + 'px';
+    el.style.top = (window.scrollY + vv.offsetTop) + 'px';
+    const delta = targetBottom - el.getBoundingClientRect().bottom;
+    if (Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
   });
 }
 if (window.visualViewport) {
@@ -769,6 +783,11 @@ if (window.visualViewport) {
 }
 window.addEventListener('resize', positionSheets);
 window.addEventListener('scroll', positionSheets, { passive: true });
+setInterval(() => { if (document.querySelector('.sheet')) positionSheets(); }, 300);
+// 输入框获得焦点时键盘正在弹起，延一拍等可视视口落定再对齐（轮询也会接着修）
+document.addEventListener('focusin', e => {
+  if (e.target.closest && e.target.closest('.sheet')) setTimeout(positionSheets, 350);
+});
 
 function sheet(html) {
   const el = document.createElement('div');
@@ -1471,32 +1490,52 @@ async function viewSettings() {
   pageLoading(true);
   const [home, models] = await Promise.all([
     api('/api/home'),
-    api('/api/llm/models').catch(() => ({ models: [] })),
+    api('/api/llm/models', { method: 'POST', body: {} }).catch(() => ({ models: [] })),
   ]);
   const s = home.settings;
+  // 模型做成下拉：已存的模型不在拉回来的列表里（端点没通 / 自定义模型名）时也保留为一个选项，
+  // 保存不会把它弄丢；还没选过（空）时放占位项，保存仍是空 = 用服务端默认模型。
+  const modelOpts = (list, cur) => {
+    const all = [...(list || [])];
+    if (cur && !all.includes(cur)) all.unshift(cur);
+    return (cur ? '' : '<option value="" selected>（未選択・既定のモデル）</option>')
+      + all.map(m => `<option value="${esc(m)}"${m === cur ? ' selected' : ''}>${esc(m)}</option>`).join('')
+      || '<option value="">（取得できませんでした）</option>';
+  };
   app.innerHTML = `
     ${subTopbar('設定')}
     <div class="card">
       <label>1 日の新規の上限<input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"></label>
       <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
       <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
+      <div class="dim small">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。</div>
       <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
       <label>1 日の切り替わり（0–23 時）<input id="s-day" type="number" min="0" max="23" value="${s.day_start_hour}"></label>
+      <div class="dim small">この時間より前に学習した分は前日扱いになります。</div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>AI（質問・修正）</h2>
       <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
       <label>API キー${s.llm_key_set ? '（設定済み・変更時のみ入力）' : '（未設定でも可）'}<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '変更する場合のみ入力' : '未設定'}"></label>
-      <label>モデル<input id="s-llm-model" list="llm-models" value="${esc(s.llm_model || '')}" placeholder="group/deepseek" autocomplete="off"></label>
-      <datalist id="llm-models">${(models.models || []).map(m => `<option value="${esc(m)}">`).join('')}</datalist>
-      <div class="dim small" style="margin-top:10px">AI への質問や詞句の修正に使う OpenAI 互換端点。URL は .../v1 までで OK。空欄なら既定の端点を使います。</div>
+      <label>モデル<select id="s-llm-model">${modelOpts(models.models, s.llm_model || '')}</select></label>
+      <button class="small" id="s-llm-refresh" type="button">モデル一覧を更新</button>
+      <div class="dim small" style="margin-top:10px">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「モデル一覧を更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
     </div>
     <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
-    <div class="dim small" style="margin-top:10px">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、
-      上限がないと初回に全 3580 枚が期限切れになります。いつでも変更できます。<br>
-      「1 日の切り替わり」より前に学習した分は前日扱いになります。</div>
     <div class="dim small" style="text-align:center;margin-top:14px;line-height:1.7">Miyaoki<br>build ${APP_VERSION}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
+  $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
+    const body = {};
+    const url = $('#s-llm-url').value.trim();
+    const key = $('#s-llm-key').value.trim();
+    if (url) body.url = url;
+    if (key) body.key = key;   // 空欄ならサーバー側の保存済み設定で引く
+    const r = await api('/api/llm/models', { method: 'POST', body });
+    const sel = $('#s-llm-model');
+    sel.innerHTML = modelOpts(r.models, sel.value);
+    if (!r.models || !r.models.length) toast('モデル一覧を取得できませんでした');
+    else toast(`モデル ${r.models.length} 件を取得しました`);
+  });
   $('#save').onclick = e => act(e.currentTarget, async () => {
     const body = {
       new_per_day: +$('#s-new').value,
@@ -1637,7 +1676,7 @@ function dragStyles(x, w) {
   app.style.transition = 'none';
   app.style.background = 'var(--bg)';   // 上層を不透明にして下層が透けないようにする
   app.style.borderRadius = '0px';
-  app.style.overflow = 'hidden';
+  // 不要在这里设 overflow:hidden：会让 #app 变成 sticky 顶栏的滚动容器，标题从吸顶位跳回静态位（实测下滑一截）
   app.style.transform = `translate3d(${x}px,0,0)`;
   app.style.opacity = '1';
   app.style.boxShadow = '-8px 0 24px rgba(0,0,0,.35)';   // 左縁の陰影だけ残して「覆う」感覚を作る

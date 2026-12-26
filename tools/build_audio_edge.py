@@ -29,9 +29,19 @@ def collect(db, what, out_dir=AUDIO):
     con = sqlite3.connect(db)
     con.row_factory = sqlite3.Row
     jobs = []
+    # 被手工归档的词如果被 AI/人工改过读音（overrides 里有记录），它的详情页照样能打开、
+    # 喇叭按钮也照样显示，音频就得补——只按 archived=0 过滤会让这类词改完读音永远没声音。
+    ov_path = os.path.join(os.path.dirname(db), "overrides.json")
+    try:
+        ov_ids = set(json.load(open(ov_path, encoding="utf-8")))
+    except Exception:
+        ov_ids = set()
+    where = "archived=0" + (" or identifier in (%s)" % ",".join("?" * len(ov_ids)) if ov_ids else "")
+    params = (*ov_ids,) if ov_ids else ()
     if what in ("words", "all"):
         for r in con.execute(
-            "select identifier, tts_text, tts_source, primary_form, reading, alt_readings from words where archived=0"
+            f"select identifier, tts_text, tts_source, primary_form, reading, alt_readings from words where {where}",
+            params,
         ):
             # open_jtalk 读不对的词（只能喂假名 / fallback）直接用假名读音，避免换引擎后读错
             text = r["reading"] if r["tts_source"] in ("kana", "fallback") else (r["tts_text"] or r["primary_form"])
@@ -45,7 +55,7 @@ def collect(db, what, out_dir=AUDIO):
                 jobs.append(("words_edge", f"{r['identifier']}.alt{i}", a["r"]))
     if what in ("examples", "all"):
         seen = set()
-        for (ex,) in con.execute("select examples from words where has_example=1 and archived=0"):
+        for (ex,) in con.execute(f"select examples from words where has_example=1 and ({where})", params):
             for e in json.loads(ex or "[]"):
                 if e.get("id") and e["id"] not in seen:
                     seen.add(e["id"])

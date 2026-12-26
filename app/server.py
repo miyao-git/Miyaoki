@@ -693,8 +693,11 @@ def spawn_audio_build():
         return
     script = (f"{sys.executable} tools/build_audio_edge.py --what words && "
               f"{sys.executable} tools/overrides.py --reapply")
+    # 输出落盘（以前是 DEVNULL，生成失败没人看得见，表现就是「文本加上了声音没有」）
+    os.makedirs(os.path.join(ROOT, "data", "logs"), exist_ok=True)
+    log = open(os.path.join(ROOT, "data", "logs", "edgebuild.log"), "ab")
     subprocess.Popen(["bash", "-c", script], cwd=ROOT, start_new_session=True,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                     stdout=log, stderr=log)
 
 
 def run_actions(con, ident, actions):
@@ -922,11 +925,32 @@ def save_settings(body: SettingsIn):
 
 @app.get("/api/llm/models")
 def llm_models():
-    """设置页的模型下拉。端点不通就给空列表，前端退回手输。"""
+    """设置页打开时用已存配置拉的模型下拉。端点不通就给空列表，前端保留当前模型选项。"""
+    return _fetch_models(llm_client.load_config(DB))
+
+
+class LlmModelsIn(BaseModel):
+    url: str | None = None
+    key: str | None = None     # 空 = 用库里存的 key（前端只在真输入时才传，与保存设置同一约定）
+
+
+@app.post("/api/llm/models")
+def llm_models_probe(body: LlmModelsIn):
+    """用设置页表单里现填的 URL/Key 拉列表（还没保存就能刷新下拉）。
+    只回模型 id 列表，key 不回传。"""
+    cfg = llm_client.load_config(DB)
+    if body.url:
+        cfg["url"] = llm_client.chat_url(body.url)
+    if body.key:
+        cfg["key"] = body.key
+    return _fetch_models(cfg)
+
+
+def _fetch_models(cfg):
     try:
-        return {"models": llm_client.list_models(llm_client.load_config(DB))}
+        return {"models": llm_client.list_models(cfg)}
     except Exception:
-        return {"models": []}
+        return {"models": [], "error": "モデル一覧を取得できませんでした"}
 
 
 RATING_KINDS = {"r1": 1, "r2": 2, "r3": 3, "r4": 4}
