@@ -199,6 +199,13 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
    无关词（如从「はます」还原出「はる」，2026-12-27 实测长按「ますます」弹出一排无关词），服务端只认精确
    命中时这就是假阳性、还会顶掉「未登録」态。所以一段动词的「+る」还原只对え段/汉字词干放行，`する/くる/いる`
    这类词干一字的例外单独补；分词器把叠词切碎时（如ますます被切成ます+ます）靠相邻等值段合并兜底。
+18. **轮询 VPS 构建别用 `pgrep -f 'merge_pending|build_dict|…'` 裸模式**：`-f` 匹配完整命令行，远程
+   shell 自己的 cmdline 里就含 `merge_pending` 子串（正则第一个替代项），pgrep 只排除自身、不排除
+   父 shell，所以构建早已跑完也永远 `RUNNING`，`DONE` 分支不可达，只能跑满循环、以假「超时」退出
+   （2026-12-27 实测两次：同一时刻对照，原模式 `RUNNING`、修正模式 `DONE`、进程表为空）。模式加
+   中括号防自匹配：`'[t]ools/(merge_pending|build_dict|build_examples|build_audio|build_db|merge_variants|build_audio_edge)\.py'`。
+   判断完成与否看三样：修正版 pgrep、`/tmp/mk-build.log` 的 mtime 与链尾输出、进程表为空——
+   前台 push/launchd 那条链的输出不进 mk-build.log，只看 tail 会误判。
 
 ## 调试
 
