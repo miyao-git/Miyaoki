@@ -13,10 +13,16 @@ URL 三种写法都收：完整 .../v1/chat/completions、.../v1 基地址、裸
 import json
 import os
 import sqlite3
+import urllib.error
+import urllib.request
 import urllib.request
 
 DEFAULT_URL = "http://127.0.0.1:3425/v1/chat/completions"
 DEFAULT_MODEL = "group/deepseek"
+
+# magpie 栈的占位文本：模型幻觉出工具调用时它会被塞进 content 当回复（非空、
+# 看着像正常回答），必须显式识别。
+TOOL_PLACEHOLDER = "(The model asked for a tool this session doesn't have.)"
 
 
 def _settings_cfg(db_path):
@@ -94,11 +100,31 @@ def _get(url, key, timeout):
 
 
 def chat(messages, cfg=None, temperature=0.4, timeout=120):
-    """一轮对话（messages: [{role, content}]），返回模型文本。失败抛异常，调用方自己兜。"""
+    """一轮对话（messages: [{role, content}]），返回模型文本。
+
+    两个坑都在这里处理，调用方（/api/ask、llm_judge）不用管：
+    - 带函数调用训练的模型偶尔会幻觉出工具调用，magpie 会把占位文本塞进
+      content 当回复（非空、看着像正常回答其实什么都没说）→ 请求显式 tools=[] +
+      tool_choice=none 挤掉；拿到占位/空文本再重试一轮，仍不行就抛错
+    - 个别 OpenAI 兼容端点不认这两个字段（400）→ 去掉字段重发
+    """
     cfg = cfg or load_config()
-    out = _post(cfg["url"], {"model": cfg["model"], "temperature": temperature,
-                             "messages": messages}, cfg["key"], timeout)
-    return out["choices"][0]["message"]["content"]
+    body = {"model": cfg["model"], "temperature": temperature, "messages": messages,
+            "tools": [], "tool_choice": "none"}
+    content = ""
+    for _ in range(3):
+        try:
+            out = _post(cfg["url"], body, cfg["key"], timeout)
+        except urllib.error.HTTPError as e:
+            if e.code == 400 and "tools" in body:
+                body.pop("tools")
+                body.pop("tool_choice")
+                continue
+            raise
+        content = out["choices"][0]["message"].get("content") or ""
+        if content.strip() and TOOL_PLACEHOLDER not in content:
+            return content
+    raise RuntimeError("モデルがテキストを返しませんでした（ツール呼び出しを試みた可能性）")
 
 
 def list_models(cfg=None, timeout=8):

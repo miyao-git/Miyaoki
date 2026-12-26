@@ -657,12 +657,14 @@ ASK_PROMPT = """你是日语背词应用的词卡助手。用户正在看下面�
 - 问语言问题 / 闲聊：直接回答，用用户消息的语言，简洁。
 - 修正内容：只输出一个 JSON 对象，不要别的文字：
   {{"actions": [...], "reply": "给用户的一两句说明（用户语言）"}}
-  可用动作（按需组合，多余的动作不要加）：
+可用动作（按需组合，多余的动作不要加）：
   - {{"do": "set_reading", "reading": "新的主读音（平假名）"}}  改主读音；旧读音会自动保留为异读（带发音），不要再 add_alt_reading
   - {{"do": "add_alt_reading", "reading": "异读（平假名）"}}  补一个异读（带发音）
   - {{"do": "drop_example", "id": "例句id"}}  删有问题的例句（不属于这个词 / 内容有错）
   - {{"do": "resolve_report", "id": 报告编号}}  报告的问题已解决时
-- 修复要谨慎：拿不准就先用文字跟用户确认，不要执行动作。什么都不用改时就普通回答，不要输出 JSON。"""
+动作格式示例（键名必须是 do，不是 type 或 name）：
+  {{"actions": [{{"do": "set_reading", "reading": "こっきょう"}}, {{"do": "resolve_report", "id": 4}}], "reply": "已把主读音改为こっきょう"}}
+修复要谨慎：拿不准就先用文字跟用户确认，不要执行动作。例句内容有错时删除（drop_example），不要自己编新例句。什么都不用改时就普通回答，不要输出 JSON。"""
 
 
 def ask_context(con, ident):
@@ -698,7 +700,7 @@ def run_actions(con, ident, actions):
     """执行模型给出的修复动作（入口处校验过形状，这里只做白名单分发）。"""
     done, audio_touched = [], False
     for a in actions:
-        do = a.get("do")
+        do = a.get("do") or a.get("type")   # 模型偶尔把 do 写成 type
         try:
             if do == "set_reading":
                 done.append(overrides.set_reading(con, ident, a["reading"], AUDIO))
@@ -709,8 +711,9 @@ def run_actions(con, ident, actions):
             elif do == "drop_example":
                 done.append(overrides.drop_example(con, ident, a["id"], AUDIO))
             elif do == "resolve_report":
-                con.execute("update feedback set resolved=1 where id=?", (a["id"],))
-                done.append(f"報告 #{a['id']} を解決済みにしました")
+                cur = con.execute("update feedback set resolved=1 where id=? and resolved=0", (a["id"],))
+                done.append(f"報告 #{a['id']} を解決済みにしました" if cur.rowcount
+                            else f"報告 #{a['id']} が見つかりません（已解决或不存在的编号）")
             else:
                 done.append(f"未知动作 {do}，已忽略")
         except Exception as e:

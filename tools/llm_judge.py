@@ -80,24 +80,12 @@ def _parse(text):
 
 
 def _call(prompt, url=URL, model=MODEL):
-    body = {"model": model, "temperature": 0,
-            "messages": [{"role": "user", "content": prompt}]}
-    headers = {"Content-Type": "application/json"}
-    if KEY:
-        headers["Authorization"] = "Bearer " + KEY
-    req = urllib.request.Request(url, json.dumps(body).encode("utf-8"), headers)
+    # 走 llm_client.chat：工具抑制 / 占位文本重试 / 400 兑容都在那边处理
     _throttle()
-    try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            out = json.load(r)
-    except urllib.error.HTTPError as e:
-        if e.code == 429:                     # 限流：按 Retry-After 退避，让外层重试
-            try:
-                time.sleep(float(e.headers.get("Retry-After") or 5))
-            except ValueError:
-                time.sleep(5)
-        raise
-    return _parse(out["choices"][0]["message"]["content"])
+    text = llm_client.chat([{"role": "user", "content": prompt}],
+                           cfg={"url": url, "key": KEY, "model": model}, temperature=0,
+                           timeout=TIMEOUT)
+    return _parse(text)
 
 
 def reachable(url=URL, timeout=5):
