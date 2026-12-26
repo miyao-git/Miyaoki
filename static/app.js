@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v68';
+const APP_VERSION = 'v69';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -742,6 +742,7 @@ function openMore(c) {
     ${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet');
   wireAsk(el, c);
+  positionSheets(kbPredictedHeight());
   $('#ask-in', el).focus();   // 背词页 ⋯ 点开即问，键盘直接弹出来（同步在点击手势里调，iOS 才放行）
   $('#m-arch', el).onclick = e => act(e.currentTarget, async () => {
     try {
@@ -796,7 +797,15 @@ function sheetFullHeight() {
   const scr = window.innerWidth < window.innerHeight && window.screen ? window.screen.height : 0;
   return Math.max(vh, scr);
 }
-function positionSheets() {
+/* 键盘弹起后的可视高：实测本机 495，缓存之。聚焦前先按它把弹层缩好，iOS 就不会为了露输入框去平移文档
+   （平移后我们的 freeze 只能事后拉回，就是「上滑一下再回弹」）；没缓存时按屏高比例估，键盘真弹起后由实时 vv 校正。 */
+function kbPredictedHeight() {
+  if (!('ontouchstart' in window)) return null;
+  const cached = parseInt(localStorage.getItem('mk_kb_vvh') || '', 10);
+  if (cached > 200 && cached < window.innerHeight) return cached;
+  return window.innerWidth < window.innerHeight && window.screen ? Math.round(window.screen.height * 0.52) : null;
+}
+function positionSheets(predictedVvh) {
   if (!document.documentElement.classList.contains('standalone')) return;
   const sheets = document.querySelectorAll('.sheet');
   if (!sheets.length) return;
@@ -813,11 +822,16 @@ function positionSheets() {
   // 底边多放 48px 余量盖住与键盘之间的背景缝（实测画出来的底边比 client 目标高约 50pt），
   // 同时加大卡片底部内边距把输入框托高余量+附件栏高度，免得贴到键盘上方的系统附件栏（↑↓✓ 那条）。
   const fullH = sheetFullHeight();
-  const kbOpen = vv.height < fullH - sat - 80;
+  const realKb = vv.height < fullH - sat - 80;
+  if (realKb && localStorage.getItem('mk_kb_vvh') !== String(Math.round(vv.height)))
+    localStorage.setItem('mk_kb_vvh', String(Math.round(vv.height)));
+  const usePred = !!predictedVvh && !realKb;
+  const kbOpen = realKb || usePred;
+  const effVvh = usePred ? predictedVvh : vv.height;
   const frozenY = sheets[0]._freezeY ?? window.scrollY;
   sheets.forEach((el, idx) => {
     const effKb = kbOpen && idx === sheets.length - 1;
-    const targetH = effKb ? vv.height + 48 : fullH - sat;
+    const targetH = effKb ? effVvh + 48 : fullH - sat;
     el.style.height = targetH + 'px';
     el.style.top = (frozenY + sat) + 'px';
     if (el.firstElementChild) el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 56px)' : '';
@@ -839,6 +853,11 @@ if (window.visualViewport) {
 window.addEventListener('resize', positionSheets);
 window.addEventListener('scroll', positionSheets, { passive: true });
 setInterval(() => { if (document.querySelector('.sheet')) positionSheets(); }, 300);
+// 点到弹层里的输入框时先按预估键盘高缩好弹层（focus 之前布局就位，iOS 不用平移文档）
+document.addEventListener('touchstart', e => {
+  if (e.target.closest && e.target.closest('.sheet') && e.target.closest('input, textarea'))
+    positionSheets(kbPredictedHeight());
+}, { passive: true });
 // 输入框获得焦点时键盘正在弹起，延一拍等可视视口落定再对齐（轮询也会接着修）
 document.addEventListener('focusin', e => {
   if (e.target.closest && e.target.closest('.sheet')) setTimeout(positionSheets, 350);
@@ -1030,7 +1049,7 @@ function openAsk(c, firstMsg) {
   el.firstElementChild.classList.add('chat-sheet');
   const send = wireAsk(el, c);
   if (firstMsg) send(firstMsg);
-  else $('#ask-in', el).focus();   // 点 💬 进来就直接弹键盘（同步在点击手势里调，iOS 才放行）；报告页自动发问的路径不聚焦
+  else { positionSheets(kbPredictedHeight()); $('#ask-in', el).focus(); }   // 点 💬 进来就直接弹键盘（同步在点击手势里调，iOS 才放行）；报告页自动发问的路径不聚焦
 }
 
 async function viewFeedback() {
