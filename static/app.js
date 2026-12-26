@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v56';
+const APP_VERSION = 'v57';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -216,7 +216,7 @@ function debugPanel() {
     `build ${APP_VERSION}`,
     `innerHeight ${window.innerHeight}`,
     `clientHeight ${document.documentElement.clientHeight}`,
-    `visualViewport ${window.visualViewport ? Math.round(window.visualViewport.height) : '-'}`,
+    `visualViewport ${window.visualViewport ? Math.round(window.visualViewport.height) + ' offY ' + Math.round(window.visualViewport.offsetTop) : '-'}`,
     `100dvh ${dvh} / 100vh ${vh}`,
     `safe-area top ${sat} / bottom ${sab}`,
     `bar bottom ${r ? Math.round(r.bottom) : '-'} / top ${r ? Math.round(r.top) : '-'}`,
@@ -745,11 +745,37 @@ function viewDone() {
 }
 
 /* ---------- 報告 ---------- */
+/* standalone 下弹层走绝对定位 + 文档坐标落位（理由见 style.css 里 .sheet 的注释）：
+   键盘收起时 top=滚动位、height=100vh（真屏高），底边贴真屏底；
+   键盘弹起、可视视口明显缩小时改贴可视视口盒（top=滚动位+offsetTop、height=可视视口高），
+   弹层停在键盘上沿而不是沉到键盘下面。非 standalone（Safari 标签页）继续用 CSS 的 fixed inset:0。 */
+function positionSheets() {
+  if (!document.documentElement.classList.contains('standalone')) return;
+  const vv = window.visualViewport;
+  const kbOpen = vv && vv.height < window.innerHeight - 80;
+  document.querySelectorAll('.sheet').forEach(el => {
+    if (kbOpen) {
+      el.style.top = (window.scrollY + vv.offsetTop) + 'px';
+      el.style.height = vv.height + 'px';
+    } else {
+      el.style.top = window.scrollY + 'px';
+      el.style.height = '100vh';
+    }
+  });
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', positionSheets);
+  window.visualViewport.addEventListener('scroll', positionSheets);
+}
+window.addEventListener('resize', positionSheets);
+window.addEventListener('scroll', positionSheets, { passive: true });
+
 function sheet(html) {
   const el = document.createElement('div');
   el.className = 'sheet';
   el.innerHTML = `<div>${html}</div>`;
   document.body.appendChild(el);
+  positionSheets();
   document.body.classList.add('sheet-open');
   const origRemove = el.remove.bind(el);
   el.remove = () => {
