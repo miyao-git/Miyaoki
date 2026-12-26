@@ -315,3 +315,10 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
   background: rgba(0,0,0,.88); color: #7dff7d; border-radius: 8px; padding: 8px 10px;
   font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: nowrap;
 }
+
+/* AI 聊天弹层（openAsk）：消息流 + 底部输入行 */
+.ask-log { max-height: 46vh; overflow: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
+.msg { padding: 8px 12px; border-radius: 14px; font-size: 15px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-word; max-width: 88%; -webkit-user-select: text; user-select: text; }
+.msg-user { align-self: flex-end; background: #2a3550; color: #fff; }
+.msg-ai { align-self: flex-start; background: var(--card2); }

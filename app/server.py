@@ -4,10 +4,14 @@
   .venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
 """
 import datetime as dt
+import importlib.util
 import json
 import os
 import random
+import re
 import sqlite3
+import subprocess
+import sys
 import urllib.parse
 
 from fastapi import FastAPI, HTTPException, Query
@@ -22,12 +26,21 @@ DB = os.environ.get("MONOKAKIDO_DB", os.path.join(ROOT, "data", "app.db"))
 AUDIO = os.environ.get("MONOKAKIDO_AUDIO", os.path.join(ROOT, "data", "audio"))
 STATIC = os.path.join(ROOT, "static")
 
+# llm_client / overrides 和构建工具共用（tools/ 也推到 VPS，同一个地方维护）
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import llm_client  # noqa: E402
+import overrides  # noqa: E402
+
 DEFAULTS = {
     "new_per_day": 20,
     "review_cap": 200,
     "session_size": 15,
     "desired_retention": 0.9,
     "day_start_hour": 4,
+    # LLM 端点（設置页里改；空 = 用 llm_client 的回退链：magpie.json / 本机默认）
+    "llm_url": "",
+    "llm_key": "",
+    "llm_model": "",
 }
 LEARNING_STEPS = (dt.timedelta(days=1),)
 RELEARNING_STEPS = (dt.timedelta(days=1),)
@@ -98,6 +111,13 @@ def get_settings(con):
             except Exception:
                 pass
     return s
+
+
+def public_settings(s):
+    """给前端的设置：llm_key 不回传（写进去的密钥不该再出来），只报有没有设。"""
+    out = {k: v for k, v in s.items() if k != "llm_key"}
+    out["llm_key_set"] = bool(s.get("llm_key"))
+    return out
 
 
 def scheduler_for(settings):
@@ -358,7 +378,7 @@ def home():
         "active_days": len(days),
         "activity": [{"d": d, "n": len(ids)} for d, ids in sorted(activity.items())],
         "activity_end": activity_end,
-        "settings": s,
+        "settings": public_settings(s),
     }
 
 
@@ -617,6 +637,125 @@ def resolve_feedback(fid: int):
     return {"ok": True}
 
 
+# ---------- AI 助手：词卡问答 + 修复动作 ----------
+
+class AskIn(BaseModel):
+    identifier: str
+    message: str
+    history: list[dict] = []     # [{role: "user"|"assistant", content: str}]
+
+
+ASK_PROMPT = """你是日语背词应用的词卡助手。用户正在看下面这张词卡，可能问你语言问题，也可能让你修正内容。
+
+词卡数据（JSON）：
+{word}
+
+未处理的用户报告：
+{reports}
+
+规则：
+- 问语言问题 / 闲聊：直接回答，用用户消息的语言，简洁。
+- 修正内容：只输出一个 JSON 对象，不要别的文字：
+  {{"actions": [...], "reply": "给用户的一两句说明（用户语言）"}}
+  可用动作（按需组合，多余的动作不要加）：
+  - {{"do": "set_reading", "reading": "新的主读音（平假名）"}}  改主读音；旧读音会自动保留为异读（带发音），不要再 add_alt_reading
+  - {{"do": "add_alt_reading", "reading": "异读（平假名）"}}  补一个异读（带发音）
+  - {{"do": "drop_example", "id": "例句id"}}  删有问题的例句（不属于这个词 / 内容有错）
+  - {{"do": "resolve_report", "id": 报告编号}}  报告的问题已解决时
+- 修复要谨慎：拿不准就先用文字跟用户确认，不要执行动作。什么都不用改时就普通回答，不要输出 JSON。"""
+
+
+def ask_context(con, ident):
+    row = con.execute("select * from words where identifier=?", (ident,)).fetchone()
+    ctx = {
+        "headline": row["headline"],
+        "reading": row["reading"],
+        "alt_readings": [a.get("r") for a in jload(row["alt_readings"], [])],
+        "examples": [{"id": e.get("id"), "ja": e.get("ja")} for e in jload(row["examples"], [])],
+        "jpn_defs": [d.get("text") for d in jload(row["jpn_defs"], [])],
+        "senses": jload(row["senses"], []),
+    }
+    reports = [
+        {"id": r["id"], "layer": r["layer"], "note": r["note"]}
+        for r in con.execute(
+            "select id, layer, note from feedback where identifier=? and resolved=0 order by id", (ident,))
+    ]
+    return ctx, reports
+
+
+def spawn_audio_build():
+    """改了读音后后台补 edge 音频再挂回路径（VPS 装了 edge-tts 才有效；
+    Mac 本地没有就等下一次推送构建）。跑在另一个会话里，不占请求线程。"""
+    if importlib.util.find_spec("edge_tts") is None:
+        return
+    script = (f"{sys.executable} tools/build_audio_edge.py --what words && "
+              f"{sys.executable} tools/overrides.py --reapply")
+    subprocess.Popen(["bash", "-c", script], cwd=ROOT, start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def run_actions(con, ident, actions):
+    """执行模型给出的修复动作（入口处校验过形状，这里只做白名单分发）。"""
+    done, audio_touched = [], False
+    for a in actions:
+        do = a.get("do")
+        try:
+            if do == "set_reading":
+                done.append(overrides.set_reading(con, ident, a["reading"], AUDIO))
+                audio_touched = True
+            elif do == "add_alt_reading":
+                done.append(overrides.add_alt_reading(con, ident, a["reading"], AUDIO))
+                audio_touched = True
+            elif do == "drop_example":
+                done.append(overrides.drop_example(con, ident, a["id"], AUDIO))
+            elif do == "resolve_report":
+                con.execute("update feedback set resolved=1 where id=?", (a["id"],))
+                done.append(f"報告 #{a['id']} を解決済みにしました")
+            else:
+                done.append(f"未知动作 {do}，已忽略")
+        except Exception as e:
+            done.append(f"{do} 失敗：{e}")
+    return done, audio_touched
+
+
+@app.post("/api/ask")
+def ask(body: AskIn):
+    con = db()
+    if not con.execute("select 1 from words where identifier=?", (body.identifier,)).fetchone():
+        con.close()
+        raise HTTPException(404, "no such word")
+    ctx, reports = ask_context(con, body.identifier)
+    messages = [{"role": "system", "content": ASK_PROMPT.format(
+        word=json.dumps(ctx, ensure_ascii=False),
+        reports=json.dumps(reports, ensure_ascii=False) if reports else "无")}]
+    # 上下文只留最近几轮，token 不会越滚越大
+    messages += body.history[-10:]
+    messages.append({"role": "user", "content": body.message})
+    try:
+        reply = llm_client.chat(messages, cfg=llm_client.load_config(DB))
+    except Exception as e:
+        con.close()
+        raise HTTPException(502, f"AI 端点不可用：{e}")
+    # 模型回了动作块（{"actions": [...], "reply": ...}）就执行；否则当普通回答
+    text, actions = reply, []
+    m = re.search(r"\{.*\}", reply, re.S)
+    if m:
+        try:
+            obj = json.loads(m.group(0))
+            if isinstance(obj, dict) and "actions" in obj:
+                actions, text = obj["actions"], obj.get("reply", "")
+        except ValueError:
+            pass
+    done = []
+    if actions:
+        done, audio_touched = run_actions(con, body.identifier, actions)
+        con.commit()
+        if audio_touched:
+            spawn_audio_build()
+    con.close()
+    return {"reply": text, "done": done}
+
+
 @app.get("/api/pending")
 def pending(kind: str = "no_dict", limit: int = 100, offset: int = 0):
     con = db()
@@ -714,21 +853,34 @@ class SettingsIn(BaseModel):
     session_size: int | None = Field(None, ge=1, le=100)
     desired_retention: float | None = Field(None, ge=0.7, le=0.98)
     day_start_hour: int | None = Field(None, ge=0, le=23)
+    llm_url: str | None = None
+    llm_key: str | None = None     # 空字符串 = 保持现状（前端只在真输入时才传）
+    llm_model: str | None = None
 
 
 @app.post("/api/settings")
 def save_settings(body: SettingsIn):
     con = db()
     for k, v in body.model_dump().items():
-        if v is not None:
-            con.execute(
-                "insert into settings (key, value) values (?,?) on conflict(key) do update set value=excluded.value",
-                (k, json.dumps(v)),
-            )
+        if v is None or (k == "llm_key" and not v):
+            continue
+        con.execute(
+            "insert into settings (key, value) values (?,?) on conflict(key) do update set value=excluded.value",
+            (k, json.dumps(v)),
+        )
     con.commit()
-    s = get_settings(con)
+    s = public_settings(get_settings(con))
     con.close()
     return {"settings": s}
+
+
+@app.get("/api/llm/models")
+def llm_models():
+    """设置页的模型下拉。端点不通就给空列表，前端退回手输。"""
+    try:
+        return {"models": llm_client.list_models(llm_client.load_config(DB))}
+    except Exception:
+        return {"models": []}
 
 
 RATING_KINDS = {"r1": 1, "r2": 2, "r3": 3, "r4": 4}

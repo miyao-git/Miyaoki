@@ -25,17 +25,24 @@ from common import APP_DB, AUDIO
 VOICE = "ja-JP-NanamiNeural"
 
 
-def collect(db, what):
+def collect(db, what, out_dir=AUDIO):
     con = sqlite3.connect(db)
     con.row_factory = sqlite3.Row
     jobs = []
     if what in ("words", "all"):
         for r in con.execute(
-            "select identifier, tts_text, tts_source, primary_form, reading from words where archived=0"
+            "select identifier, tts_text, tts_source, primary_form, reading, alt_readings from words where archived=0"
         ):
             # open_jtalk 读不对的词（只能喂假名 / fallback）直接用假名读音，避免换引擎后读错
             text = r["reading"] if r["tts_source"] in ("kana", "fallback") else (r["tts_text"] or r["primary_form"])
             jobs.append(("words_edge", r["identifier"], text))
+            # 异读音频（overrides.py 的约定路径 <id>.alt<N>.mp3）。merge_variants 并进来
+            # 的异读带自己的文件路径且文件在——那种跳过，缺的才生成。文本就是异读假名。
+            for i, a in enumerate(json.loads(r["alt_readings"] or "[]")):
+                p = a.get("audio")
+                if p and os.path.exists(os.path.join(out_dir, p[6:] if p.startswith("audio/") else p)):
+                    continue
+                jobs.append(("words_edge", f"{r['identifier']}.alt{i}", a["r"]))
     if what in ("examples", "all"):
         seen = set()
         for (ex,) in con.execute("select examples from words where has_example=1 and archived=0"):
@@ -72,7 +79,7 @@ async def main():
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
 
-    jobs = collect(args.db, args.what)
+    jobs = collect(args.db, args.what, args.out_dir)
     missing = []
     for sub, key, text in jobs:
         path = os.path.join(args.out_dir, sub, key + ".mp3")

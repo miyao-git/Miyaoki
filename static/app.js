@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v53';
+const APP_VERSION = 'v54';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -697,16 +697,18 @@ async function back() {
   renderCard();
 }
 
-/* ⋯ メニュー：報告とアーカイブ */
+/* ⋯ メニュー：AIへの質問・報告・アーカイブ */
 function openMore(c) {
   const el = sheet(`
     <h2>${esc(c.headline)}</h2>
     <div class="dim small">${esc(c.reading)}</div>
-    <button class="ghost" id="m-report" style="width:100%;margin-top:12px">⚑ 問題を報告</button>
+    <button class="ghost" id="m-ask" style="width:100%;margin-top:12px">💬 AIに質問・修正</button>
+    <button class="ghost" id="m-report" style="width:100%;margin-top:8px">⚑ 問題を報告</button>
     <button class="ghost" id="m-arch" style="width:100%;margin-top:8px">✕ アーカイブ（学習対象から外す）</button>
     <div class="dim small" style="margin-top:8px">アーカイブした語は「単語一覧 › アーカイブ」から復元できます。学習記録は残ります。</div>
     <button class="primary" id="m-cancel" style="width:100%;margin-top:12px">閉じる</button>`);
   $('#m-cancel', el).onclick = () => el.remove();
+  $('#m-ask', el).onclick = () => { el.remove(); openAsk(c); };
   $('#m-report', el).onclick = () => { el.remove(); openFeedback(c); };
   $('#m-arch', el).onclick = e => act(e.currentTarget, async () => {
     try {
@@ -768,6 +770,58 @@ document.addEventListener('touchmove', e => {
   if (!(e.target.closest && e.target.closest('.sheet > div'))) e.preventDefault();
 }, { passive: false });
 
+/* ---------- AI 質問 ----------
+   現在の語に結びついたチャット。質問にも使うし、内容の修正指示にも使う。
+   修正が実行されたら返ってきた done（処理内容）を吹き出しの下に並べて表示。 */
+function openAsk(c, firstMsg) {
+  const el = sheet(`
+    <h2>AIに質問</h2>
+    <div class="dim small">${esc(c.headline || c.identifier)}${c.reading ? ' ' + esc(c.reading) : ''}</div>
+    <div class="ask-log" id="ask-log"></div>
+    <div class="row" style="margin-top:10px">
+      <input id="ask-in" class="grow" style="margin-top:0" placeholder="質問・修正の指示" autocomplete="off">
+      <button class="primary" id="ask-send" style="margin-top:0">送信</button>
+    </div>`);
+  const hist = [];
+  const log = $('#ask-log', el);
+  const bubble = (role, text) => {
+    log.insertAdjacentHTML('beforeend',
+      `<div class="msg msg-${role}">${esc(text).replace(/\n/g, '<br>')}</div>`);
+    log.scrollTop = log.scrollHeight;
+    return log.lastElementChild;
+  };
+  const send = async text => {
+    bubble('user', text);
+    const wait = bubble('ai', '…');
+    try {
+      const r = await api('/api/ask', {
+        method: 'POST',
+        body: { identifier: c.identifier, message: text, history: hist.slice() },
+      });
+      hist.push({ role: 'user', content: text },
+        { role: 'assistant', content: r.reply + (r.done.length ? '\n' + r.done.join('\n') : '') });
+      wait.remove();
+      bubble('ai', r.reply + (r.done.length ? '\n✅ ' + r.done.join('\n✅ ') : ''));
+      if (r.done.length) toast('修正しました');
+    } catch (err) {
+      let msg = err.message;
+      try { msg = JSON.parse(msg).detail || msg; } catch {}
+      wait.textContent = '失敗しました：' + msg;
+    }
+  };
+  $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
+    const inp = $('#ask-in', el);
+    const t = inp.value.trim();
+    if (!t) return;
+    inp.value = '';
+    await send(t);
+  });
+  $('#ask-in', el).addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); $('#ask-send', el).click(); }
+  });
+  if (firstMsg) send(firstMsg);
+}
+
 function openFeedback(c) {
   const el = sheet(`
     <h2>問題を報告</h2>
@@ -810,13 +864,18 @@ async function viewFeedback() {
         <div class="hl">${esc(it.headline || it.identifier)}</div>
         <div class="dim small">${esc(it.layer || '')} · ${esc((it.created_at || '').slice(0, 16).replace('T', ' '))}</div>
         ${it.note ? `<div>${esc(it.note)}</div>` : ''}
-        <div class="row" style="margin-top:8px">
+        <div class="row" style="margin-top:8px;flex-wrap:wrap">
           <a class="btn small" href="mkdictionaries:///?text=${encodeURIComponent(it.headline || '')}">物書堂で調べる</a>
+          <button class="small" data-ask="${it.id}">AIに修正</button>
           <button class="small" data-resolve="${it.id}">解決済み</button>
         </div>
       </div>`).join('') : '<div class="dim">未処理の報告はありません</div>'}
     </div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
+  app.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => {
+    const it = r.items.find(x => x.id == b.dataset.ask);
+    openAsk(it, `報告 #${it.id}（${it.layer}${it.note ? '：' + it.note : ''}）を確認して、必要なら修正してください。`);
+  });
   app.querySelectorAll('[data-resolve]').forEach(b => b.onclick = e => act(e.currentTarget, async () => {
     await api(`/api/feedback/${b.dataset.resolve}/resolve`, { method: 'POST' });
     viewFeedback();
@@ -1303,7 +1362,11 @@ async function viewSettings() {
   S.view = 'settings';
   setMode(false);
   pageLoading(true);
-  const s = (await api('/api/home')).settings;
+  const [home, models] = await Promise.all([
+    api('/api/home'),
+    api('/api/llm/models').catch(() => ({ models: [] })),
+  ]);
+  const s = home.settings;
   app.innerHTML = `
     ${subTopbar('設定')}
     <div class="card">
@@ -1312,24 +1375,34 @@ async function viewSettings() {
       <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
       <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
       <label>1 日の切り替わり（0–23 時）<input id="s-day" type="number" min="0" max="23" value="${s.day_start_hour}"></label>
-      <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
-      <div class="dim small" style="margin-top:10px">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>AI（質問・修正）</h2>
+      <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
+      <label>API キー${s.llm_key_set ? '（設定済み・変更時のみ入力）' : '（未設定でも可）'}<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '変更する場合のみ入力' : '未設定'}"></label>
+      <label>モデル<input id="s-llm-model" list="llm-models" value="${esc(s.llm_model || '')}" placeholder="group/deepseek" autocomplete="off"></label>
+      <datalist id="llm-models">${(models.models || []).map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+      <div class="dim small" style="margin-top:10px">AI への質問や詞句の修正に使う OpenAI 互換端点。URL は .../v1 までで OK。空欄なら既定の端点を使います。</div>
+    </div>
+    <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
+    <div class="dim small" style="margin-top:10px">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、
       上限がないと初回に全 3580 枚が期限切れになります。いつでも変更できます。<br>
       「1 日の切り替わり」より前に学習した分は前日扱いになります。</div>
-    </div>
     <div class="dim small" style="text-align:center;margin-top:14px;line-height:1.7">Miyaoki<br>build ${APP_VERSION}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   $('#save').onclick = e => act(e.currentTarget, async () => {
-    await api('/api/settings', {
-      method: 'POST',
-      body: {
-        new_per_day: +$('#s-new').value,
-        review_cap: +$('#s-rev').value,
-        session_size: +$('#s-size').value,
-        desired_retention: +$('#s-ret').value,
-        day_start_hour: +$('#s-day').value,
-      },
-    });
+    const body = {
+      new_per_day: +$('#s-new').value,
+      review_cap: +$('#s-rev').value,
+      session_size: +$('#s-size').value,
+      desired_retention: +$('#s-ret').value,
+      day_start_hour: +$('#s-day').value,
+      llm_url: $('#s-llm-url').value.trim(),
+      llm_model: $('#s-llm-model').value.trim(),
+    };
+    const key = $('#s-llm-key').value.trim();
+    if (key) body.llm_key = key;   // 空欄 = 保持现状，不会把已存的 key 抹掉
+    await api('/api/settings', { method: 'POST', body });
     toast('保存しました');
     viewHome();
   });

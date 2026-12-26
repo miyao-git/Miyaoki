@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""词条修复的持久层：data/overrides.json。
+
+背景：words 表每次构建都被 build_db 从 bookmarks.json 全量重导，书签本身又每 6 小时
+从物書堂重新导出——直接改库里的词条活不过下一轮构建（之前「自动修」修不好的根源）。
+所以修复（AI / 人工）都记录在 overrides.json，build_db 导入完之后套用一遍（幂等），
+修复才持久。服务端 /api/ask 执行修复动作时也走这里：先记录、再对线上库当场套用。
+
+记录格式（按 identifier，只存被改的字段）：
+  {"reading": "こっきょう", "tts_text": ..., "tts_source": ..., "ruby": [...], "accent": ...,
+   "alt_readings": [{"r": "くにざかい", "accent": "3/5"}],
+   "drop_examples": ["2278659"]}
+
+改读音的连带（容易漏的部分）：
+  - open_jtalk 重新 trace 拿新读音的 tts_text / ruby / accent（不可用时退假名直读）
+  - 主读音的 edge 音频（words_edge/<id>.mp3）朗读文本变了就处理掉：旧读音要保留成
+    异读、且旧音频本来就是照旧读音念的（kana/fallback 来源，edge 拿到的文本=读音），
+    直接改名成 <id>.alt<N>.mp3 当异读的音频，省一次合成；否则删掉等重生成
+  - 异读音频按约定路径 <id>.alt<N>.mp3 由 build_audio_edge 补生成（tools 那边已支持）
+
+用法：
+  python3 tools/overrides.py --reapply   # 生成音频后重新挂路径（服务端后台调）
+"""
+import argparse
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import APP_DB, AUDIO, jdump, jload, kata2hira  # noqa: E402
+from build_audio import analyse, reading_of, ruby_of  # noqa: E402
+
+PATH = os.environ.get("MONOKAKIDO_OVERRIDES") or os.path.join(os.path.dirname(APP_DB), "overrides.json")
+
+
+def load():
+    try:
+        return json.load(open(PATH, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def record(ident, **fields):
+    """把一次修复并进 overrides.json（不动库；套用由 apply_word/apply_all 做）。"""
+    ovs = load()
+    ovs.setdefault(ident, {}).update(fields)
+    os.makedirs(os.path.dirname(PATH), exist_ok=True)
+    with open(PATH, "w", encoding="utf-8") as f:
+        json.dump(ovs, f, ensure_ascii=False, indent=1)
+    return ovs[ident]
+
+
+def alt_audio_path(ident, i):
+    return f"audio/words_edge/{ident}.alt{i}.mp3"
+
+
+def trace_meta(forms, reading):
+    """新读音的朗读元数据：候选表记挨个跑 open_jtalk，读音对上的用它；都不行假名直读。"""
+    want = kata2hira(reading)
+    tmpdir = tempfile.mkdtemp(prefix="ojt-fix-")
+    try:
+        rows = []
+        for i, text in enumerate(list(forms) + [reading]):
+            rows, ok = analyse(text, tmpdir)
+            if ok and reading_of(rows) == want:
+                return {"text": text, "source": "kanji" if i == 0 else ("variant" if i < len(forms) else "kana"),
+                        "ruby": ruby_of(rows), "accent": rows[0][2] if rows else None}
+        return {"text": reading, "source": "kana", "ruby": [], "accent": None}
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def _word_file(audio_dir, ident, suffix=""):
+    return os.path.join(audio_dir, "words_edge", f"{ident}{suffix}.mp3")
+
+
+def apply_word(con, ident, ov, audio_dir=None):
+    """把一条 override 套到 words 行上（build_db 和服务端动作共用）。
+
+    异读没带 audio 的按约定路径挂（文件可能还没生成，edge 跑完就有了）；主读音的
+    音频只在文件真的存在时挂，避免挂一个 404 的路径。异读和库里已有的合并而不是
+    覆盖：导入不重写 alt_readings，merge_variants 后续并入的异读不能被这里冲掉。
+    """
+    audio_dir = audio_dir or AUDIO
+    sets, vals = [], []
+    for col in ("reading", "tts_text", "tts_source", "accent"):
+        if col in ov:
+            sets.append(f"{col}=?")
+            vals.append(ov[col])
+    if "ruby" in ov:
+        sets.append("ruby=?")
+        vals.append(jdump(ov["ruby"]))
+    if "alt_readings" in ov:
+        cur = jload(con.execute(
+            "select alt_readings from words where identifier=?", (ident,)).fetchone()[0], [])
+        by_r = {a["r"]: a for a in cur if a.get("r")}
+        for i, a in enumerate(ov["alt_readings"]):
+            a = dict(a)
+            a.setdefault("audio", alt_audio_path(ident, i))
+            old = by_r.get(a["r"])
+            # 同一个读音：留信息全的那个（merge_variants 并进来的带真音频路径，优先）
+            by_r[a["r"]] = a if old is None or (not old.get("audio") and a.get("audio")) else old
+        alt = list(by_r.values())
+        sets.append("alt_readings=?")
+        vals.append(jdump(alt) if alt else None)
+    if "drop_examples" in ov:
+        drop = {str(x) for x in ov["drop_examples"]}
+        ex = jload(con.execute("select examples from words where identifier=?", (ident,)).fetchone()[0], [])
+        ex = [e for e in ex if str(e.get("id")) not in drop]
+        sets += ["examples=?", "has_example=?"]
+        vals += [jdump(ex), int(bool(ex))]
+    if "reading" in ov:
+        sets.append("audio=?")
+        vals.append(f"audio/words_edge/{ident}.mp3" if os.path.exists(_word_file(audio_dir, ident)) else None)
+    if not sets:
+        return
+    con.execute(
+        f"update words set {', '.join(sets)} where identifier=?",
+        (*vals, ident),
+    )
+
+
+def apply_all(con, audio_dir=None):
+    """build_db 导入完之后套用全部 overrides。返回套了几条。"""
+    ovs = load()
+    n = 0
+    for ident, ov in sorted(ovs.items()):
+        if con.execute("select 1 from words where identifier=?", (ident,)).fetchone():
+            apply_word(con, ident, ov, audio_dir)
+            n += 1
+    return n
+
+
+def set_reading(con, ident, reading, audio_dir=None):
+    """改主读音：重取 meta、旧读音挪进异读、音频善后、记录 + 当场套用。
+
+    旧读音追加在异读列表末尾（不是开头）：异读音频按序号命名，插队会让已有
+    异读的约定路径整体漂移。返回给用户看的结果说明。
+    """
+    audio_dir = audio_dir or AUDIO
+    con.row_factory = sqlite3.Row
+    row = con.execute("select * from words where identifier=?", (ident,)).fetchone()
+    if row is None:
+        raise KeyError(ident)
+    reading = kata2hira(reading)
+    old = row["reading"]
+    if reading == old:
+        return f"読み方はすでに「{old}」です"
+    forms = jload(row["forms"], []) or [row["primary_form"]]
+    meta = trace_meta(forms, reading)
+    alt = [a for a in jload(row["alt_readings"], []) if a.get("r") not in (reading, old)]
+    keep_old = bool(old) and old != reading
+    if keep_old:
+        alt.append({"r": old, "accent": row["accent"]})
+    # 音频善后：旧主音频文件内容是旧读音朗读。要保留旧读音且文本确定是旧读音
+    # （kana/fallback 来源时 edge 拿到的文本=读音本身）→ 改名当异读音频；否则删掉。
+    old_file = _word_file(audio_dir, ident)
+    if os.path.exists(old_file):
+        if keep_old and row["tts_source"] in ("kana", "fallback"):
+            os.rename(old_file, _word_file(audio_dir, ident, f".alt{len(alt) - 1}"))
+        else:
+            os.remove(old_file)
+    ov = record(ident, reading=reading, tts_text=meta["text"], tts_source=meta["source"],
+                ruby=meta["ruby"], accent=meta["accent"], alt_readings=alt)
+    apply_word(con, ident, ov, audio_dir)
+    out = f"読み方を「{reading}」に修正"
+    if keep_old:
+        out += f"（旧読み「{old}」は異読として残ります）"
+    return out
+
+
+def add_alt_reading(con, ident, reading, audio_dir=None):
+    """补一个异读（带发音，音频由 edge 按约定路径生成）。"""
+    con.row_factory = sqlite3.Row
+    row = con.execute("select reading, alt_readings from words where identifier=?", (ident,)).fetchone()
+    if row is None:
+        raise KeyError(ident)
+    reading = kata2hira(reading)
+    alt = jload(row["alt_readings"], [])
+    if reading == row["reading"] or any(a.get("r") == reading for a in alt):
+        return f"「{reading}」はすでに登録されています"
+    alt.append({"r": reading})
+    ov = record(ident, alt_readings=alt)
+    apply_word(con, ident, ov, audio_dir)
+    return f"異読「{reading}」を追加しました"
+
+
+def drop_example(con, ident, ex_id, audio_dir=None):
+    """删一条例句（按例句 id，片段 id 带 +f 序号也原样匹配）。"""
+    row = con.execute("select examples from words where identifier=?", (ident,)).fetchone()
+    if row is None:
+        raise KeyError(ident)
+    ex = jload(row[0], [])
+    if not any(str(e.get("id")) == str(ex_id) for e in ex):
+        return f"例文 {ex_id} が見つかりません"
+    drop = load().get(ident, {}).get("drop_examples", [])
+    if str(ex_id) not in [str(x) for x in drop]:
+        drop.append(str(ex_id))
+    ov = record(ident, drop_examples=drop)
+    apply_word(con, ident, ov, audio_dir)
+    return f"例文（{ex_id}）を削除しました"
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default=APP_DB)
+    ap.add_argument("--audio-dir", default=AUDIO)
+    ap.add_argument("--reapply", action="store_true",
+                    help="把 overrides.json 重新套到库上（音频生成后挂路径用）")
+    a = ap.parse_args()
+    if a.reapply:
+        con = sqlite3.connect(a.db)
+        n = apply_all(con, a.audio_dir)
+        con.commit()
+        con.close()
+        print(f"overrides 套用 {n} 条")

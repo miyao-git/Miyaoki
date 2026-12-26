@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """本地模型（magpie）判「规则拿不准」的东西，结果缓存到 data/build/verdicts.json。
 
-  默认 http://127.0.0.1:3425/v1/chat/completions（OpenAI 兼容，不需要 key）
-  环境变量：MAGPIE_URL / MAGPIE_MODEL
+端点配置见 tools/llm_client.py（设置页 / 环境变量 / magpie.json，三家共用）。
+环境变量：MAGPIE_URL / MAGPIE_MODEL
 
 约定（都为了不让模型变成流水线的单点故障）：
 
@@ -25,33 +25,16 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import llm_client  # noqa: E402
+from common import APP_DB  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "data", "build", "verdicts.json")
 
 
-def _load_cfg():
-    """端点配置：本机 127.0.0.1 不需要 key；局域网/Tailscale 访问要带 key。
-
-    优先级：环境变量 > data/magpie.json（{"url":..., "key":...}）> data/magpie.key > 默认
-    两个文件都在 data/ 下，已 gitignore，不会进仓库。
-    """
-    cfg = {}
-    try:
-        cfg = json.load(open(os.path.join(ROOT, "data", "magpie.json"), encoding="utf-8"))
-    except Exception:
-        pass
-    url = os.environ.get("MAGPIE_URL") or cfg.get("url") or "http://127.0.0.1:3425/v1/chat/completions"
-    key = os.environ.get("MAGPIE_KEY") or cfg.get("key") or ""
-    if not key:
-        try:
-            key = open(os.path.join(ROOT, "data", "magpie.key"), encoding="utf-8").read().strip()
-        except Exception:
-            pass
-    return url, key
-
-
-URL, KEY = _load_cfg()
-MODEL = os.environ.get("MAGPIE_MODEL", "group/deepseek")
+_cfg = llm_client.load_config(APP_DB)
+URL, KEY, MODEL = _cfg["url"], _cfg["key"], _cfg["model"]
 TIMEOUT = 90
 # 并发和节奏：宁可慢也别触发风控。默认 3 个线程 + 全局请求间隔 0.5s（硬上限 2 req/s）。
 # 实际速度受模型延迟限制（每条约 2s），约 1.5 req/s；3000 条要半小时左右。
@@ -120,10 +103,9 @@ def _call(prompt, url=URL, model=MODEL):
 def reachable(url=URL, timeout=5):
     """端点通不通（带着 key 探，局域网端点会校验）。不通就直接用缓存 / 规则，
     不去一个个请求超时——magpie 没开也不阻断构建。"""
-    base = url.rsplit("/v1/", 1)[0] + "/v1/models"
-    headers = {"Authorization": "Bearer " + KEY} if KEY else {}
     try:
-        req = urllib.request.Request(base, headers=headers)
+        req = urllib.request.Request(llm_client.models_url(url),
+                                     headers={"Authorization": "Bearer " + KEY} if KEY else {})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status == 200
     except Exception:

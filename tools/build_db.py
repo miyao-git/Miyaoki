@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import APP_DB, AUDIO, BOOKMARKS, BUILD, ensure_column, jdump, norm_headline
+import overrides
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS words (
@@ -258,6 +259,10 @@ def main():
             updated += 1
 
     archived = archive_missing(con, known, seen, now)
+    # 修复套用后的导入之后套用：不这样会被上面的全量重导冲掉。幂等，音频文件在才挂路径。
+    fixed = overrides.apply_all(con, args.audio_dir)
+    if fixed:
+        print(f"  修复套用 {fixed} 条（overrides.json）")
     con.execute(
         "INSERT INTO imports (ran_at,total,added,updated,archived,note) VALUES (?,?,?,?,?,?)",
         (now, len(bookmarks), added, updated, archived, None),

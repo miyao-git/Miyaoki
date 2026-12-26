@@ -99,7 +99,7 @@ def push(c, detach=False):
     print("→ VPS 上合并直接追加 + 三步构建 + 入库 + 生成缺失的 edge 音频", flush=True)
     # 合并直接追加的词（pending 清单在 VPS 本地）→ 词典/例句/读音三步构建（产物落在 VPS data/build）→
     # 入库（edge 音频要读库里的 tts_text / 例句）→ 生成音频 → 再入库一次让音频路径就位。
-    # edge-tts 失败不阻断：音频下次推送再补。例句判定走 VPS 的 magpie 配置远程调 Mac 上的模型，
+    # edge-tts 失败不阻断：音频下次推送再补。例句判定走设置页里配的 LLM 端点（llm_client 统一读取），
     # 连不上时只用缓存/规则（llm_judge 的既有兜底）。
     # 以 mk 用户跑（和 systemd 服务同一个身份），否则它写出来的文件 root:root，服务读得到但后续维护容易混。
     as_mk = f"sudo -u {RUN_USER}"
@@ -111,7 +111,7 @@ def push(c, detach=False):
              f"{{ {as_mk} .venv/bin/python tools/build_audio_edge.py --what all || "
              "echo '!!! edge-tts 失败，音频下次推送再补'; } && "
              f"{as_mk} .venv/bin/python tools/build_db.py && "
-             # 异读合并：VPS 自己调 magpie（局域网端点，见 VPS 上 data/magpie.json/key），
+             # 异读合并：VPS 调同一个 LLM 端点，
              # 判定有缓存就复用；连不上就退回「释义重合」规则。归档是 duplicate，可从「アーカイブ」恢复。
              f"{as_mk} .venv/bin/python tools/merge_variants.py --apply")
     if detach:

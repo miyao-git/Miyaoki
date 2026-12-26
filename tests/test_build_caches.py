@@ -178,6 +178,80 @@ def test_common_and_build_db(tmp):
     check("build_db 子集冒烟：词与卡片入库", r.returncode == 0 and n == 2 and cards == 2, (r.returncode, n, cards))
 
 
+def test_overrides(tmp):
+    """修复持久层：改读音（音频普后）/删例句记进 overrides.json，重建不被冲掉，
+    merge_variants 后续并入的异读也不丢。隔离用 MONOKAKIDO_OVERRIDES 指到 tmp。"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import overrides
+
+    ov_path = os.path.join(tmp, "overrides.json")
+    # 进程内的调用也指到 tmp（只靠环境变量的话，子进程隔离了、这里还是写真实 data/）
+    overrides.PATH = ov_path
+    audio_dir = os.path.join(tmp, "audio")
+    os.makedirs(os.path.join(audio_dir, "words_edge"), exist_ok=True)
+    env = {**os.environ, "MONOKAKIDO_OVERRIDES": ov_path}
+
+    # headline 格式和生产数据一致：読み【漢字】。例句用真实的 examples.json 路径
+    # （传空文件会把例句重导成空，删例句的修复就调不出效果）
+    bm = os.path.join(tmp, "bm-ov.json")
+    write_fixture(bm, [{"identifier": "test-taisaku", "headline": "たいさく【対策】"}])
+    empty = os.path.join(tmp, "empty-ov.json")
+    with open(empty, "w") as f:
+        f.write("{}")
+    exf = os.path.join(tmp, "examples-ov.json")
+    with open(exf, "w") as f:
+        json.dump({"test-taisaku": [{"id": "111", "ja": "x"}, {"id": "222", "ja": "y"}]}, f)
+    db = os.path.join(tmp, "ov.db")
+    build = [PY, "tools/build_db.py", "--bookmarks", bm, "--dict", empty, "--examples", exf,
+             "--audio-meta", empty, "--audio-dir", audio_dir, "--db", db]
+    r = run(build, env=env)
+    check("overrides: build_db 首次跑通", r.returncode == 0, r.stderr.strip().splitlines()[-1:])
+
+    con = sqlite3.connect(db)
+    con.row_factory = sqlite3.Row
+    ident = "test-taisaku"
+    # 旧音频是照旧读音念的（kana 来源）→ 改读音时改名当异读音频，不删
+    old_mp3 = os.path.join(audio_dir, "words_edge", f"{ident}.mp3")
+    open(old_mp3, "wb").write(b"fake")
+    con.execute("update words set tts_source='kana', audio=? where identifier=?",
+                (f"audio/words_edge/{ident}.mp3", ident))
+    con.commit()
+
+    msg = overrides.set_reading(con, ident, "たいざく", audio_dir)
+    con.commit()
+    row = con.execute("select * from words where identifier=?", (ident,)).fetchone()
+    alt = json.loads(row["alt_readings"])
+    check("overrides: 改读音生效 + 旧读音进异读", row["reading"] == "たいざく" and [a["r"] for a in alt] == ["たいさく"], msg)
+    check("overrides: 旧音频改名当异读音频",
+          not os.path.exists(old_mp3) and os.path.exists(os.path.join(audio_dir, "words_edge", f"{ident}.alt0.mp3")))
+
+    msg = overrides.drop_example(con, ident, "111", audio_dir)
+    con.commit()
+    row = con.execute("select examples, has_example from words where identifier=?", (ident,)).fetchone()
+    check("overrides: 删例句生效", [e["id"] for e in json.loads(row[0])] == ["222"] and row[1] == 1, msg)
+
+    # 模拟 merge_variants 后来又并入一个异读（带自己的音频路径）
+    alt.append({"r": "げんかい", "audio": "audio/words_edge/other.mp3"})
+    con.execute("update words set alt_readings=? where identifier=?", (json.dumps(alt), ident))
+    con.commit()
+    con.close()
+
+    # 重建（同书签再跑一遍 build_db）：修复不能被全量重导冲掉，合并进来的异读也不能丢
+    open(os.path.join(audio_dir, "words_edge", f"{ident}.mp3"), "wb").write(b"new")
+    r = run(build, env=env)
+    ok = r.returncode == 0
+    con = sqlite3.connect(db)
+    row = con.execute("select reading, alt_readings, examples, audio from words where identifier=?", (ident,)).fetchone()
+    alt = json.loads(row[1])
+    con.close()
+    check("overrides: 重建后修复仍在（读音/例句）",
+          ok and row[0] == "たいざく" and [e["id"] for e in json.loads(row[2])] == ["222"],
+          r.stderr.strip().splitlines()[-1:])
+    check("overrides: 重建后异读都在（修复的 + 合并的）",
+          {a["r"] for a in alt} == {"たいさく", "げんかい"}, alt)
+    check("overrides: 重建后主音频路径挂上", row[3] == f"audio/words_edge/{ident}.mp3", row[3])
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="mk-test-") as tmp:
         test_sync_detach()
@@ -185,6 +259,7 @@ def main():
         test_build_audio_sig(tmp)
         test_common_and_build_db(tmp)
         test_build_examples_cache(tmp)
+        test_overrides(tmp)
     print("\n" + (f"{len(fails)} FAILURES: {fails}" if fails else "ALL PASS"))
     sys.exit(1 if fails else 0)
 

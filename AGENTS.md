@@ -64,9 +64,11 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
   现在在 VPS 上跑（`sync.py push` 时），`build_all.py` 仅在 Mac 本地调试时用
   （`build_audio.py` 只产出 `data/build/audio.json`，不合成音频）
   `build_examples.py` = open_jtalk 分词复核 + 可疑例句问本地模型（见下）
-- `tools/llm_judge.py` — 本地模型（magpie，默认 `group/deepseek`）判定 + 缓存 `data/build/verdicts.json`。
-  端点/ key 读 `data/magpie.json` / `data/magpie.key`（已 gitignore）或 `MAGPIE_URL` / `MAGPIE_KEY`。
-   Mac 本机 `127.0.0.1:3425` 不要 key；VPS 走局域网/Tailscale 地址要 key。
+- `tools/llm_judge.py` — 模型判定 + 缓存 `data/build/verdicts.json`。端点配置由 `tools/llm_client.py` 统一读取：
+  设置页（线上库 settings 表的 llm_url/llm_key/llm_model）> 环境变量 MAGPIE_URL/KEY/MODEL >
+  `data/magpie.json` / `data/magpie.key`（历史兑底，已 gitignore）> 默认本机 magpie 127.0.0.1:3425。
+  key 只进库不回传前端（接口只报 llm_key_set）。
+  判定以模型为准（规则「释义重合」只做离线兑底）。
 - `tools/merge_variants.py` — 同汉字的异读合并：模型判是不是同一个词、主卡选哪个读音；
   主卡写 `alt_readings`，重复项归档 `archive_reason='duplicate'`
 - `tools/build_audio_edge.py` — **只在 VPS 上跑**，生成缺失的 edge-tts 音频（已缓存的跳过）
@@ -75,7 +77,14 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
   `build_audio_edge.py` → `build_db.py` → `merge_variants.py --apply`；`sync.py pull-db` 把 VPS 上最新的
   线上库备份拉回本地 `data/vps_backup/`（本地只留最近 3 份）
 - `tools/backup_db.py` — 线上库在线快照（VPS 上 systemd timer 每天跑）
-- `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`
+- `tools/overrides.py` — 词条修复的持久层（`data/overrides.json`，VPS 上）：直接改 words 活不过
+  下一次全量重导，所以修复（AI / 人工）记在这里，`build_db.py` 导入完之后套用（幂等）。
+  改读音连带：open_jtalk 重取 meta、旧读音自动保留为异读、旧音频可复用就改名 `words_edge/<id>.alt<N>.mp3`，
+  否则删掉等 edge 重生成（`build_audio_edge.py` 会补异读音频）。
+- `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`；
+  `/api/ask` 是 AI 助手（词卡问答 + 修复）：模型回了 `{"actions":[...],"reply":...}` 就执行动作
+  （set_reading / add_alt_reading / drop_example / resolve_report），否则当普通回答；改读音后
+  后台补 edge 音频再 `overrides.py --reapply` 挂回路径
 - `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
 - `launchd/` — 两个 plist：服务常驻（已停用）+ 每 6 小时导出书签并推送（构建在 VPS）
 
@@ -194,7 +203,7 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
   safe-area / 评分栏位置 / standalone。iOS 布局问题靠这个定位，不要猜。
 - 改了构建管线/查词逻辑后跑回归测试：`node tests/test_lookup.js`（查词分词合并＋活用还原的假阳性守门）与
   `.venv/bin/python tests/test_build_caches.py`（匹配/复核缓存全命中路径、`build_audio` 的 `_sig` 跳过、
-  sync `--detach` 命令形状、词典索引存在）。改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。
+  sync `--detach` 命令形状、词典索引存在、overrides 修复层改读音/删例句/重建不丢）。改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。
 
 ## 不要提交的东西
 
