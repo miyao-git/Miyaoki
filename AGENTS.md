@@ -40,6 +40,23 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
 而且**只用来取 trace（分词 + 读音 + 音调）**——音频丢到 `/dev/null`，不写 m4a。
 **edge-tts 只装在 VPS 上**（`/opt/monokakido/.venv`），音频在那边生成。
 
+## 工程规则（写代码时遵守）
+
+- **你是这个代码库的 owner 和长期维护者，代码库的设计由你负责。**（You are the owner and long-term maintainer of this codebase, and its design is up to you.）
+- **不要为推测性的、几乎不可能发生的竞态/安全边界情况增加复杂度**：先向用户讲清具体会出什么问题、
+  发生的概率有多大、以及增加这些复杂度的成本，并得到用户的明确同意。不要为了理论上的健壮性，
+  就悄悄把范围扩大。
+- **外部传进来的数据，只在入口那一层校验一次**：往里传已经确定类型的值，内部不要反复做
+  防御性检查（`isinstance`/默认值兜底只用在入口：HTTP 请求模型、文件/缓存加载、外部命令输出）。
+- **不要提前抽只用一次的函数**：只有会复用、包住了确实复杂的逻辑，或者它代表一个能起清楚
+  名字的概念时才抽。
+- **主函数只写正常流程**：校验和细节放到它下面的小函数里。
+- **注释只写不明显的约束和反直觉的行为**：删除显而易见或重复代码含义的注释；讲原因（为什么这样写、
+  踩过什么坑）的注释保留。
+- **自动生成的文件不要手改**：改源头后重新生成。
+- **测试测真实实现**：不要把业务逻辑抄一份进测试；尽量少用 mock，mock 只用在系统边界
+  （网络、ssh、模型端点等外部依赖）。
+
 ## 结构
 
 - `extract_bookmarks.py` — 读物書堂的 `UserData.sqlite` + headlinestore，导出 `bookmarks.json`
@@ -157,16 +174,27 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
    断线也不中断，构建没跑完不要重复 push；launchd 无人值守跑不带它（要靠退出码判断成败）。各步缓存
    都在 VPS `data/build/` 里、推送不覆盖：模型判定 `verdicts.json`、例句复核 `verify_cache.json`
    （按句子+span+词性哈希，`verify_job` 规则改了 bump 掉 key 里的 `v1`）、匹配 `ranked_cache.json`
-   （按词条 headline+词典表记+词性签名存每词 ranked，语料哈希/tomoshi.db 变了整表失效，匹配/打分
-   逻辑改了 bump `word_sig` 的 `v1`）、单词读音 meta 里的 `_sig`
+   （按词条 headline+词典表记+词性签名存每词 ranked，语料哈希变了整表失效；tomoshi.db 只比 size+秒级
+   mtime——rsync -t 到 VPS 只保留秒级时间戳，纳秒永远对不上；匹配/打分逻辑改了 bump `word_sig` 的 `v1`）、单词读音 meta 里的 `_sig`
    （headline 没变就跳过 trace）、edge 音频按文件存在与否；`forms.text`/`jpn_defs.entry_id` 的索引随
    `tomoshi.db` 一起同步（源库没建时 `build_dict` 启动会 `CREATE INDEX IF NOT EXISTS` 兜底，但 VPS 上
    文件属 root、`mk` 写不进去，所以索引必须在本机先建好再靠同步带过去）。
+16. **测构建的缓存『全命中』路径必须先删产物、再看退出码**：脚本中途崩了、旧产物还留在盘上时，拿旧
+   文件比对会测出假通过（2026-12-27 实测：匹配缓存全命中时因 `zh_ids` 未定义崩溃，本地却「测出」通过，
+   因为 `examples.json` 是上一轮冷跑的旧文件）。同类坑：把变量挪进 `if misses:` 这类条件分支时，务必确认
+   全命中时下游引用仍有定义。验证构建步骤看三样：退出码、产物 mtime 已更新、关键统计行（如含中文译文链接数）在。
+17. **长按查词的还原候选宁缺毋滥**：`deinflectForms` 对落点附近每个子串都做活用还原，会拼出真实存在的
+   无关词（如从「はます」还原出「はる」，2026-12-27 实测长按「ますます」弹出一排无关词），服务端只认精确
+   命中时这就是假阳性、还会顶掉「未登録」态。所以一段动词的「+る」还原只对え段/汉字词干放行，`する/くる/いる`
+   这类词干一字的例外单独补；分词器把叠词切碎时（如ますます被切成ます+ます）靠相邻等值段合并兜底。
 
 ## 调试
 
 - 首页连点标题 5 次（或 URL 加 `?debug=1`）打开设备端测量面板：innerHeight / 100dvh / 100vh /
   safe-area / 评分栏位置 / standalone。iOS 布局问题靠这个定位，不要猜。
+- 改了构建管线/查词逻辑后跑回归测试：`node tests/test_lookup.js`（查词分词合并＋活用还原的假阳性守门）与
+  `.venv/bin/python tests/test_build_caches.py`（匹配/复核缓存全命中路径、`build_audio` 的 `_sig` 跳过、
+  sync `--detach` 命令形状、词典索引存在）。改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。
 
 ## 不要提交的东西
 

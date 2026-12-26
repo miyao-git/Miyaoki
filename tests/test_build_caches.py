@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""构建管线缓存的回归测试：.venv/bin/python tests/test_build_caches.py
+覆盖（AGENTS.md 第 15/16 条的教训）：
+  - sync.py push --detach 的远程命令确实是 setsid+nohup、默认路径仍是前台直跑
+  - build_dict 跑完后 tomoshi.db 的 forms/jpn_defs 索引存在
+  - build_audio 的 _sig 跳过：未变全跳过、headline 变了只重算那词
+  - build_examples 的匹配/复核缓存：冷跑建缓存、热跑全命中路径不崩且产物一致
+    （热跑全命中路径曾经因 zh_ids 未定义崩溃、还被旧产物比对测出假通过，故这里先删产物再跑）
+"""
+import importlib.util
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import types
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PY = sys.executable
+fails = []
+
+
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + (("  " + str(detail)) if detail else ""))
+    if not ok:
+        fails.append(name)
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=600, **kw)
+
+
+FIXTURE = [
+    {"identifier": "test-taisaku", "headline": "対策【たいさく】"},
+    {"identifier": "test-masumasu", "headline": "ますます【ますます】"},
+]
+
+
+def write_fixture(path, rows=FIXTURE):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False)
+
+
+def test_sync_detach():
+    spec = importlib.util.spec_from_file_location("mk_sync_under_test", os.path.join(ROOT, "tools", "sync.py"))
+    sync = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync)
+    recorded = []
+    sync.ssh = lambda c, cmd: recorded.append(cmd)
+    sync.rsync = lambda *a, **k: None
+    sync.code_hash = lambda: "deadbeef"
+    orig_run = sync.subprocess.run
+    sync.subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout="", stderr="", returncode=0)
+    cfg = {"host": "u@h", "key": "k", "dir": "/opt/monokakido"}
+    try:
+        recorded.clear()
+        sync.push(cfg, detach=True)
+        cmd = recorded[-1] if recorded else ""
+        check("sync --detach 用 setsid+nohup 后台启动",
+              "setsid nohup bash -c" in cmd and "/tmp/mk-build.log" in cmd, cmd[:80])
+        recorded.clear()
+        sync.push(cfg, detach=False)
+        cmd = recorded[-1] if recorded else ""
+        check("sync 默认路径仍前台直跑构建链", "merge_pending.py" in cmd and "nohup" not in cmd, cmd[:80])
+        # pull_db 回拉备份走 rsync（原 rsync_back 已合并进 rsync，delete=False 默认即原行为）
+        sync_root_bak = sync.ROOT
+        sync.ROOT = tempfile.mkdtemp(prefix="mk-sync-test-")
+        sync.subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout="/opt/monokakido/data/backup/x.db\n", stderr="", returncode=0)
+        rsync_calls = []
+        sync.rsync = lambda c, src, dst, delete=False: rsync_calls.append((src, dst, delete))
+        try:
+            sync.pull_db(cfg)
+            check("pull_db 用 rsync 回拉备份", len(rsync_calls) == 1 and rsync_calls[0][1].endswith("vps_backup/"), rsync_calls)
+        finally:
+            sync.ROOT = sync_root_bak
+    finally:
+        sync.subprocess.run = orig_run
+
+
+def test_build_dict_indexes(tmp):
+    bm = os.path.join(tmp, "bm-dict.json")
+    write_fixture(bm)
+    out = os.path.join(tmp, "dict.json")
+    r = run([PY, "tools/build_dict.py", "--bookmarks", bm, "--out", out])
+    ok = r.returncode == 0 and os.path.exists(out)
+    n = len(json.load(open(out))) if ok else -1
+    check("build_dict 跑通(子集书签)", ok and n == 2, r.stderr.strip().splitlines()[-1:] )
+    con = sqlite3.connect(f"file:{ROOT}/sources/tomoshi.db?mode=ro", uri=True)
+    names = {row[0] for row in con.execute("select name from sqlite_master where type='index'")}
+    con.close()
+    check("tomoshi 索引存在", {"idx_forms_text", "idx_jpn_defs_entry"} <= names, sorted(names & {"idx_forms_text", "idx_jpn_defs_entry"}))
+
+
+def test_build_audio_sig(tmp):
+    bm = os.path.join(tmp, "bm-audio.json")
+    write_fixture(bm)
+    meta = os.path.join(tmp, "audio.json")
+    r1 = run([PY, "tools/build_audio.py", "--bookmarks", bm, "--meta", meta])
+    check("build_audio 冷跑", r1.returncode == 0 and "缓存跳过 0/2" in r1.stderr, r1.stderr.strip().splitlines()[-2:])
+    data1 = json.load(open(meta)) if os.path.exists(meta) else {}
+    r2 = run([PY, "tools/build_audio.py", "--bookmarks", bm, "--meta", meta])
+    data2 = json.load(open(meta)) if os.path.exists(meta) else {}
+    check("build_audio 热跑全跳过", r2.returncode == 0 and "缓存跳过 2/2" in r2.stderr, r2.stderr.strip().splitlines()[-2:])
+    check("build_audio 跳过后产物不变", data1 == data2)
+    rows = [dict(x) for x in FIXTURE]
+    rows[0]["headline"] = "対策【たいざく】"
+    write_fixture(bm, rows)
+    r3 = run([PY, "tools/build_audio.py", "--bookmarks", bm, "--meta", meta])
+    check("build_audio headline 变了只重算那词", r3.returncode == 0 and "缓存跳过 1/2" in r3.stderr, r3.stderr.strip().splitlines()[-2:])
+
+
+def test_build_examples_cache(tmp):
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import build_examples as be
+
+    bdir = os.path.join(tmp, "build")
+    os.makedirs(bdir, exist_ok=True)
+    bm = os.path.join(tmp, "bm-ex.json")
+    write_fixture(bm)
+    out = os.path.join(tmp, "examples.json")
+    argv = ["build_examples.py", "--bookmarks", bm, "--out", out, "--no-llm"]
+    real_dict = os.path.join(ROOT, "data", "build", "dict.json")
+    if os.path.exists(real_dict):
+        argv += ["--dict", real_dict]
+    old_argv, old_build = sys.argv, be.BUILD
+    be.BUILD = bdir
+    try:
+        sys.argv = argv
+        be.main()  # 冷跑：建 ranked/verify 缓存
+        cold = json.load(open(out)) if os.path.exists(out) else {}
+        check("build_examples 冷跑产出例句", len(cold.get("test-taisaku", [])) >= 1, f"entries={len(cold)}")
+        check("ranked/verify 缓存已落盘",
+              os.path.exists(os.path.join(bdir, "ranked_cache.json")) and os.path.exists(os.path.join(bdir, "verify_cache.json")))
+        # 热跑（全命中路径）：先删产物，崩溃时必然露馅，不许拿旧文件比对
+        os.remove(out)
+        sys.argv = argv
+        be.main()
+        check("build_examples 热跑全命中不崩且重写产物", os.path.exists(out))
+        warm = json.load(open(out)) if os.path.exists(out) else {}
+        check("build_examples 热跑产物与冷跑一致", warm == cold)
+    except Exception as e:
+        check("build_examples 缓存路径无异常", False, repr(e))
+    finally:
+        sys.argv = old_argv
+        be.BUILD = old_build
+
+
+def test_common_and_build_db(tmp):
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import common
+
+    check("common.jdump(None) 是 SQL NULL 而不是 \"null\"", common.jdump(None) is None)
+    check("common.jdump/jload 往返", common.jload(common.jdump({"a": 1}), {}) == {"a": 1})
+    check("common.jload 坏数据回 default", common.jload("{坏", []) == [] and common.jload(None, {}) == {})
+    con = sqlite3.connect(":memory:")
+    con.execute("create table words (identifier text)")
+    common.ensure_column(con, "alt_readings")
+    common.ensure_column(con, "alt_readings")   # 幂等：重复调用不报错、不重复加列
+    cols = [r[1] for r in con.execute("pragma table_info(words)")]
+    con.close()
+    check("common.ensure_column 幂等", cols.count("alt_readings") == 1, cols)
+
+    bm = os.path.join(tmp, "bm-db.json")
+    write_fixture(bm)
+    empty = os.path.join(tmp, "empty.json")
+    with open(empty, "w") as f:
+        f.write("{}")
+    db = os.path.join(tmp, "smoke.db")
+    r = run([PY, "tools/build_db.py", "--bookmarks", bm, "--dict", empty, "--examples", empty,
+             "--audio-meta", empty, "--audio-dir", os.path.join(tmp, "noaudio"), "--db", db])
+    n = cards = -1
+    if os.path.exists(db):
+        c = sqlite3.connect(db)
+        n = c.execute("select count(*) from words").fetchone()[0]
+        cards = c.execute("select count(*) from cards").fetchone()[0]
+        c.close()
+    check("build_db 子集冒烟：词与卡片入库", r.returncode == 0 and n == 2 and cards == 2, (r.returncode, n, cards))
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="mk-test-") as tmp:
+        test_sync_detach()
+        test_build_dict_indexes(tmp)
+        test_build_audio_sig(tmp)
+        test_common_and_build_db(tmp)
+        test_build_examples_cache(tmp)
+    print("\n" + (f"{len(fails)} FAILURES: {fails}" if fails else "ALL PASS"))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()
