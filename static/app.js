@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v61';
+const APP_VERSION = 'v62';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -196,6 +196,7 @@ const debugOn = () => new URLSearchParams(location.search).has('debug')
   || localStorage.getItem('monokakido_debug') === '1';
 function debugPanel() {
   if (!debugOn()) return '';
+  ensureDbgOverlay();
   const p = document.createElement('div');
   p.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:100dvh';
   document.body.appendChild(p);
@@ -226,6 +227,35 @@ function debugPanel() {
     `standalone ${navigator.standalone === true}`,
   ];
   return `<div class="dbg">${lines.join('<br>')}</div>`;
+}
+
+/* 调试浮层（仅 debugOn 时存在）：实时显示可视视口/弹层 rect，键盘弹起时截图看数值定位用 */
+let dbgOverlayTimer = null;
+function ensureDbgOverlay() {
+  if (document.getElementById('dbg-live')) return;
+  const d = document.createElement('div');
+  d.id = 'dbg-live';
+  d.className = 'dbg';
+  d.style.top = '170px';
+  document.body.appendChild(d);
+  const upd = () => {
+    const vv = window.visualViewport;
+    const sheets = document.querySelectorAll('.sheet');
+    const r = sheets.length ? sheets[sheets.length - 1].getBoundingClientRect() : null;
+    d.innerHTML = [
+      `vv ${vv ? Math.round(vv.height) : '-'} offY ${vv ? Math.round(vv.offsetTop) : '-'} scale ${vv ? vv.scale : '-'}`,
+      `innerH ${window.innerHeight} clientH ${document.documentElement.clientHeight}`,
+      `scrollY ${Math.round(window.scrollY)}`,
+      `sheets ${sheets.length} rect ${r ? Math.round(r.top) + '..' + Math.round(r.bottom) + ' h' + Math.round(r.height) : '-'}`,
+      `active ${document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : '-'}`,
+    ].join('<br>');
+  };
+  upd();
+  dbgOverlayTimer = setInterval(upd, 250);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', upd);
+    window.visualViewport.addEventListener('scroll', upd);
+  }
 }
 
 /* ---------- 视图切换：学习页锁住整页滚动，其余页面正常滚动 ---------- */
@@ -1516,11 +1546,11 @@ async function viewSettings() {
     <div class="card" style="margin-top:14px">
       <h2>AI（質問・修正）</h2>
       <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
-      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '設定済み' : '未設定'}"></label>
+      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '********' : '未設定'}"></label>
       <label>モデル</label>
       <div class="row">
-        <select id="s-llm-model" style="flex:1">${modelOpts(models.models, s.llm_model || '')}</select>
-        <button class="small" id="s-llm-refresh" type="button" style="flex:none">更新</button>
+        <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts(models.models, s.llm_model || '')}</select>
+        <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:10px">更新</button>
       </div>
       <div class="dim small" style="margin-top:10px">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
     </div>
