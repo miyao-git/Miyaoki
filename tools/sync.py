@@ -14,6 +14,7 @@ sources/（tomoshi.db 等，增量同步），判定缓存 verdicts.json 也以 
 
   python3 tools/sync.py push        # 推代码 + 书签 + 数据源，VPS 自己构建 + 入库 + 生成音频
   python3 tools/sync.py push --detach  # 同上，但构建链 setsid+nohup 在 VPS 后台跑、立即返回（日志 /tmp/mk-build.log）；agent/手动跑用这个，防前台超时被杀后重跑死循环
+  python3 tools/sync.py push --code-only  # 只推代码 + 重启服务，跳过书签/数据源同步和整条构建链（纯前端改动用；期间攒的直接追加词与待补音频等下一次全量推送或 launchd 那轮）
   python3 tools/sync.py pull-db     # 把 VPS 上最新的线上库备份拉回本地 data/vps_backup/
 """
 import argparse
@@ -76,7 +77,7 @@ def code_hash():
     return h.hexdigest()
 
 
-def push(c, detach=False):
+def push(c, detach=False, code_only=False):
     host, rdir = c["host"], c["dir"]
 
     h = code_hash()
@@ -92,6 +93,10 @@ def push(c, detach=False):
     else:
         print("→ 代码无变化", flush=True)
 
+    if code_only:
+        print("→ --code-only：跳过书签/数据源同步与构建链（待合并的直接追加词、待补音频留待下一次全量推送）", flush=True)
+        return
+
     print("→ bookmarks.json", flush=True)
     rsync(c, BOOKMARKS, f"{host}:{rdir}/bookmarks.json")
     print("→ 数据源 sources/（增量）", flush=True)
@@ -103,17 +108,22 @@ def push(c, detach=False):
     # 连不上时只用缓存/规则（llm_judge 的既有兜底）。
     # 以 mk 用户跑（和 systemd 服务同一个身份），否则它写出来的文件 root:root，服务读得到但后续维护容易混。
     as_mk = f"sudo -u {RUN_USER}"
-    chain = (f"{as_mk} .venv/bin/python tools/merge_pending.py && "
-             f"{as_mk} .venv/bin/python tools/build_dict.py && "
-             f"{as_mk} .venv/bin/python tools/build_examples.py && "
-             f"{as_mk} .venv/bin/python tools/build_audio.py && "
-             f"{as_mk} .venv/bin/python tools/build_db.py && "
-             f"{{ {as_mk} .venv/bin/python tools/build_audio_edge.py --what all || "
-             "echo '!!! edge-tts 失败，音频下次推送再补'; } && "
-             f"{as_mk} .venv/bin/python tools/build_db.py && "
-             # 异读合并：VPS 调同一个 LLM 端点，
-             # 判定有缓存就复用；连不上就退回「释义重合」规则。归档是 duplicate，可从「アーカイブ」恢复。
-             f"{as_mk} .venv/bin/python tools/merge_variants.py --apply")
+    # 每步打时间戳（mk-build.log 里能直接看哪步吃时间；$(date) 在 VPS 上展开）
+    def step(name, cmd):
+        return f"echo \"=== {name} $(date +%T) ===\" && {cmd}"
+    chain = " && ".join([
+        step("merge_pending", f"{as_mk} .venv/bin/python tools/merge_pending.py"),
+        step("build_dict", f"{as_mk} .venv/bin/python tools/build_dict.py"),
+        step("build_examples", f"{as_mk} .venv/bin/python tools/build_examples.py"),
+        step("build_audio", f"{as_mk} .venv/bin/python tools/build_audio.py"),
+        step("build_db#1", f"{as_mk} .venv/bin/python tools/build_db.py"),
+        step("build_audio_edge", f"{{ {as_mk} .venv/bin/python tools/build_audio_edge.py --what all || "
+             "echo '!!! edge-tts 失败，音频下次推送再补'; }"),
+        step("build_db#2", f"{as_mk} .venv/bin/python tools/build_db.py"),
+        # 异读合并：VPS 调同一个 LLM 端点，
+        # 判定有缓存就复用；连不上就退回「释义重合」规则。归档是 duplicate，可从「アーカイブ」恢复。
+        step("merge_variants", f"{as_mk} .venv/bin/python tools/merge_variants.py --apply"),
+    ])
     if detach:
         # 长构建挂前台会被 agent 的命令时限杀掉、进程一死 VPS 那步也中断，一重跑又从头来（死循环）。
         # detach 时让构建链在 VPS 上 setsid+nohup 脱离本次 ssh 会话在后台跑完（日志 /tmp/mk-build.log），
@@ -155,9 +165,11 @@ if __name__ == "__main__":
     ap.add_argument("action", choices=["push", "pull-db"])
     ap.add_argument("--detach", action="store_true",
                     help="push 时把 VPS 构建链 setsid+nohup 后台跑、立即返回（日志 /tmp/mk-build.log）；agent/手动跑长构建用这个，防前台超时杀进程后重跑死循环")
+    ap.add_argument("--code-only", action="store_true",
+                    help="push 时只推代码 + 重启服务，跳过书签/数据源同步与构建链（纯前端/服务端代码改动用）")
     cfg = load_cfg()
     args = ap.parse_args()
     if args.action == "push":
-        push(cfg, detach=args.detach)
+        push(cfg, detach=args.detach, code_only=args.code_only)
     else:
         pull_db(cfg)

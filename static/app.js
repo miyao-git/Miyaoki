@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v60';
+const APP_VERSION = 'v61';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1516,10 +1516,13 @@ async function viewSettings() {
     <div class="card" style="margin-top:14px">
       <h2>AI（質問・修正）</h2>
       <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
-      <label>API キー${s.llm_key_set ? '（設定済み・変更時のみ入力）' : '（未設定でも可）'}<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '変更する場合のみ入力' : '未設定'}"></label>
-      <label>モデル<select id="s-llm-model">${modelOpts(models.models, s.llm_model || '')}</select></label>
-      <button class="small" id="s-llm-refresh" type="button">モデル一覧を更新</button>
-      <div class="dim small" style="margin-top:10px">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「モデル一覧を更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
+      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '設定済み' : '未設定'}"></label>
+      <label>モデル</label>
+      <div class="row">
+        <select id="s-llm-model" style="flex:1">${modelOpts(models.models, s.llm_model || '')}</select>
+        <button class="small" id="s-llm-refresh" type="button" style="flex:none">更新</button>
+      </div>
+      <div class="dim small" style="margin-top:10px">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
     </div>
     <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
     <div class="dim small" style="text-align:center;margin-top:14px;line-height:1.7">Miyaoki<br>build ${APP_VERSION}</div>`;
@@ -1692,8 +1695,10 @@ function clearDragStyles() {
 function resetAppDrag() {
   app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1), opacity .28s, box-shadow .28s, border-radius .28s';
   void app.offsetWidth;
+  const bg = app.style.background;
   clearDragStyles();
-  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; hideHomeBehind(); clearDragCover(); } }, 300);
+  app.style.background = bg;   // 回弹动画期间保持上层不透明（动画结束再清），否则下层主页会从上层透出来
+  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; hideHomeBehind(); clearDragCover(); } }, 300);
 }
 
 /* 子页面右滑返回：从松手位置继续滑出到屏外，请求期间保持不可见（内联 opacity，
