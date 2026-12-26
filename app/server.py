@@ -16,7 +16,7 @@ import urllib.parse
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fsrs import Card, Rating, Scheduler, State
 from pydantic import BaseModel, Field
@@ -664,7 +664,8 @@ ASK_PROMPT = """你是日语背词应用的词卡助手。用户正在看下面�
   - {{"do": "resolve_report", "id": 报告编号}}  报告的问题已解决时
 动作格式示例（键名必须是 do，不是 type 或 name）：
   {{"actions": [{{"do": "set_reading", "reading": "こっきょう"}}, {{"do": "resolve_report", "id": 4}}], "reply": "已把主读音改为こっきょう"}}
-修复要谨慎：拿不准就先用文字跟用户确认，不要执行动作。例句内容有错时删除（drop_example），不要自己编新例句。什么都不用改时就普通回答，不要输出 JSON。"""
+修复要谨慎：拿不准就先用文字跟用户确认，不要执行动作。例句内容有错时删除（drop_example），不要自己编新例句。什么都不用改时就普通回答，不要输出 JSON。
+- 音调（accent）类报告：应用界面不显示音调，发音是 edge-tts 神经合成，逐词调音调做不到。先确认读音本身没错；读音没错就向用户解释标准音调（可参照词卡数据里的 accent 标签，"0/3"＝頭高型这类）并 resolve_report。"""
 
 
 def ask_context(con, ident):
@@ -721,8 +722,18 @@ def run_actions(con, ident, actions):
     return done, audio_touched
 
 
+def _nd(obj):
+    """流式一行一个 JSON（NDJSON）"""
+    return json.dumps(obj, ensure_ascii=False) + "\n"
+
+
 @app.post("/api/ask")
 def ask(body: AskIn):
+    """流式响应（NDJSON）：{"t":"d","v":增量} … {"t":"end","reply":..,"done":[..]}。
+
+    普通回答边生成边流；动作模式的回复以 { 开头，流原始 JSON 没意义，收完解析
+    执行后一次性给 reply + done。占位/空回复静默重试一轮，再不行发 err。
+    """
     con = db()
     if not con.execute("select 1 from words where identifier=?", (body.identifier,)).fetchone():
         con.close()
@@ -734,29 +745,61 @@ def ask(body: AskIn):
     # 上下文只留最近几轮，token 不会越滚越大
     messages += body.history[-10:]
     messages.append({"role": "user", "content": body.message})
-    try:
-        reply = llm_client.chat(messages, cfg=llm_client.load_config(DB))
-    except Exception as e:
-        con.close()
-        raise HTTPException(502, f"AI 端点不可用：{e}")
-    # 模型回了动作块（{"actions": [...], "reply": ...}）就执行；否则当普通回答
-    text, actions = reply, []
-    m = re.search(r"\{.*\}", reply, re.S)
-    if m:
-        try:
-            obj = json.loads(m.group(0))
-            if isinstance(obj, dict) and "actions" in obj:
-                actions, text = obj["actions"], obj.get("reply", "")
-        except ValueError:
-            pass
-    done = []
-    if actions:
-        done, audio_touched = run_actions(con, body.identifier, actions)
-        con.commit()
-        if audio_touched:
-            spawn_audio_build()
     con.close()
-    return {"reply": text, "done": done}
+    cfg = llm_client.load_config(DB)
+
+    def gen():
+        text, streamed = "", None      # streamed: None 未定 / True 已流给前端 / False 动作模式缓冲
+        for attempt in (1, 2):
+            parts = []
+            streamed = None
+            try:
+                for chunk in llm_client.chat_stream(messages, cfg=cfg):
+                    if streamed is None:
+                        head = chunk.lstrip()
+                        if not head:
+                            continue              # 开头的空白块不算数，等第一个有字的
+                        if "(The model" in chunk:   # 工具占位文本：不流出去，静默重试
+                            parts = []
+                            break
+                        # 动作块（{ 或 ``` 开头）不流原始 JSON；普通文本边收边流
+                        streamed = not (head[0] == "{" or head.startswith("```"))
+                    parts.append(chunk)
+                    if streamed is True:
+                        yield _nd({"t": "d", "v": chunk})
+            except Exception as e:
+                yield _nd({"t": "err", "msg": f"AI 端点不可用：{e}"})
+                return
+            text = "".join(parts)
+            if text.strip() and llm_client.TOOL_PLACEHOLDER not in text:
+                break
+            if attempt == 1:
+                continue                      # 空/占位回复作废重来
+            yield _nd({"t": "err", "msg": "モデルがテキストを返しませんでした"})
+            return
+
+        # 动作解析（流式路径也查：模型偶尔在文本后面追加动作块）
+        reply, actions = text, []
+        m = re.search(r"\{.*\}", text, re.S)
+        if m:
+            try:
+                obj = json.loads(m.group(0))
+                if isinstance(obj, dict) and "actions" in obj:
+                    actions, reply = obj["actions"], obj.get("reply", "")
+            except ValueError:
+                pass
+        done = []
+        if actions:
+            con = db()
+            done, audio_touched = run_actions(con, body.identifier, actions)
+            con.commit()
+            con.close()
+            if audio_touched:
+                spawn_audio_build()
+        # 流式路径文本已在屏上，reply 给 null；动作模式没流过，reply 整段给
+        yield _nd({"t": "end", "reply": None if streamed else reply, "done": done})
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson")
 
 
 @app.get("/api/pending")

@@ -82,9 +82,10 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
   改读音连带：open_jtalk 重取 meta、旧读音自动保留为异读、旧音频可复用就改名 `words_edge/<id>.alt<N>.mp3`，
   否则删掉等 edge 重生成（`build_audio_edge.py` 会补异读音频）。
 - `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`；
-  `/api/ask` 是 AI 助手（词卡问答 + 修复）：模型回了 `{"actions":[...],"reply":...}` 就执行动作
-  （set_reading / add_alt_reading / drop_example / resolve_report），否则当普通回答；改读音后
-  后台补 edge 音频再 `overrides.py --reapply` 挂回路径
+  `/api/ask` 是 AI 助手（词卡问答 + 修复），流式 NDJSON（`{"t":"d","v":增量}` … `{"t":"end",...}`）：
+  普通回答边生成边上屏，动作模式（回复以 `{` 开头）不流原始 JSON，收完解析执行
+  （set_reading / add_alt_reading / drop_example / resolve_report）后在 end 里给 reply + done；
+  改读音后后台补 edge 音频再 `overrides.py --reapply` 挂回路径
 - `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
 - `launchd/` — 两个 plist：服务常驻（已停用）+ 每 6 小时导出书签并推送（构建在 VPS）
 

@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v55';
+const APP_VERSION = 'v56';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -792,21 +792,66 @@ function wireAsk(el, c) {
   };
   const send = async text => {
     bubble('user', text);
-    const wait = bubble('ai', '…');
+    // 等待动画：三个点轮流跳；首个增量到达时换成逐渐长出来的气泡
+    log.hidden = false;
+    log.insertAdjacentHTML('beforeend',
+      '<div class="msg msg-ai msg-typing"><i></i><i></i><i></i></div>');
+    log.scrollTop = log.scrollHeight;
+    const wait = log.lastElementChild;
+    let ai = null, full = '';
     try {
-      const r = await api('/api/ask', {
+      // 流式（NDJSON 一行一个事件）：d=增量 / end=结束（动作模式的 reply 和执行结果在这） / err
+      const r = await fetch('/api/ask', {
+        headers: { 'content-type': 'application/json' },
         method: 'POST',
-        body: { identifier: c.identifier, message: text, history: hist.slice() },
+        body: JSON.stringify({ identifier: c.identifier, message: text, history: hist.slice() }),
       });
-      hist.push({ role: 'user', content: text },
-        { role: 'assistant', content: r.reply + (r.done.length ? '\n' + r.done.join('\n') : '') });
-      wait.remove();
-      bubble('ai', r.reply + (r.done.length ? '\n✅ ' + r.done.join('\n✅ ') : ''));
-      if (r.done.length) toast('修正しました');
+      if (!r.ok || !r.body) throw new Error(await r.text());
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '', end = null;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          const ev = JSON.parse(line);
+          if (ev.t === 'd') {
+            if (!ai) { wait.remove(); ai = bubble('ai', ''); }
+            full += ev.v;
+            ai.textContent = full;          // .msg 是 pre-wrap，\n 直接换行
+            log.scrollTop = log.scrollHeight;
+          } else if (ev.t === 'end') {
+            end = ev;
+          } else if (ev.t === 'err') {
+            throw new Error(ev.msg);
+          }
+        }
+      }
+      if (end) {
+        // 动作模式：文本没流过，end 里带整理好的 reply
+        if (end.reply != null && !ai) {
+          wait.remove();
+          full = end.reply;
+          ai = bubble('ai', '');
+          ai.textContent = full;
+        }
+        if (end.done.length) {
+          full += '\n✅ ' + end.done.join('\n✅ ');
+          ai.textContent = full;
+          toast('修正しました');
+        }
+      }
+      hist.push({ role: 'user', content: text }, { role: 'assistant', content: full });
     } catch (err) {
       let msg = err.message;
       try { msg = JSON.parse(msg).detail || msg; } catch {}
-      wait.textContent = '失敗しました：' + msg;
+      if (ai) { full += '\n失敗しました：' + msg; ai.textContent = full; }
+      else wait.textContent = '失敗しました：' + msg;
     }
   };
   $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
@@ -841,7 +886,7 @@ async function viewFeedback() {
     ${subTopbar('報告')}
     <div class="card">${r.items.length ? r.items.map(it => `
       <div class="item">
-        <div class="hl">${esc(it.headline || it.identifier)}</div>
+        <div class="hl" data-word="${esc(it.identifier)}">${esc(it.headline || it.identifier)} ›</div>
         <div class="dim small">${esc(it.layer || '')} · ${esc((it.created_at || '').slice(0, 16).replace('T', ' '))}</div>
         ${it.note ? `<div>${esc(it.note)}</div>` : ''}
         <div class="row" style="margin-top:8px;flex-wrap:wrap">
@@ -852,6 +897,8 @@ async function viewFeedback() {
       </div>`).join('') : '<div class="dim">未処理の報告はありません</div>'}
     </div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
+  // 词条可点开词卡详情（跟単語一覧一样，里面也能 💬 问 AI）
+  app.querySelectorAll('[data-word]').forEach(h => h.onclick = () => openWord(h.dataset.word));
   app.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => {
     const it = r.items.find(x => x.id == b.dataset.ask);
     openAsk(it, `報告 #${it.id}（${it.layer}${it.note ? '：' + it.note : ''}）を確認して、必要なら修正してください。`);

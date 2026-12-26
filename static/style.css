@@ -310,6 +310,9 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .item { border-bottom: 1px solid var(--line); padding: 12px 0; }
 .item:last-child { border-bottom: none; }
 .item .hl { font-size: 18px; font-weight: 600; }
+/* 報告列表的词条行：点开词卡详情（› 是提示） */
+.hl[data-word] { cursor: pointer; -webkit-tap-highlight-color: rgba(124,156,255,.25); }
+.hl[data-word]:active { opacity: .55; }
 .dbg {
   position: fixed; left: 8px; top: 70px; z-index: 60; pointer-events: none;
   background: rgba(0,0,0,.88); color: #7dff7d; border-radius: 8px; padding: 8px 10px;
@@ -325,6 +328,12 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
   white-space: pre-wrap; word-break: break-word; max-width: 88%; -webkit-user-select: text; user-select: text; }
 .msg-user { align-self: flex-end; background: #2a3550; color: #fff; }
 .msg-ai { align-self: flex-start; background: var(--card2); }
+/* 等待动画：三个点轮流跳（错峰 0.2s） */
+.msg-typing { display: inline-flex; gap: 5px; align-items: center; }
+.msg-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); animation: typing 1.2s ease-in-out infinite; }
+.msg-typing i:nth-child(2) { animation-delay: .2s; }
+.msg-typing i:nth-child(3) { animation-delay: .4s; }
+@keyframes typing { 0%, 60%, 100% { opacity: .25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
 .ask-box { display: flex; align-items: center; gap: 8px; background: var(--card2);
   border: 1px solid var(--line); border-radius: 22px; padding: 6px 6px 6px 14px; margin-top: 12px; }
 .ask-box input { flex: 1; min-width: 0; margin-top: 0; background: transparent; border: none; }

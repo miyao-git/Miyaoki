@@ -83,11 +83,15 @@ def models_url(url):
     return base + "/models"
 
 
-def _post(url, body, key, timeout):
-    headers = {"Content-Type": "application/json"}
+def _headers(key, json_body=True):
+    h = {"Content-Type": "application/json"} if json_body else {}
     if key:
-        headers["Authorization"] = "Bearer " + key
-    req = urllib.request.Request(url, json.dumps(body).encode("utf-8"), headers)
+        h["Authorization"] = "Bearer " + key
+    return h
+
+
+def _post(url, body, key, timeout):
+    req = urllib.request.Request(url, json.dumps(body).encode("utf-8"), _headers(key))
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
 
@@ -125,6 +129,42 @@ def chat(messages, cfg=None, temperature=0.4, timeout=120):
         if content.strip() and TOOL_PLACEHOLDER not in content:
             return content
     raise RuntimeError("モデルがテキストを返しませんでした（ツール呼び出しを試みた可能性）")
+
+
+def chat_stream(messages, cfg=None, temperature=0.4, timeout=120):
+    """流式版 chat：逐个 yield 文本增量（SSE data: 行里的 delta.content）。
+
+    工具抑制和 400 兑容跟 chat 一样；占位文本检测只能看全文，交给调用方
+    （服务端 /api/ask 拿到增量后自己判断）。
+    """
+    cfg = cfg or load_config()
+    body = {"model": cfg["model"], "temperature": temperature, "messages": messages,
+            "stream": True, "tools": [], "tool_choice": "none"}
+    while True:
+        try:
+            req = urllib.request.Request(cfg["url"], json.dumps(body).encode("utf-8"), _headers(cfg["key"]))
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                for raw in r:                     # SSE 按行到达，读到就 yield，不等整段
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        return
+                    try:
+                        obj = json.loads(data)
+                    except ValueError:
+                        continue
+                    delta = (obj.get("choices") or [{}])[0].get("delta", {}).get("content")
+                    if delta:
+                        yield delta
+            return
+        except urllib.error.HTTPError as e:
+            if e.code == 400 and "tools" in body:
+                body.pop("tools")
+                body.pop("tool_choice")
+                continue
+            raise
 
 
 def list_models(cfg=None, timeout=8):
