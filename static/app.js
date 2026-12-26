@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v66';
+const APP_VERSION = 'v67';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -809,15 +809,18 @@ function positionSheets() {
   // 键盘弹起实测 vv.h=495、offY=461（含平移量），按 offY+height 算底边=956 正好压在键盘下面；
   // 可视视口的物理顶边始终在状态栏下沿（sat），物理底边 = sat+height（键盘开时停在键盘上沿，关时=956 屏底）。
   const sat = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0;
-  // 键盘开时底边多放 48px 余量盖住对话框与键盘之间的背景缝（实测画出来的底边比 client 目标高约 50pt）；
-  // 同时加大卡片底部内边距把输入框托高，免得贴到键盘上方的系统附件栏（↑↓✓ 那条）。
-  const kbOpen = vv.height < sheetFullHeight() - sat - 80;
-  const targetBottom = sat + vv.height + (kbOpen ? 48 : 0);
-  sheets.forEach(el => {
-    el.style.height = vv.height + 'px';
+  // 键盘开时只有最上层弹层缩到键盘上方（下层词卡保持原位不动，否则它会被顶上去）：
+  // 底边多放 48px 余量盖住与键盘之间的背景缝（实测画出来的底边比 client 目标高约 50pt），
+  // 同时加大卡片底部内边距把输入框托高余量+附件栏高度，免得贴到键盘上方的系统附件栏（↑↓✓ 那条）。
+  const fullH = sheetFullHeight();
+  const kbOpen = vv.height < fullH - sat - 80;
+  sheets.forEach((el, idx) => {
+    const effKb = kbOpen && idx === sheets.length - 1;
+    const targetH = effKb ? vv.height + 48 : fullH - sat;
+    el.style.height = targetH + 'px';
     el.style.top = (window.scrollY + sat) + 'px';
-    if (el.firstElementChild) el.firstElementChild.style.paddingBottom = kbOpen ? 'calc(18px + var(--sab) + 44px)' : '';
-    const delta = targetBottom - el.getBoundingClientRect().bottom;
+    if (el.firstElementChild) el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 92px)' : '';
+    const delta = sat + targetH - el.getBoundingClientRect().bottom;
     if (Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
   });
 }
