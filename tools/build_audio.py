@@ -11,7 +11,8 @@ open_jtalk 跑一遍会输出 trace（分词 + 读音 + 音调），我们要的
 读音与书签读音一致的；都不一致就用首选表记并标记 fallback。
 
 输出:
-  data/build/audio.json   {identifier: {text, source, ruby, accent}}
+  data/build/audio.json   {identifier: {text, source, ruby, accent, _sig}}
+  _sig 是 headline 的哈希（sig_of），meta 里有且未变就跳过 trace；规则/open_jtalk 变了 bump "v1"。
 """
 import argparse
 import concurrent.futures as cf

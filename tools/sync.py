@@ -13,6 +13,7 @@ sources/（tomoshi.db 等，增量同步），判定缓存 verdicts.json 也以 
    "known_hosts": "/path/to/data/known_hosts"}
 
   python3 tools/sync.py push        # 推代码 + 书签 + 数据源，VPS 自己构建 + 入库 + 生成音频
+  python3 tools/sync.py push --detach  # 同上，但构建链 setsid+nohup 在 VPS 后台跑、立即返回（日志 /tmp/mk-build.log）；agent/手动跑用这个，防前台超时被杀后重跑死循环
   python3 tools/sync.py pull-db     # 把 VPS 上最新的线上库备份拉回本地 data/vps_backup/
 """
 import argparse
@@ -55,12 +56,6 @@ def rsync(c, src, dst, delete=False):
     # 用 -rlptz 而不是 -a：不带 -o/-g。否则以 root 推送时 rsync 会把属主改成 Mac 的 uid/gid
     # （VPS 上会变成 UNKNOWN:staff），和以 mk 用户跑的服务对不上。
     subprocess.run(["rsync", "-rlptz", *(["--delete"] if delete else []), "-e", e, src, dst], check=True)
-
-
-def rsync_back(c, src, dst):
-    """从 VPS 往回拉（pull_db 用）。"""
-    e = " ".join(shlex.quote(x) for x in ssh_args(c))
-    subprocess.run(["rsync", "-rlptz", "-e", e, src, dst], check=True)
 
 
 # VPS 上跑构建/音频的用户（服务也以它运行，见 monokakido.service.d/10-hardening.conf）
@@ -146,7 +141,7 @@ def pull_db(c, keep=3):
     dst_dir = os.path.join(ROOT, "data", "vps_backup")
     os.makedirs(dst_dir, exist_ok=True)
     print(f"→ 拉回线上库备份 {os.path.basename(latest)}", flush=True)
-    rsync_back(c, f"{host}:{latest}", dst_dir + "/")
+    rsync(c, f"{host}:{latest}", dst_dir + "/")
     for old in sorted(
         (os.path.join(dst_dir, f) for f in os.listdir(dst_dir) if f.endswith(".db")),
         key=os.path.getmtime, reverse=True,

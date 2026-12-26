@@ -13,7 +13,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import APP_DB, AUDIO, BOOKMARKS, BUILD, norm_headline
+from common import APP_DB, AUDIO, BOOKMARKS, BUILD, ensure_column, jdump, norm_headline
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS words (
@@ -114,8 +114,108 @@ UPDATE_COLS = [
 INSERT_COLS = ["identifier"] + UPDATE_COLS + ["manual", "archived", "archive_reason", "created_at"]
 
 
-def jdump(x):
-    return json.dumps(x, ensure_ascii=False) if x is not None else None
+def resolve_audio(ident, ex, audio_dir):
+    """给例句挂音频路径（edge 优先、m4a 回退）、返回单词音频路径（都没有为 None）。"""
+    for e in ex:
+        if os.path.exists(os.path.join(audio_dir, "examples_edge", f"{e['id']}.mp3")):
+            e["audio"] = f"audio/examples_edge/{e['id']}.mp3"
+        elif os.path.exists(os.path.join(audio_dir, "examples", f"{e['id']}.m4a")):
+            e["audio"] = f"audio/examples/{e['id']}.m4a"
+    # 优先用 edge-tts 的音频，没有再回退到 open_jtalk
+    if os.path.exists(os.path.join(audio_dir, "words_edge", f"{ident}.mp3")):
+        return f"audio/words_edge/{ident}.mp3"
+    if os.path.exists(os.path.join(audio_dir, "words", f"{ident}.m4a")):
+        return f"audio/words/{ident}.m4a"
+    return None
+
+
+def word_row(b, forms, reading, has_kanji, d, am, ex, audio, now):
+    """书签行 + 词典/例句/音频元数据 -> words 表的一行（UPDATE_COLS/INSERT_COLS 的值）。"""
+    # 汉字だけの見出し（アプリ内追加した詞など）は norm_headline の reading が漢字のままになるため、
+    # open_jtalk の朗読テキスト（仮名）があればそちらを読みにする
+    if am.get("text") and any('\u4e00' <= ch <= '\u9fff' for ch in reading):
+        reading = am["text"]
+    return {
+        "identifier": b["identifier"],
+        "headline": b["headline"],
+        "reading": reading,
+        "kanji": b.get("kanji", ""),
+        "forms": jdump(forms),
+        "primary_form": forms[0] if forms else b["headline"],
+        "has_kanji": int(has_kanji),
+        "tts_text": am.get("text"),
+        "tts_source": am.get("source"),
+        "ruby": jdump(am.get("ruby")),
+        "accent": am.get("accent"),
+        "audio": audio,
+        "entry_id": d.get("entry_id"),
+        "match_kind": d.get("match"),
+        "pos_class": d.get("pos_class"),
+        "freq_rank": d.get("freq_rank"),
+        "jlpt": d.get("jlpt"),
+        "is_common": int(bool(d.get("is_common"))) if d.get("entry_id") else None,
+        "senses": jdump(d.get("senses")),
+        "jpn_defs": jdump(d.get("jpn_defs")),
+        "extras": jdump(d.get("extras")),
+        "examples": jdump(ex),
+        "status": "ok" if d.get("entry_id") else "no_dict",
+        "has_example": int(bool(ex)),
+        "has_jpn_def": int(bool(d.get("jpn_defs"))),
+        "added_at": b.get("date"),
+        "updated_at": now,
+    }
+
+
+def write_word(con, v, is_known, now):
+    """按 identifier upsert：新词插入并建卡，已有词更新（手工/合并归档的状态保留）。返回是否新增。"""
+    if is_known:
+        sets = ", ".join(f"{c}=:{c}" for c in UPDATE_COLS)
+        # 手工归档的词保持归档；其余（自动归档过 / 恢复过）重新激活
+        con.execute(
+            f"UPDATE words SET {sets}, "
+            f"archived=(case when archive_reason in ('manual','duplicate') then 1 else 0 end), "
+            f"archive_reason=(case when archive_reason in ('manual','duplicate') then archive_reason else null end) "
+            f"WHERE identifier=:identifier", v)
+        return False
+    v.update({"manual": None, "archived": 0, "archive_reason": None, "created_at": now})
+    cols = ", ".join(INSERT_COLS)
+    marks = ", ".join(f":{c}" for c in INSERT_COLS)
+    con.execute(f"INSERT INTO words ({cols}) VALUES ({marks})", v)
+    con.execute("INSERT OR IGNORE INTO cards (identifier) VALUES (?)", (v["identifier"],))
+    return True
+
+
+def archive_missing(con, known, seen, now):
+    """书签里消失的词标 archived='missing'（手工归档/恢复过的跳过），返回归档条数。"""
+    archived = 0
+    for ident in known - seen:
+        reason = con.execute(
+            "select archive_reason from words where identifier=?", (ident,)
+        ).fetchone()[0]
+        if reason in ("manual", "restored"):
+            continue   # 用户手工归档或恢复过，不动
+        con.execute(
+            "UPDATE words SET archived=1, archive_reason='missing', updated_at=? WHERE identifier=?",
+            (now, ident),
+        )
+        archived += 1
+    return archived
+
+
+def print_import_stats(con, total, added, updated, archived, db_path):
+    def one(sql):
+        return con.execute(sql).fetchone()[0]
+
+    q_zh = "select count(*) from words where senses not in ('[]','null') and archived=0"
+    print(f"书签 {total}：新增 {added}，更新 {updated}，归档 {archived}")
+    print(f"  有中文释义 {one(q_zh)}")
+    print(f"  有日文释义 {one('select count(*) from words where has_jpn_def=1 and archived=0')}")
+    print(f"  有例句     {one('select count(*) from words where has_example=1 and archived=0')}")
+    print(f"  有单词音频 {one('select count(*) from words where audio is not null and archived=0')}")
+    print(f"  有词频     {one('select count(*) from words where freq_rank is not null and archived=0')}")
+    print(f"  未匹配     {one('select count(*) from words where status=\'no_dict\' and archived=0')}")
+    print(f"  卡片       {one('select count(*) from cards')}")
+    print(f"-> {db_path}")
 
 
 def main():
@@ -137,11 +237,8 @@ def main():
     con = sqlite3.connect(args.db)
     con.execute("pragma journal_mode=wal")
     con.executescript(SCHEMA)
-    cols = {r[1] for r in con.execute("pragma table_info(words)")}
-    if "archive_reason" not in cols:   # 老库补列
-        con.execute("alter table words add column archive_reason text")
-    if "alt_readings" not in cols:      # 异读合并（tools/merge_variants.py）写进来
-        con.execute("alter table words add column alt_readings text")
+    ensure_column(con, "archive_reason")   # 老库补列
+    ensure_column(con, "alt_readings")      # 异读合并（tools/merge_variants.py）写进来
     now = dt.datetime.now().isoformat(timespec="seconds")
     known = {r[0] for r in con.execute("select identifier from words")}
     seen, added, updated = set(), 0, 0
@@ -153,101 +250,20 @@ def main():
         d = dictinfo.get(ident) or {}
         am = audiometas.get(ident) or {}
         ex = [dict(e) for e in (examples.get(ident) or [])]
-        for e in ex:
-            if os.path.exists(os.path.join(args.audio_dir, "examples_edge", f"{e['id']}.mp3")):
-                e["audio"] = f"audio/examples_edge/{e['id']}.mp3"
-            elif os.path.exists(os.path.join(args.audio_dir, "examples", f"{e['id']}.m4a")):
-                e["audio"] = f"audio/examples/{e['id']}.m4a"
-        # 优先用 edge-tts 的音频，没有再回退到 open_jtalk
-        if os.path.exists(os.path.join(args.audio_dir, "words_edge", f"{ident}.mp3")):
-            audio = f"audio/words_edge/{ident}.mp3"
-        elif os.path.exists(os.path.join(args.audio_dir, "words", f"{ident}.m4a")):
-            audio = f"audio/words/{ident}.m4a"
-        else:
-            audio = None
-
-        # 汉字だけの見出し（アプリ内追加した詞など）は norm_headline の reading が漢字のままになるため、
-        # open_jtalk の朗読テキスト（仮名）があればそちらを読みにする
-        if am.get("text") and any('\u4e00' <= ch <= '\u9fff' for ch in reading):
-            reading = am["text"]
-        v = {
-            "identifier": ident,
-            "headline": b["headline"],
-            "reading": reading,
-            "kanji": b.get("kanji", ""),
-            "forms": jdump(forms),
-            "primary_form": forms[0] if forms else b["headline"],
-            "has_kanji": int(has_kanji),
-            "tts_text": am.get("text"),
-            "tts_source": am.get("source"),
-            "ruby": jdump(am.get("ruby")),
-            "accent": am.get("accent"),
-            "audio": audio,
-            "entry_id": d.get("entry_id"),
-            "match_kind": d.get("match"),
-            "pos_class": d.get("pos_class"),
-            "freq_rank": d.get("freq_rank"),
-            "jlpt": d.get("jlpt"),
-            "is_common": int(bool(d.get("is_common"))) if d.get("entry_id") else None,
-            "senses": jdump(d.get("senses")),
-            "jpn_defs": jdump(d.get("jpn_defs")),
-            "extras": jdump(d.get("extras")),
-            "examples": jdump(ex),
-            "status": "ok" if d.get("entry_id") else "no_dict",
-            "has_example": int(bool(ex)),
-            "has_jpn_def": int(bool(d.get("jpn_defs"))),
-            "added_at": b.get("date"),
-            "updated_at": now,
-        }
-        if ident in known:
-            updated += 1
-            sets = ", ".join(f"{c}=:{c}" for c in UPDATE_COLS)
-            # 手工归档的词保持归档；其余（自动归档过 / 恢复过）重新激活
-            con.execute(
-                f"UPDATE words SET {sets}, "
-                f"archived=(case when archive_reason in ('manual','duplicate') then 1 else 0 end), "
-                f"archive_reason=(case when archive_reason in ('manual','duplicate') then archive_reason else null end) "
-                f"WHERE identifier=:identifier", v)
-        else:
+        audio = resolve_audio(ident, ex, args.audio_dir)
+        v = word_row(b, forms, reading, has_kanji, d, am, ex, audio, now)
+        if write_word(con, v, ident in known, now):
             added += 1
-            v.update({"manual": None, "archived": 0, "archive_reason": None, "created_at": now})
-            cols = ", ".join(INSERT_COLS)
-            marks = ", ".join(f":{c}" for c in INSERT_COLS)
-            con.execute(f"INSERT INTO words ({cols}) VALUES ({marks})", v)
-            con.execute("INSERT OR IGNORE INTO cards (identifier) VALUES (?)", (ident,))
+        else:
+            updated += 1
 
-    archived = 0
-    for ident in known - seen:
-        reason = con.execute(
-            "select archive_reason from words where identifier=?", (ident,)
-        ).fetchone()[0]
-        if reason in ("manual", "restored"):
-            continue   # 用户手工归档或恢复过，不动
-        con.execute(
-            "UPDATE words SET archived=1, archive_reason='missing', updated_at=? WHERE identifier=?",
-            (now, ident),
-        )
-        archived += 1
-
+    archived = archive_missing(con, known, seen, now)
     con.execute(
         "INSERT INTO imports (ran_at,total,added,updated,archived,note) VALUES (?,?,?,?,?,?)",
         (now, len(bookmarks), added, updated, archived, None),
     )
     con.commit()
-
-    def one(sql):
-        return con.execute(sql).fetchone()[0]
-
-    q_zh = "select count(*) from words where senses not in ('[]','null') and archived=0"
-    print(f"书签 {len(bookmarks)}：新增 {added}，更新 {updated}，归档 {archived}")
-    print(f"  有中文释义 {one(q_zh)}")
-    print(f"  有日文释义 {one('select count(*) from words where has_jpn_def=1 and archived=0')}")
-    print(f"  有例句     {one('select count(*) from words where has_example=1 and archived=0')}")
-    print(f"  有单词音频 {one('select count(*) from words where audio is not null and archived=0')}")
-    print(f"  有词频     {one('select count(*) from words where freq_rank is not null and archived=0')}")
-    print(f"  未匹配     {one('select count(*) from words where status=\'no_dict\' and archived=0')}")
-    print(f"  卡片       {one('select count(*) from cards')}")
-    print(f"-> {args.db}")
+    print_import_stats(con, len(bookmarks), added, updated, archived, args.db)
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import APP_DB  # noqa: E402
+from common import APP_DB, ensure_column, jdump, jload  # noqa: E402
 from llm_judge import judge  # noqa: E402
 
 # 本地模型判：这些读音是不是同一个词的异读、主卡用哪个读音（模型优先，规则兜底）
@@ -50,23 +50,6 @@ VAR_PROMPT = """你是日语词汇专家。判断下面这几个读音是不是�
 
 def vkey(kanji, rows):
     return "var:v1:%s:%s" % (kanji, "|".join(sorted({r["reading"] for r in rows if r["reading"]})))
-
-
-def jload(s, default):
-    try:
-        return json.loads(s) if s else default
-    except Exception:
-        return default
-
-
-def jdump(x):
-    return json.dumps(x, ensure_ascii=False)
-
-
-def ensure_column(con):
-    cols = {r[1] for r in con.execute("pragma table_info(words)")}
-    if "alt_readings" not in cols:
-        con.execute("alter table words add column alt_readings text")
 
 
 def def_texts(row):
@@ -171,7 +154,7 @@ def main():
 
     con = sqlite3.connect(a.db)
     con.row_factory = sqlite3.Row
-    ensure_column(con)
+    ensure_column(con, "alt_readings")
 
     groups = {}
     for r in con.execute("select * from words where archived=0 and kanji is not null and kanji != ''"):

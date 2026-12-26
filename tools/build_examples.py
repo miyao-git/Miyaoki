@@ -8,6 +8,10 @@
   4. 打分排序，每词最多留 --max 句
 
 输出 {identifier: [{id, ja, score}]}
+
+三层缓存都在 data/build/（推送不覆盖）：匹配 ranked_cache.json（按词条签名存每词 ranked，语料哈希/
+tomoshi.db 变了整表失效）、复核 verify_cache.json（按句子+span+词性哈希）、模型判定 verdicts.json
+（llm_judge）。改了匹配/打分、复核规则分别 bump 各自的 "v1"。
 """
 import argparse
 import bz2
@@ -533,7 +537,7 @@ def main():
 
     import random
     random.seed(7)
-    for ident in random.sample(list(out), 8):
+    for ident in random.sample(list(out), min(8, len(out))):
         b = next(x for x in bookmarks if x["identifier"] == ident)
         print(f"\n[{b['headline']}] ({(dictinfo.get(ident) or {}).get('pos_class')})")
         for e in out[ident]:

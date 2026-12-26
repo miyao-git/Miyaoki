@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """公共工具：路径、见出し规范化、假名转换、词性映射。"""
+import json
 import os
 import re
 
@@ -32,6 +33,26 @@ OJT_VOICE = _first_path([os.environ.get("OPEN_JTALK_VOICE"),
 
 KANJI_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\u3005]")
 KANA_RE = re.compile(r"[\u3041-\u309f\u30a1-\u30ff\u30fc]")
+
+
+def jload(s, default):
+    """DB 里存的 JSON 文本解析：空/坏数据回 default。"""
+    try:
+        return json.loads(s) if s else default
+    except Exception:
+        return default
+
+
+def jdump(x):
+    """写进 DB 的 JSON：None 存 SQL NULL（不是字符串 \"null\"）。"""
+    return json.dumps(x, ensure_ascii=False) if x is not None else None
+
+
+def ensure_column(con, name, decl="text"):
+    """老库补列：words 表没有这列就 alter 加上。"""
+    cols = {r[1] for r in con.execute("pragma table_info(words)")}
+    if name not in cols:
+        con.execute(f"alter table words add column {name} {decl}")
 
 
 def kata2hira(s):
