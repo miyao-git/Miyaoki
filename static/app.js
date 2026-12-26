@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v62';
+const APP_VERSION = 'v63';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -239,6 +239,7 @@ function ensureDbgOverlay() {
   d.style.top = '170px';
   document.body.appendChild(d);
   const upd = () => {
+    if (!debugOn()) { d.remove(); clearInterval(dbgOverlayTimer); return; }
     const vv = window.visualViewport;
     const sheets = document.querySelectorAll('.sheet');
     const r = sheets.length ? sheets[sheets.length - 1].getBoundingClientRect() : null;
@@ -257,6 +258,8 @@ function ensureDbgOverlay() {
     window.visualViewport.addEventListener('scroll', upd);
   }
 }
+// debugPanel() 只在背词页被调用，在首页/列表页开调试时浮层不会被创建——这里自检兜底
+setInterval(() => { if (debugOn() && !document.getElementById('dbg-live')) ensureDbgOverlay(); }, 1000);
 
 /* ---------- 视图切换：学习页锁住整页滚动，其余页面正常滚动 ---------- */
 function setMode(study) {
@@ -447,6 +450,7 @@ async function viewHome() {
       taps = 0;
       const on = debugOn();
       localStorage.setItem('monokakido_debug', on ? '0' : '1');
+      if (!on) ensureDbgOverlay();
       toast(on ? 'デバッグ表示 OFF' : 'デバッグ表示 ON');
     }
   };
@@ -1546,11 +1550,11 @@ async function viewSettings() {
     <div class="card" style="margin-top:14px">
       <h2>AI（質問・修正）</h2>
       <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
-      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '********' : '未設定'}"></label>
+      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '••••••••' : '未設定'}"></label>
       <label>モデル</label>
       <div class="row">
         <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts(models.models, s.llm_model || '')}</select>
-        <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:10px">更新</button>
+        <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2">更新</button>
       </div>
       <div class="dim small" style="margin-top:10px">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
     </div>
