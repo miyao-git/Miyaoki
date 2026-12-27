@@ -324,7 +324,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .hl[data-word]:active { opacity: .55; }
 .dbg {
   position: fixed; left: 8px; top: 70px; z-index: 60; pointer-events: none;
-  background: rgba(0,0,0,.88); color: #7dff7d; border-radius: 8px; padding: 8px 10px;
+  background: rgba(0,0,0,.55); color: #7dff7d; border-radius: 8px; padding: 8px 10px;
   font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: nowrap;
 }
 
@@ -338,6 +338,8 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .chat-sheet .ask-box { margin-inline: 14px; }
 .ask-log { max-height: 46vh; overflow: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
 .chat-sheet .ask-log { flex: 1 1 auto; min-height: 0; }
+/* 对话内容溢出时上下渐进模糊（has-overflow 由 positionSheets 按 scrollHeight 切换，没溢出不糊首尾） */
+.ask-log.has-overflow { -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - 28px), transparent 100%); }
 .msg { padding: 8px 12px; border-radius: 14px; font-size: 15px; line-height: 1.6;
   white-space: pre-wrap; word-break: break-word; max-width: 88%; -webkit-user-select: text; user-select: text; }
 .msg-user { align-self: flex-end; background: #2a3550; color: #fff; }
@@ -371,7 +373,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .ask-send.busy { font-size: 0; }
 .ask-send.busy::after { margin-left: 0; width: 14px; height: 14px; border-width: 2px; }
 /* 会话历史工具行 + 列表（wireAsk 的 localStorage 历史） */
-.ask-tools { margin-top: 10px; }
+.ask-tools { flex: none; }
 .ask-tools[hidden], .ask-histlist[hidden] { display: none; }
 .ask-histlist { margin-top: 8px; max-height: 32vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; background: var(--card2); overscroll-behavior: contain; }
 .ask-histitem { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }

@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v74';
+const APP_VERSION = 'v75';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -197,36 +197,7 @@ const debugOn = () => new URLSearchParams(location.search).has('debug')
 function debugPanel() {
   if (!debugOn()) return '';
   ensureDbgOverlay();
-  const p = document.createElement('div');
-  p.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:100dvh';
-  document.body.appendChild(p);
-  const dvh = p.offsetHeight;
-  p.style.height = '100vh';
-  const vh = p.offsetHeight;
-  p.style.height = 'auto';
-  p.style.paddingBottom = 'env(safe-area-inset-bottom)';
-  const sab = parseFloat(getComputedStyle(p).paddingBottom) || 0;
-  p.style.paddingBottom = '0';
-  p.style.paddingTop = 'env(safe-area-inset-top)';
-  const sat = parseFloat(getComputedStyle(p).paddingTop) || 0;
-  p.remove();
-  const bar = document.querySelector('.bottombar');
-  const r = bar ? bar.getBoundingClientRect() : null;
-  const appEl = document.querySelector('#app');
-  const lines = [
-    `build ${APP_VERSION}`,
-    `innerHeight ${window.innerHeight}`,
-    `clientHeight ${document.documentElement.clientHeight}`,
-    `visualViewport ${window.visualViewport ? Math.round(window.visualViewport.height) + ' offY ' + Math.round(window.visualViewport.offsetTop) : '-'}`,
-    `100dvh ${dvh} / 100vh ${vh}`,
-    `safe-area top ${sat} / bottom ${sab}`,
-    `bar bottom ${r ? Math.round(r.bottom) : '-'} / top ${r ? Math.round(r.top) : '-'}`,
-    `app h ${appEl ? Math.round(appEl.getBoundingClientRect().height) : '-'}`,
-    `body h ${Math.round(document.body.getBoundingClientRect().height)}`,
-    `screen ${screen.height} dpr ${window.devicePixelRatio}`,
-    `standalone ${navigator.standalone === true}`,
-  ];
-  return `<div class="dbg">${lines.join('<br>')}</div>`;
+  return '';   // 静态面板已并入实时浮层（背词页原来两个浮层叠着显示），只保留这一处入口
 }
 
 /* 调试浮层（仅 debugOn 时存在）：实时显示可视视口/弹层 rect，键盘弹起时截图看数值定位用 */
@@ -238,15 +209,34 @@ function ensureDbgOverlay() {
   d.className = 'dbg';
   d.style.top = '170px';
   document.body.appendChild(d);
+  // 原静态面板的一次性探针（dvh/vh/safe-area）并进来，浮层里一并显示
+  const pr = document.createElement('div');
+  pr.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:100dvh';
+  document.body.appendChild(pr);
+  const dvh = pr.offsetHeight;
+  pr.style.height = '100vh';
+  const vh = pr.offsetHeight;
+  pr.style.height = 'auto';
+  pr.style.paddingBottom = 'env(safe-area-inset-bottom)';
+  const sab = Math.round(parseFloat(getComputedStyle(pr).paddingBottom) || 0);
+  pr.style.paddingBottom = '0';
+  pr.style.paddingTop = 'env(safe-area-inset-top)';
+  const satP = Math.round(parseFloat(getComputedStyle(pr).paddingTop) || 0);
+  pr.remove();
   const upd = () => {
     if (!debugOn()) { d.remove(); clearInterval(dbgOverlayTimer); return; }
     const vv = window.visualViewport;
     d.style.top = ((vv ? vv.offsetTop : 62) + 190) + 'px';   // 键盘弹起时 fixed 会被顶飞，每次刷新重锚到可视视口顶边下方
     const sheets = document.querySelectorAll('.sheet');
     const r = sheets.length ? sheets[sheets.length - 1].getBoundingClientRect() : null;
+    const barEl = document.querySelector('.bottombar');
+    const br = barEl ? barEl.getBoundingClientRect() : null;
     d.innerHTML = [
+      `build ${APP_VERSION}`,
       `vv ${vv ? Math.round(vv.height) : '-'} offY ${vv ? Math.round(vv.offsetTop) : '-'} scale ${vv ? vv.scale : '-'}`,
       `innerH ${window.innerHeight} clientH ${document.documentElement.clientHeight}`,
+      `dvh ${dvh} vh ${vh} sat ${satP} sab ${sab}`,
+      `bar ${br ? Math.round(br.top) + '..' + Math.round(br.bottom) : '-'} screen ${screen.height}`,
       `scrollY ${Math.round(window.scrollY)}`,
       `sheets ${sheets.length} rect ${r ? Math.round(r.top) + '..' + Math.round(r.bottom) + ' h' + Math.round(r.height) : '-'}`,
       `active ${document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : '-'}`,
@@ -735,7 +725,7 @@ async function back() {
 /* ⋯ メニュー：アーカイブ + AI チャット直埋め（報告は AI 経由に一本化したのでボタンは廃止） */
 function openMore(c) {
   const el = sheet(`
-    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><button class="small ghost" id="m-arch">アーカイブ</button></div>
+    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch">アーカイブ</button></div>
     <div class="dim small">${esc(c.reading)}</div>
     ${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet');
@@ -832,9 +822,15 @@ function positionSheets(predictedVvh) {
     const targetH = effKb ? effVvh + 48 : fullH - sat;
     el.style.height = (targetH + sat) + 'px';   // 往上多伸一个状态栏高盖满到屏顶（遮罩盖住状态栏区），底边不变
     el.style.top = frozenY + 'px';
-    if (el.firstElementChild) el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 56px)' : '';
+    if (el.firstElementChild) {
+      el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 56px)' : '';
+      // 聊天卡高度上限用像素实设（百分比 max-height 在 iOS 上对 flex 容器不生效，内容长了会把标题顶出屏）
+      el.firstElementChild.style.maxHeight = el.firstElementChild.classList.contains('chat-sheet') ? (targetH + sat) + 'px' : '';
+    }
     const delta = sat + targetH - el.getBoundingClientRect().bottom;
     if (Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
+    const lg = el.querySelector('.ask-log');
+    if (lg) lg.classList.toggle('has-overflow', lg.scrollHeight > lg.clientHeight + 4);   // 溢出时才给对话区上下加渐进模糊
   });
 }
 // 弹层开着时冻住页面滚动位：键盘弹起时 iOS 会平移文档（scrollY 跳变），后面的列表/词卡会跟着动——
@@ -891,11 +887,7 @@ document.addEventListener('touchmove', e => {
    入力ボックスは外枠一体型（左入力欄 + 右下の丸い送信ボタン）、
    ログは最初の送信まで畳んである。 */
 function askChatHTML() {
-  return `<div class="row ask-tools" id="ask-tools" hidden>
-      <button class="small ghost" id="ask-hist" type="button">履歴</button>
-      <button class="small ghost" id="ask-new" type="button">新しい会話</button>
-    </div>
-    <div class="ask-histlist" id="ask-histlist" hidden></div>
+  return `<div class="ask-histlist" id="ask-histlist" hidden></div>
     <div class="ask-log" id="ask-log" hidden></div>
     <div class="ask-box">
       <input id="ask-in" placeholder="AIに質問・修正の指示" autocomplete="off" enterkeyhint="send">
@@ -975,7 +967,9 @@ function wireAsk(el, c) {
     state.active = curConv.id;
     try { localStorage.setItem(storeKey, JSON.stringify(state)); } catch {}
   };
-  const tools = $('#ask-tools', el), histBtn = $('#ask-hist', el), histList = $('#ask-histlist', el);
+  const tools = $('#ask-tools', el);
+  tools.innerHTML = '<button class="small ghost" id="ask-hist" type="button">履歴</button><button class="small ghost" id="ask-new" type="button">新しい会話</button>';
+  const histBtn = $('#ask-hist', el), histList = $('#ask-histlist', el);
   const updateTools = () => {
     tools.hidden = !(msgs.length || state.convs.length > 1);
     histBtn.hidden = state.convs.length <= 1;
@@ -1116,7 +1110,7 @@ function wireAsk(el, c) {
 
 function openAsk(c, firstMsg) {
   const el = sheet(`
-    <h2>AIに質問</h2>
+    <div class="row"><h2 class="grow" style="margin:0">AIに質問</h2><div class="row ask-tools" id="ask-tools" hidden></div></div>
     <div class="dim small">${esc(c.headline || c.identifier)}${c.reading ? ' ' + esc(c.reading) : ''}</div>
     ${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet');
