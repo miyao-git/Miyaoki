@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v86';
+const APP_VERSION = 'v87';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -843,6 +843,17 @@ function positionSheets(predictedVvh) {
   sheets.forEach((el, idx) => {
     const effKb = kbOpen && idx === sheets.length - 1;
     const targetH = effKb ? effVvh + 48 : fullH - sat;
+    // 对话区收起/展开以「可见区域下边界」为基准：记下当前视口底部那行内容的位置，
+    // 缩层后让它仍贴在输入框上方（内容超过一屏时输入框上方还是原来那几句，
+    // 内容不足一屏时就是最后一条消息的底边）；展开时同理还原，不跳到底也不留在半空。
+    const lg = el.querySelector('.ask-log');
+    let anchorBottom = 0;
+    if (lg && lg.clientHeight) {
+      // 内容不足一屏时 scrollHeight 顶到 clientHeight（量不到真实内容底边），用最后一个子元素的底边兜底
+      const last = lg.lastElementChild;
+      const contentBottom = last ? last.getBoundingClientRect().bottom - lg.getBoundingClientRect().top + lg.scrollTop : lg.scrollHeight;
+      anchorBottom = Math.min(lg.scrollTop + lg.clientHeight, contentBottom);
+    }
     el.style.height = (targetH + sat) + 'px';   // 往上多伸一个状态栏高盖满到屏顶（遮罩盖住状态栏区），底边不变
     el.style.top = window.scrollY + 'px';
     if (el.firstElementChild) {
@@ -852,8 +863,13 @@ function positionSheets(predictedVvh) {
     }
     const delta = sat + targetH - el.getBoundingClientRect().bottom;
     if (Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
-    const lg = el.querySelector('.ask-log');
-    if (lg) updLogFade(lg);
+    if (lg) {
+      if (lg.clientHeight) {
+        const maxTop = Math.max(0, lg.scrollHeight - lg.clientHeight);
+        lg.scrollTop = Math.min(Math.max(anchorBottom - lg.clientHeight, 0), maxTop);
+      }
+      updLogFade(lg);
+    }
   });
 }
 if (window.visualViewport) {
