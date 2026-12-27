@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v119';
+const APP_VERSION = 'v120';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -435,11 +435,10 @@ async function viewHome() {
     </section>
     <div class="card heat-card">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
     <nav class="nav" aria-label="その他の画面">
-      <button data-go="pending">${ic('plus')}<span>補充待ち</span></button>
-      <button data-go="words">${ic('book')}<span>単語一覧</span></button>
-      <button data-go="settings">${ic('sliders')}<span>設定</span></button>
-    </nav>
-    <div class="home-spacer" aria-hidden="true"></div>`;
+      <button data-go="pending">${ic('plus')}<span>補充待ち</span>${ic('back')}</button>
+      <button data-go="words">${ic('book')}<span>単語一覧</span>${ic('back')}</button>
+      <button data-go="settings">${ic('sliders')}<span>設定</span>${ic('back')}</button>
+    </nav>`;
   $('#start').onclick = e => act(e.currentTarget, () => resumable ? resumeSession(resumable) : startSession());
   const freshBtn = $('#start-fresh');
   if (freshBtn) freshBtn.onclick = e => act(e.currentTarget, async () => {
