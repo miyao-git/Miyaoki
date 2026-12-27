@@ -1,14 +1,22 @@
 // 长按查词的回归测试：node tests/test_lookup.js
-// 前端是原生 JS 单文件、没有构建步骤，直接从 app.js 里截 segmentAt..doLookupAt 代码块测。
+// 前端是原生 JS 单文件、没有构建步骤，直接从 app.js 里截 segmentAt..contextmenu 代码块测
+// （含长按计时/系统选区清理的手势逻辑，用假 DOM + 假时钟驱动）。
 // 背景（AGENTS.md 第 17 条）：deinflectForms 对落点附近每个子串都做活用还原，
 // 会拼出真实存在的无关词（如「はます→はる」），这里的用例就是守住不让假阳性回来。
 const fs = require('fs');
 const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
+// 手势逻辑在顶层就注册监听器、读 window.getSelection，先把假 DOM 装好再 eval
+const listeners = {};
+let selRanges = 0;
+global.document = { addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); } };
+global.window = { getSelection: () => ({ get rangeCount() { return selRanges; }, removeAllRanges() { selRanges = 0; } }) };
 const a = src.indexOf('function segmentAt');
-const b = src.indexOf('function doLookupAt');
-if (a < 0 || b <= a) { console.error('FAIL: app.js 里找不到 segmentAt..doLookupAt 代码块'); process.exit(1); }
+const b = src.indexOf("document.addEventListener('contextmenu'");
+if (a < 0 || b <= a) { console.error('FAIL: app.js 里找不到 segmentAt..contextmenu 代码块'); process.exit(1); }
 eval(src.slice(a, b));
+let lookupCalls = 0;
+doLookupAt = () => { lookupCalls++; };
 
 let fail = 0;
 function check(name, ok, detail) {
@@ -43,5 +51,50 @@ for (const [inp, want] of must) {
   const miss = want.filter(w => !got.includes(w));
   check(`deinflect(${inp}) -> ${want.join('/')}`, !miss.length, got.join(','));
 }
+// 长按查词后的系统选区手柄回归（实测截图：松手后蓝点浮在查词弹层上）：iOS 有时在松手后
+// 才生成选区，所以松手后 2.5s 守候期内必须持续清选区；守候期过后要恢复正常，不能永久吞选区；
+// 守候期内开始的新长按，其清理不能被上一次的守候定时器到期关掉。
+let nowMs = 0, nextTimerId = 0;
+const timers = new Map();
+global.setTimeout = (fn, ms) => { const id = ++nextTimerId; timers.set(id, { fn, at: nowMs + ms, interval: 0 }); return id; };
+global.setInterval = (fn, ms) => { const id = ++nextTimerId; timers.set(id, { fn, at: nowMs + ms, interval: ms }); return id; };
+global.clearTimeout = id => timers.delete(id);
+global.clearInterval = id => timers.delete(id);
+function advance(ms) {
+  const end = nowMs + ms;
+  for (;;) {
+    let due = null;
+    for (const [id, t] of timers) if (t.at <= end && (!due || t.at < due.t.at)) due = { id, t };
+    if (!due) return (nowMs = end);
+    nowMs = due.t.at;
+    if (due.t.interval) due.t.at = nowMs + due.t.interval; else timers.delete(due.id);
+    due.t.fn();
+  }
+}
+const fire = (ev, arg) => (listeners[ev] || []).forEach(fn => fn(arg));
+const layerTarget = { closest: s => (s === '.layer' ? {} : null) };
+fire('pointerdown', { target: layerTarget, clientX: 0, clientY: 0 });
+advance(340);
+check('长按触发查词', lookupCalls === 1, 'calls=' + lookupCalls);
+selRanges = 1; advance(80);
+check('按住期间选区被清', selRanges === 0);
+fire('pointerup', {});
+selRanges = 1;  // 模拟 iOS 松手后才冒出来的系统选区
+fire('selectionchange', {});
+check('松手后冒出的选区被清', selRanges === 0);
+selRanges = 1; advance(80);
+check('松手后定时清选区仍在工作', selRanges === 0);
+advance(2500);
+selRanges = 1; fire('selectionchange', {});
+check('守候期过后不再吞选区', selRanges === 1);
+fire('pointerdown', { target: layerTarget, clientX: 0, clientY: 0 });
+advance(340);
+fire('pointerup', {});
+advance(2000);
+fire('pointerdown', { target: layerTarget, clientX: 0, clientY: 0 });
+advance(340);
+advance(600);  // 上一次的守候期此时已到期
+selRanges = 1; advance(80);
+check('新会话的清理不被旧定时器关掉', selRanges === 0 && lookupCalls === 3, 'calls=' + lookupCalls);
 console.log(fail ? `\n${fail} FAILURES` : '\nALL PASS');
 process.exit(fail ? 1 : 0);

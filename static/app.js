@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v83';
+const APP_VERSION = 'v84';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1591,12 +1591,13 @@ function doLookupAt(x, y) {
   openLookup(run, cands, inZh);
 }
 
-let lpTimer = null, lpXY = null, lpFired = false, lpTouchEv = null, lpClearTimer = null;
+let lpTimer = null, lpXY = null, lpFired = false, lpTouchEv = null, lpClearTimer = null, lpSession = 0;
 document.addEventListener('touchstart', e => { lpTouchEv = e; }, { passive: false });
 document.addEventListener('pointerdown', e => {
   if (!e.target.closest || !e.target.closest('.layer')) return;
   if (e.target.closest('button, a, input, textarea, select, summary, .lk')) return;
   lpFired = false;
+  lpSession++;
   lpXY = [e.clientX, e.clientY];
   clearTimeout(lpTimer);
   lpTimer = setTimeout(() => {
@@ -1619,10 +1620,20 @@ document.addEventListener('pointermove', e => {
 ['pointerup', 'pointercancel'].forEach(ev =>
   document.addEventListener(ev, () => {
     clearTimeout(lpTimer);
-    clearInterval(lpClearTimer);
-    lpClearTimer = null;
-    // 长按已触发查词时，松手瞬间再清一次选区（iOS 可能在弹层打开后才补发起选区）
-    if (lpFired) { lpFired = false; window.getSelection()?.removeAllRanges(); }
+    // 长按已触发查词后，iOS 的系统选区/手柄有时在松手之后才冒出来（实测截图），
+    // 所以松手不清定时器：再守 2.5 秒持续清选区（selectionchange 也照删），
+    // 期间有新触摸则作废这次收尾，新会话自己管。
+    if (lpFired) {
+      const my = lpSession;
+      window.getSelection()?.removeAllRanges();
+      setTimeout(() => {
+        if (my !== lpSession) return;
+        lpFired = false;
+        clearInterval(lpClearTimer);
+        lpClearTimer = null;
+        window.getSelection()?.removeAllRanges();
+      }, 2500);
+    }
   }, { passive: true }));
 document.addEventListener('contextmenu', e => {
   if (e.target.closest && e.target.closest('.layer')) e.preventDefault();
