@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v70';
+const APP_VERSION = 'v73';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -735,10 +735,8 @@ async function back() {
 /* ⋯ メニュー：アーカイブ + AI チャット直埋め（報告は AI 経由に一本化したのでボタンは廃止） */
 function openMore(c) {
   const el = sheet(`
-    <h2>${esc(c.headline)}</h2>
+    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><button class="small ghost" id="m-arch">アーカイブ</button></div>
     <div class="dim small">${esc(c.reading)}</div>
-    <button class="ghost" id="m-arch" style="width:100%;margin-top:12px">✕ アーカイブ（学習対象から外す）</button>
-    <div class="dim small" style="margin-top:8px">アーカイブした語は「単語一覧 › アーカイブ」から復元できます。学習記録は残ります。</div>
     ${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet');
   wireAsk(el, c);
@@ -893,7 +891,12 @@ document.addEventListener('touchmove', e => {
    入力ボックスは外枠一体型（左入力欄 + 右下の丸い送信ボタン）、
    ログは最初の送信まで畳んである。 */
 function askChatHTML() {
-  return `<div class="ask-log" id="ask-log" hidden></div>
+  return `<div class="row ask-tools" id="ask-tools" hidden>
+      <button class="small ghost" id="ask-hist" type="button">履歴</button>
+      <button class="small ghost" id="ask-new" type="button">新しい会話</button>
+    </div>
+    <div class="ask-histlist" id="ask-histlist" hidden></div>
+    <div class="ask-log" id="ask-log" hidden></div>
     <div class="ask-box">
       <input id="ask-in" placeholder="AIに質問・修正の指示" autocomplete="off" enterkeyhint="send">
       <button class="ask-send" id="ask-send" aria-label="送信">↑</button>
@@ -949,7 +952,6 @@ function mdHTML(text) {
 }
 
 function wireAsk(el, c) {
-  const hist = [];
   const log = $('#ask-log', el);
   const bubble = (role, text) => {
     log.hidden = false;
@@ -958,14 +960,83 @@ function wireAsk(el, c) {
     log.scrollTop = log.scrollHeight;
     return log.lastElementChild;
   };
+  // 会话历史（本机 localStorage，按单词分）：重开恢复上次对话继续问；「新しい会話」で新規、旧会话留在「履歴」里可恢复/删除。
+  // msgs=展示记录（user/ai），hist=发给模型的记录（user/assistant），恢复时由 msgs 映射。
+  const storeKey = 'mk_askhist_' + c.identifier;
+  let state = { active: null, convs: [] };
+  try { const raw = JSON.parse(localStorage.getItem(storeKey) || 'null'); if (raw && Array.isArray(raw.convs)) state = raw; } catch {}
+  let curConv = state.convs.find(v => v.id === state.active) || state.convs[state.convs.length - 1] || null;
+  if (!curConv) { curConv = { id: Date.now(), messages: [] }; state.convs.push(curConv); state.active = curConv.id; }
+  let msgs = curConv.messages;
+  let hist = msgs.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content }));
+  const saveConv = () => {
+    curConv.messages = msgs.slice(-100);
+    state.convs = state.convs.filter(v => v.id === curConv.id || v.messages.length).slice(-20);
+    state.active = curConv.id;
+    try { localStorage.setItem(storeKey, JSON.stringify(state)); } catch {}
+  };
+  const tools = $('#ask-tools', el), histBtn = $('#ask-hist', el), histList = $('#ask-histlist', el);
+  const updateTools = () => {
+    tools.hidden = !(msgs.length || state.convs.length > 1);
+    histBtn.hidden = state.convs.length <= 1;
+  };
+  const renderMsgs = () => {
+    log.innerHTML = '';
+    log.hidden = !msgs.length;
+    for (const m of msgs) {
+      if (m.role === 'user') bubble('user', m.content);
+      else bubble('ai', '').innerHTML = mdHTML(m.content);
+    }
+    log.scrollTop = log.scrollHeight;
+  };
+  const fmtDate = ts => new Date(ts).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const renderHistList = () => {
+    histList.innerHTML = state.convs.slice().reverse().map(v => {
+      const first = v.messages.find(m => m.role === 'user');
+      const snippet = first ? first.content : '（空の会話）';
+      const cls = v.id === curConv.id ? 'small ghost grow cur' : 'small ghost grow';
+      return `<div class="ask-histitem"><button class="${cls}" data-resume="${v.id}" type="button">${fmtDate(v.id)} ${esc(snippet)}</button><button class="small ghost" data-del="${v.id}" type="button">削除</button></div>`;
+    }).join('') || '<div class="dim small" style="padding:8px 0">履歴はありません</div>';
+  };
+  const activate = conv => {
+    curConv = conv; state.active = conv.id;
+    msgs = conv.messages;
+    hist = msgs.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content }));
+    renderMsgs(); saveConv(); updateTools();
+  };
+  $('#ask-new', el).onclick = () => {
+    const conv = { id: Date.now(), messages: [] };
+    state.convs.push(conv);
+    activate(conv);
+    histList.hidden = true;
+    $('#ask-in', el).focus();
+  };
+  histBtn.onclick = () => { histList.hidden = !histList.hidden; if (!histList.hidden) renderHistList(); };
+  histList.onclick = e => {
+    const del = e.target.closest('[data-del]'), res = e.target.closest('[data-resume]');
+    if (del) {
+      const id = +del.dataset.del;
+      state.convs = state.convs.filter(v => v.id !== id);
+      if (curConv.id === id) {
+        if (!state.convs.length) state.convs.push({ id: Date.now(), messages: [] });
+        activate(state.convs[state.convs.length - 1]);
+      }
+      saveConv(); renderHistList(); updateTools();
+    } else if (res) {
+      const conv = state.convs.find(v => v.id === +res.dataset.resume);
+      if (conv) { activate(conv); histList.hidden = true; $('#ask-in', el).focus(); }
+    }
+  };
+  renderMsgs();
+  updateTools();
   const send = async text => {
     // ⋯ 菜单里跟着的归档按钮（及其说明）：对话开始就收起来，不占聊天区的地方
     const arch = $('#m-arch', el);
     if (arch) {
       arch.style.display = 'none';
-      if (arch.nextElementSibling) arch.nextElementSibling.style.display = 'none';
     }
     bubble('user', text);
+    msgs.push({ role: 'user', content: text }); saveConv();
     // 等待动画：三个点轮流跳；首个增量到达时换成逐渐长出来的气泡
     log.hidden = false;
     log.insertAdjacentHTML('beforeend',
@@ -1021,11 +1092,13 @@ function wireAsk(el, c) {
         }
       }
       hist.push({ role: 'user', content: text }, { role: 'assistant', content: full });
+      msgs.push({ role: 'ai', content: full }); saveConv(); updateTools();
     } catch (err) {
       let msg = err.message;
       try { msg = JSON.parse(msg).detail || msg; } catch {}
       if (ai) { full += '\n失敗しました：' + msg; ai.innerHTML = mdHTML(full); }
       else wait.textContent = '失敗しました：' + msg;
+      msgs.push({ role: 'ai', content: ai ? full : '失敗しました：' + msg }); saveConv(); updateTools();
     }
   };
   $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
@@ -1700,7 +1773,10 @@ app.addEventListener('touchend', e => {
   if (e.target.closest('button, a, summary, details, input, textarea, select')) return;
   S.swiped = true;
   setTimeout(() => { S.swiped = false; }, 400);
-  if (dx > 0) back();   // 右スワイプ＝前の語に巻き戻す。左は当前カードのまま（回看モードは廃止）
+  if (dx > 0) {
+    if (S.done && S.done.length) back();   // 右スワイプ＝前の語に巻き戻す
+    else viewHome();   // 第一枚なら右スワイプでホームへ（子ページの右滑返回に合わせる）
+  }
 }, { passive: true });
 
 function suppressNextClick() {

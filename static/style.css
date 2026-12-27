@@ -365,3 +365,11 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 /* 圆按钮 busy 时只留转圈（默认的 ::after 会排在 ↑ 后面挤成两个） */
 .ask-send.busy { font-size: 0; }
 .ask-send.busy::after { margin-left: 0; width: 14px; height: 14px; border-width: 2px; }
+/* 会话历史工具行 + 列表（wireAsk 的 localStorage 历史） */
+.ask-tools { margin-top: 10px; justify-content: flex-end; }
+.ask-tools[hidden], .ask-histlist[hidden] { display: none; }
+.ask-histlist { margin-top: 8px; max-height: 32vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; background: var(--card2); overscroll-behavior: contain; }
+.ask-histitem { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ask-histitem:last-child { border-bottom: none; }
+.ask-histitem [data-resume] { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask-histitem [data-resume].cur { color: var(--accent); border-color: var(--accent); }
