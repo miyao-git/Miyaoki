@@ -612,6 +612,8 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .set-group label { margin-top: 14px; }
 .set-group label input { display: block; }
 .set-group input[type="number"], .set-group input[type="time"] { max-width: 180px; }
+.set-group input[type="time"] { text-align: left; }
+.set-group select.set-select { max-width: 180px; height: 48px; }
 .set-group input[type="text"], .set-group input[type="password"] { max-width: 560px; }
 .set-group input:focus, .set-group select:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 /* 設定のスイッチ（通知）：label と track で1要素に見せ、ネイティブ checkbox は透明で重ねる */
