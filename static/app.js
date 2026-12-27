@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v95';
+const APP_VERSION = 'v96';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1901,31 +1901,32 @@ async function viewSettings() {
   };
   app.innerHTML = `
     ${subTopbar('設定')}
-    <div class="card">
+    <section class="set-group">
+      <h2 class="set-title">学習ルール</h2>
       <label>1 日の新規の上限<input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"></label>
       <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
       <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
-      <div class="dim small">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。</div>
+      <div class="dim small set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。</div>
       <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
       <label>1 日の切り替わり（0–23 時）<input id="s-day" type="number" min="0" max="23" value="${s.day_start_hour}"></label>
-      <div class="dim small">この時間より前に学習した分は前日扱いになります。</div>
-    </div>
-    <div class="card" style="margin-top:14px">
-      <label>テーマカラー</label>
-      <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>`).join('')}</div>
-    </div>
-    <div class="card" style="margin-top:14px">
-      <h2>AI（質問・修正）</h2>
+      <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
+    </section>
+    <section class="set-group">
+      <h2 class="set-title">テーマカラー</h2>
+      <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<span class="theme-item${(s.theme || '') === v ? ' on' : ''}"><button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>${n}</span>`).join('')}</div>
+    </section>
+    <section class="set-group">
+      <h2 class="set-title">AI（質問・修正）</h2>
       <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
       <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
       <label>モデル</label>
       <div class="row">
         <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts(models.models, s.llm_model || '')}</select>
-        <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2">更新</button>
+        <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2">更新</button>
       </div>
-      <div class="dim small" style="margin-top:10px">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
-    </div>
-    <button class="primary" id="save" style="width:100%;margin-top:16px">保存</button>
+      <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
+    </section>
+    <button class="primary" id="save" style="width:100%;margin-top:22px;min-height:56px;border-radius:14px">保存</button>
     <div class="dim small" style="text-align:center;margin-top:14px;line-height:1.7">Miyaoki<br>build ${APP_VERSION}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
@@ -1944,6 +1945,7 @@ async function viewSettings() {
     pendingTheme = b.dataset.themeVal;
     applyTheme(pendingTheme);   // 先预览，保存后才落库（本地镜像在 viewHome 加载设置时更新）
     app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x === b));
+    app.querySelectorAll('.theme-item').forEach(x => x.classList.toggle('on', x.contains(b)));
   });
   $('#save').onclick = e => act(e.currentTarget, async () => {
     const body = {

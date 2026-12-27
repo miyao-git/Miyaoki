@@ -545,10 +545,22 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
   .msg, .ask-history { animation: none; }
   .ask-send { transition: none; }
 }
-/* 主题色色板（设置页） */
-.theme-swatches { display: flex; gap: 12px; margin-top: 10px; }
-.theme-sw { width: 40px; height: 40px; min-height: 40px; border-radius: 50%; padding: 0; border: 2px solid var(--line); flex: none; }
-.theme-sw.on { border-color: var(--fg); box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+/* 設定：厚カードではなく内容ごとのグループ。区切りは細い線1本だけ */
+.set-group { padding: 18px 2px 20px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.set-group:first-of-type { padding-top: 6px; }
+.set-title { font-size: 15px; font-weight: 650; color: var(--fg); margin: 0 0 2px; }
+.set-help { margin-top: 10px; line-height: 1.75; }
+.set-group label { margin-top: 14px; }
+.set-group label input { display: block; }
+.set-group input[type="number"] { max-width: 180px; }
+.set-group input[type="text"], .set-group input[type="password"] { max-width: 560px; }
+.set-group input:focus, .set-group select:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+/* 主题色色板（设置页）：色見本の下に名前を付け、選択中は名前も強める */
+.theme-swatches { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
+.theme-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
+.theme-item.on { color: var(--fg); font-weight: 600; }
+.theme-sw { width: 44px; height: 44px; min-height: 44px; border-radius: 50%; padding: 0; border: 2px solid var(--line); flex: none; }
+.theme-sw.on { border-color: var(--fg); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
 /* SF 风格内联图标（ic() 生成） */
 .ic { width: 20px; height: 20px; vertical-align: -4px; flex: none; }
 .big .ic { width: 44px; height: 44px; vertical-align: middle; }
