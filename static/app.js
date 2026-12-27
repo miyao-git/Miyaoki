@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v89';
+const APP_VERSION = 'v90';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -845,9 +845,9 @@ function positionSheets(predictedVvh) {
     // 最上层弹层几何按键盘行程连续渐变（kbK）：键盘全开=1、全关=0，最后 80px 收尾段才退余量，
     // 输入框全程匀速贴着键盘沿上滑。二值切换会在阈值处让输入框/对话区高度瞬间跳变（收键盘时抖一下）。
     const isTop = idx === sheets.length - 1;
-    const kbK = isTop ? Math.min(1, Math.max(0, (fullH - sat - effVvh) / 80)) : 0;
+    const kbK = isTop ? Math.min(1, Math.max(0, (fullH - effVvh) / 80)) : 0;
     const effKb = kbK > 0;
-    const targetH = isTop ? effVvh + 260 * kbK : fullH - sat;
+    const targetH = isTop ? effVvh - sat + (260 + sat) * kbK : fullH - sat;
     // 对话区收起/展开以「可见区域下边界」为基准：记下当前视口底部那行内容的位置，
     // 缩层后让它仍贴在输入框上方（内容超过一屏时输入框上方还是原来那几句，
     // 内容不足一屏时就是最后一条消息的底边）；展开时同理还原，不跳到底也不留在半空。
