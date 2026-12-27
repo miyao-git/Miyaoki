@@ -240,6 +240,27 @@ a { color: var(--accent); }
 .heat-subrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
 .heat-legend { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--dim); }
 .heat-legend i { width: 10px; height: 10px; flex: none; }   /* flex 縮小で図例が小さくならないよう固定し、実寸は fitHeatmap が合わせる */
+.heat-card i[data-day] { cursor: pointer; }
+/* 学習記録：日タップの詳細シート */
+.day-title { font-size: 17px; font-weight: 650; margin-bottom: 2px; }
+.day-hero { display: flex; align-items: baseline; justify-content: center; gap: 7px; padding: 16px 0 20px; }
+.day-hero b { font-size: 36px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.day-hero span { color: var(--dim); font-size: 13px; }
+.day-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 11px 2px; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); font-size: 14px; color: var(--dim); }
+.day-row b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.day-sec { margin: 20px 0 4px; font-size: 12px; font-weight: 600; color: var(--dim); letter-spacing: .04em; }
+.rate-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 0; }
+.rate-dot.r1 { background: var(--bad); } .rate-dot.r2 { background: var(--warn); }
+.rate-dot.r3 { background: var(--good); } .rate-dot.r4 { background: var(--accent); }
+/* 設定ページの骨架（データ取得中） */
+.set-skel { padding: 4px 2px 0; }
+.skel { height: 18px; border-radius: 8px; background: var(--card2); margin: 16px 0; width: 72%; }
+.skel.short { width: 48%; }
+.skel.skel-title { height: 20px; width: 34%; margin-top: 24px; }
+@media (prefers-reduced-motion: no-preference) {
+  .skel { animation: skelPulse 1.3s ease-in-out infinite; }
+  @keyframes skelPulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+}
 
 /* 顶部：常驻置顶，不随页面滚动。与底栏同款渐变模糊、方向相反：背景与模糊画在 ::before 上，
    内容行（8 + 36 = 44px）之下 --tfade 距离内由底色过渡到透明，模糊用 mask 同步淡出，

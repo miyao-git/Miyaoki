@@ -407,6 +407,39 @@ def home():
     }
 
 
+@app.get("/api/activity/day")
+def activity_day(date: str):
+    """某学习日的明细（热力图点格子看）：区间与首页热力图同口径，按 day_start_hour 切学习日。"""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise HTTPException(422, "日付の形式が不正です")
+    con = db()
+    s = get_settings(con)
+    y, m, d = (int(x) for x in date.split("-"))
+    try:
+        start_local = dt.datetime.now().astimezone().replace(
+            year=y, month=m, day=d, hour=s["day_start_hour"], minute=0, second=0, microsecond=0)
+    except ValueError:
+        con.close()
+        raise HTTPException(422, "日付が不正です")
+    start_iso = iso(start_local.astimezone(dt.timezone.utc))
+    end_iso = iso((start_local + dt.timedelta(days=1)).astimezone(dt.timezone.utc))
+    where = "reviewed_at>=? and reviewed_at<?"
+    args = (start_iso, end_iso)
+    distinct = con.execute(f"select count(distinct identifier) from reviews where {where}", args).fetchone()[0]
+    total = con.execute(f"select count(*) from reviews where {where}", args).fetchone()[0]
+    introduced = con.execute(
+        "select count(*) from cards where introduced_at>=? and introduced_at<?", args).fetchone()[0]
+    by_rating = {str(r[0]): r[1] for r in con.execute(
+        f"select rating, count(*) from reviews where {where} group by rating", args)}
+    by_mode = {r[0]: r[1] for r in con.execute(
+        f"select mode, count(*) from reviews where {where} group by mode", args)}
+    dur_sum, dur_n = con.execute(
+        f"select coalesce(sum(duration_ms),0), count(duration_ms) from reviews where {where}", args).fetchone()
+    con.close()
+    return {"date": date, "distinct_words": distinct, "reviews": total, "new_words": introduced,
+            "by_rating": by_rating, "by_mode": by_mode, "duration_ms": dur_sum, "duration_n": dur_n}
+
+
 @app.get("/api/session")
 def session(n: int = Query(0, ge=0, le=100), extra: bool = False):
     con = db()

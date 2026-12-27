@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v129';
+const APP_VERSION = 'v130';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -368,7 +368,7 @@ function heatmapHTML(activity, endStr, activeDays) {
       const n = byDay.get(ds) || 0;
       total += n;
       const lv = n === 0 ? 0 : n < 10 ? 1 : n < 25 ? 2 : n < 45 ? 3 : 4;
-      cells.push(`<i class="l${lv}${ds === endStr ? ' today' : ''}" style="grid-column:${w + 2};grid-row:${d + 1}" title="${ds}: ${n}語"></i>`);
+      cells.push(`<i class="l${lv}${ds === endStr ? ' today' : ''}"${n ? ` data-day="${ds}"` : ''} style="grid-column:${w + 2};grid-row:${d + 1}" title="${ds}: ${n}語"></i>`);
     }
     weeks.push({ cells: cells.join(''), monthLabel });
   }
@@ -385,7 +385,7 @@ function heatmapHTML(activity, endStr, activeDays) {
     <div class="heat-head"><span>学習記録</span><span class="dim small">直近26週・${total}語</span></div>
     <div class="heat-inner">
       <div class="heat-months">${weeks.map(w => `<span>${w.monthLabel}</span>`).join('')}</div>
-      <div class="heat-body" role="img" aria-label="直近26週で${total}語を学習">
+      <div class="heat-body" role="group" aria-label="直近26週で${total}語を学習した記録。色の付いた日をタップすると詳細">
         ${wd.map((d, i) => `<span style="grid-row:${i + 1}">${d}</span>`).join('')}
         ${weeks.map(w => w.cells).join('')}
       </div>
@@ -418,6 +418,32 @@ function fitHeatmap() {
   requestAnimationFrame(sync);   // フォント適用で幅が変わる場合に備え、次フレームでもう一度合わせる
 }
 addEventListener('resize', () => { if (S.view === 'home') fitHeatmap(); });
+
+async function openDay(date) {
+  // 先开弹层转圈、请求回来再填（同单词详情的节奏）
+  const el = sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
+  let r;
+  try { r = await api('/api/activity/day?date=' + date); }
+  catch (e) { el.remove(); return toast('読み込みに失敗：' + e.message); }
+  const [y, m, d] = date.split('-').map(Number);
+  const wd = ['日', '月', '火', '水', '木', '金', '土'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const knownModes = [['kanji', '漢字'], ['reading', '読み'], ['audio', '聴解']];
+  const modeParts = knownModes.map(([k, label]) => `${label} ${r.by_mode[k] || 0}`);
+  for (const [k, v] of Object.entries(r.by_mode)) if (!knownModes.some(([kk]) => kk === k)) modeParts.push(`${k} ${v}`);   // 旧 cloze 等の履歴タイプも落とさない
+  const modeText = modeParts.join('・');
+  const mins = Math.round((r.duration_ms || 0) / 60000);
+  const durText = r.duration_n ? (mins >= 1 ? `約 ${mins} 分` : '1 分未満') : null;
+  el.firstElementChild.innerHTML = `
+    <div class="day-title">${y}年${m}月${d}日（${wd}）</div>
+    <div class="day-hero"><b>${r.distinct_words}</b><span>語を学習</span></div>
+    <div class="day-row"><span>新しく始めた単語</span><b>${r.new_words} 語</b></div>
+    <div class="day-row"><span>復習回数</span><b>${r.reviews} 回</b></div>
+    <div class="day-row"><span>出題タイプ</span><b>${modeText}</b></div>
+    ${durText ? `<div class="day-row"><span>学習時間の目安</span><b>${durText}</b></div>` : ''}
+    <div class="day-sec">評価の内訳</div>
+    ${[[1, '忘れた', 'r1'], [2, 'むずかしい', 'r2'], [3, 'できた', 'r3'], [4, 'かんたん', 'r4']]
+      .map(([k, label, cls]) => `<div class="day-row"><span><i class="rate-dot ${cls}"></i>${label}</span><b>${r.by_rating[k] || 0} 回</b></div>`).join('')}`;
+}
 
 async function viewHome() {
   const prev = S.view;
@@ -477,6 +503,7 @@ async function viewHome() {
     await startSession();
   });
   app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  app.querySelectorAll('.heat-body i[data-day]').forEach(el => el.onclick = () => openDay(el.dataset.day));
   fitHeatmap();
   // 右滑返回の背景用にここで複製する（図例・曜日列の実寸調整が済んだ状態をキャッシュしないと、
   // 落地時に新ホームへ替わった瞬間だけ図例が大きくなったり曜日が動いたりする）
@@ -545,7 +572,7 @@ function resumeSession(snap) {
 document.addEventListener('pagehide', saveSession);
 
 async function startSession() {
-  pageLoading(true);
+  // 页面转圈不显示：调用方的按钮 busy 转圈够了（act 包裹）
   if (!S.sessionSize) {
     const h0 = await api('/api/home');
     S.sessionSize = h0.settings.session_size;
@@ -556,7 +583,7 @@ async function startSession() {
   S.prefetch = null;
   // 今天的额度用完了就无视上限再来一组
   if (!r.cards.length) r = await api(`/api/session?n=${n}&extra=1`);
-  if (!r.cards.length) { pageLoading(false); return toast('カードがありません'); }
+  if (!r.cards.length) return toast('カードがありません');
   S.cards = r.cards;
   S.i = 0;
   S.done = [];        // 已评分的卡片（返回时按此回退进度）
@@ -565,7 +592,6 @@ async function startSession() {
   S.savedLayer = 0;
   S.dueLeft = r.due_left;
   renderCard();
-  pageLoading(false);
 }
 
 function go(view) {
@@ -837,7 +863,7 @@ function viewDone() {
       ${S.done.length ? '<button id="last" class="done-back">‹ 直前の語に戻る</button>' : ''}
     </div>`;
   $('#home').onclick = () => viewHome();
-  $('#again').onclick = () => startSession();
+  $('#again').onclick = e => act(e.currentTarget, () => startSession());
   const last = $('#last');
   if (last) last.onclick = () => back();
 }
@@ -1894,11 +1920,21 @@ document.addEventListener('touchcancel', () => sheetDragEnd(false), { passive: t
 async function viewSettings() {
   S.view = 'settings';
   setMode(false);
-  pageLoading(true);
+  // 先描骨架進設定ページ（首页下方不再显示转圈），データが来たら実内容に差し替える
+  app.innerHTML = `
+    ${subTopbar('設定')}
+    <div class="set-skel" aria-hidden="true">
+      <div class="skel skel-title"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div>
+      <div class="skel skel-title"></div><div class="skel"></div><div class="skel short"></div>
+    </div>
+    <div class="pageload"><i class="spin"></i></div>`;
+  app.querySelector('[data-go]').onclick = () => viewHome();
+  playEnter('fwd');
   const [home, pushCfg] = await Promise.all([
     api('/api/home'),
     api('/api/push/config').catch(() => ({ available: false, public_key: '' })),
   ]);
+  if (S.view !== 'settings') return;   // 加载中に戻った場合は描き直さない
   // モデル一覧は表示をブロックしない：保存済みモデルだけで先に描画し、裏で取得して差し替える
   // （端点が落ちているとサーバー側で最大8秒待たされ、設定を開くたびに待たされていた）
   const fetchModels = body => api('/api/llm/models', { method: 'POST', body }).catch(() => ({ models: [] }));
@@ -2137,8 +2173,6 @@ async function viewSettings() {
     const sel = $('#s-llm-model');
     if (sel) sel.innerHTML = modelOpts(r.models, sel.value || saved.llm_model || '');
   });
-  pageLoading(false);
-  playEnter('fwd');
 }
 
 /* ---------- スワイプ：右で前の語、左で次の語。子ページでは右スワイプでホームへ戻る ----------
