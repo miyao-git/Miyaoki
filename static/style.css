@@ -151,16 +151,18 @@ button.busy::after {
 /* 単語一覧の絞り込み：「すべて」は整行の大ボタン、状態別は対応色の薄い面 */
 .wtabs { margin-bottom: 12px; }
 .wtabs button:active { transform: none; }
+/* すべても下の小ボタンと同款（accent の薄面）で、ただ整行ぶん広いだけ */
 .wtab-all {
-  width: 100%; min-height: 56px; padding: 10px 16px; border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); background: var(--card);
-  font-size: 16px; font-weight: 600; color: var(--fg);
+  --wc: var(--accent);
+  width: 100%; min-height: 54px; padding: 8px 16px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--wc) 38%, transparent);
+  background: color-mix(in srgb, var(--wc) 8%, transparent);
+  color: color-mix(in srgb, var(--wc) 82%, var(--fg));
+  font-size: 14px; font-weight: 500;
   display: flex; align-items: center; justify-content: center; gap: 10px;
 }
-.wtab-all .dim { font-size: 14px; font-variant-numeric: tabular-nums; }
-.wtab-all.on { background: var(--accent); border-color: transparent; color: #fff; }
-.wtab-all.on .dim { color: rgba(255,255,255,.78); }
-.wtab-all.on:active { background: var(--accent); opacity: .92; }
+.wtab-all .dim { color: inherit; opacity: .75; font-variant-numeric: tabular-nums; }
+.wtab-all.on { background: color-mix(in srgb, var(--wc) 20%, transparent); border-color: color-mix(in srgb, var(--wc) 62%, transparent); font-weight: 650; }
 .wtab-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .wtab-grid button {
   min-height: 54px; padding: 8px 4px; font-size: 13px; line-height: 1.5; font-weight: 500; border-radius: 999px;
@@ -598,7 +600,8 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .set-group input[type="number"] { max-width: 180px; }
 .set-group input[type="text"], .set-group input[type="password"] { max-width: 560px; }
 .set-group input:focus, .set-group select:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
-.s-status { text-align: center; color: var(--dim); font-size: 13px; line-height: 1.7; min-height: 22px; margin-top: 18px; }
+.s-status { text-align: center; color: var(--dim); font-size: 13px; line-height: 1.7; min-height: 22px; margin-top: 10px; }
+.s-status:empty { min-height: 0; margin-top: 0; }
 /* 主题色色板（设置页）：色見本の下に名前を付け、選択中は名前も強める */
 .theme-swatches { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
 .theme-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
