@@ -330,7 +330,12 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 
 /* AI 聊天（⋯ 菜单直埋 / 单独 sheet 共用）：消息流 + 外框一体型输入盒。
    chat-sheet：卡片纵向 flex，日志区自己滚，输入盒贴在卡片底部。 */
+/* 聊天卡片满宽：横向内边距归各子元素，日志滚动条才能贴到卡片右沿（=屏幕边缘）；
+   高度不超过弹层容器：键盘弹起容器变矮时卡片跟着缩（日志内部滚），标题/工具行不被顶出屏外。 */
+.sheet > .chat-sheet { padding-left: 0; padding-right: 0; max-height: 100%; }
 .chat-sheet { display: flex; flex-direction: column; }
+.chat-sheet > *:not(.ask-box) { padding-inline: 14px; }
+.chat-sheet .ask-box { margin-inline: 14px; }
 .ask-log { max-height: 46vh; overflow: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
 .chat-sheet .ask-log { flex: 1 1 auto; min-height: 0; }
 .msg { padding: 8px 12px; border-radius: 14px; font-size: 15px; line-height: 1.6;
@@ -366,7 +371,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .ask-send.busy { font-size: 0; }
 .ask-send.busy::after { margin-left: 0; width: 14px; height: 14px; border-width: 2px; }
 /* 会话历史工具行 + 列表（wireAsk 的 localStorage 历史） */
-.ask-tools { margin-top: 10px; justify-content: flex-end; }
+.ask-tools { margin-top: 10px; }
 .ask-tools[hidden], .ask-histlist[hidden] { display: none; }
 .ask-histlist { margin-top: 8px; max-height: 32vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; background: var(--card2); overscroll-behavior: contain; }
 .ask-histitem { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }

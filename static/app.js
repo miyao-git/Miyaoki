@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v73';
+const APP_VERSION = 'v74';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1231,13 +1231,14 @@ const W_TABS = [['all', 'すべて'], ['new', '未学習'], ['r1', '忘れた'],
                 ['r3', 'できた'], ['r4', 'かんたん'], ['archived', 'アーカイブ']];
 const RATING_LABEL = { 1: '忘れた', 2: 'むずかしい', 3: 'できた', 4: 'かんたん' };
 
+let wlObserver = null, wlLoading = false;
 async function viewWords(append) {
   S.view = 'words';
   setMode(false);
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
   const keepFocus = document.activeElement && document.activeElement.id === 'wq';
   const offset = append ? S.witems.length : 0;
-  pageLoading(true);
+  if (!append) pageLoading(true);   // 追加加载不弹页面转圈（底部 sentinel 自带转圈）
   const r = await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
   S.witems = append ? S.witems.concat(r.items) : r.items;
   app.innerHTML = `
@@ -1265,14 +1266,24 @@ async function viewWords(append) {
         ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">🔊</button>` : ''}
       </div>`).join('') || '<div class="dim">該当なし</div>'}
     </div>
-    ${S.witems.length < r.total ? '<button id="more" style="width:100%">もっと表示</button>' : ''}`;
+    ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}`;
 
   app.querySelector('[data-go]').onclick = () => viewHome();
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.wkind = b.dataset.kind; viewWords(); });
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play); });
   app.querySelectorAll('.wl').forEach(row => row.onclick = () => { if (S.swiped) return; openWord(row.dataset.id); });
-  const more = $('#more');
-  if (more) more.onclick = e => act(e.currentTarget, () => viewWords(true));
+  // 渐进式加载：sentinel 接近视口时自动拉下一页（rootMargin 提前量让加载在滚到前完成，不出按钮）
+  if (wlObserver) wlObserver.disconnect();
+  const sentinel = $('#wl-sentinel');
+  if (sentinel) {
+    wlObserver = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting && !wlLoading) {
+        wlLoading = true;
+        viewWords(true).catch(() => {}).finally(() => { wlLoading = false; });
+      }
+    }, { rootMargin: '800px' });
+    wlObserver.observe(sentinel);
+  }
   const input = $('#wq');
   let timer;
   // 组字期间（IME 还在选词）不能触发搜索重渲染：重渲染会换掉输入框 DOM，
@@ -1295,7 +1306,7 @@ async function viewWords(append) {
     try { input.setSelectionRange(a, b); } catch { input.setSelectionRange(input.value.length, input.value.length); }
     S.wsel = null;
   }
-  pageLoading(false);
+  if (!append) pageLoading(false);
   playEnter('fwd');
 }
 
