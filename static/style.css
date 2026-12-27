@@ -572,6 +572,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .set-group input[type="number"] { max-width: 180px; }
 .set-group input[type="text"], .set-group input[type="password"] { max-width: 560px; }
 .set-group input:focus, .set-group select:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.s-status { text-align: center; color: var(--dim); font-size: 13px; line-height: 1.7; min-height: 22px; margin-top: 18px; }
 /* 主题色色板（设置页）：色見本の下に名前を付け、選択中は名前も強める */
 .theme-swatches { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
 .theme-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }

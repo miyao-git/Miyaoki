@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v98';
+const APP_VERSION = 'v99';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1928,7 +1928,7 @@ async function viewSettings() {
       </div>
       <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
     </section>
-    <button class="primary" id="save" style="width:100%;margin-top:22px;min-height:56px;border-radius:14px">保存</button>
+    <div class="s-status" id="s-status" aria-live="polite">変更は自動で保存されます</div>
     <div class="dim small" style="text-align:center;margin-top:14px;line-height:1.7">Miyaoki<br>build ${APP_VERSION}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
@@ -1943,28 +1943,77 @@ async function viewSettings() {
     if (!r.models || !r.models.length) toast('モデル一覧を取得できませんでした');
     else toast(`モデル ${r.models.length} 件を取得しました`);
   });
+  // 自動保存：入力欄はフォーカス外れ（失焦）で、その項目だけを部分保存する。
+  // 保存は直列キューで1つずつ流す（連打しても古い値が新しい値を上書きしない）。
+  const statusEl = $('#s-status');
+  const saved = { ...s };   // 最後に保存できた値。失敗時は入力をこの値へ戻す
+  let saveChain = Promise.resolve();
+  const setStatus = m => { if (statusEl) statusEl.textContent = m; };
+  function persist(patch, revert) {
+    setStatus('保存中…');
+    saveChain = saveChain.then(async () => {
+      try {
+        const r = await api('/api/settings', { method: 'POST', body: patch });
+        Object.assign(saved, r.settings || {});
+        setStatus('保存しました');
+        return r;
+      } catch (e) {
+        setStatus('保存に失敗しました');
+        if (revert) revert();
+        toast('保存に失敗：' + e.message);
+      }
+    });
+    return saveChain;
+  }
+  // 数値項目：空欄・範囲外は保存せず、前回の値に戻す（サーバー側の検証と同じ範囲）
+  [['#s-new', 'new_per_day'], ['#s-rev', 'review_cap'], ['#s-size', 'session_size'],
+   ['#s-ret', 'desired_retention'], ['#s-day', 'day_start_hour']].forEach(([sel, key]) => {
+    const el = $(sel);
+    el.addEventListener('focusout', () => {
+      const raw = el.value.trim();
+      const val = key === 'desired_retention' ? parseFloat(raw) : parseInt(raw, 10);
+      if (!raw || Number.isNaN(val) || val < +el.min || val > +el.max) {
+        el.value = saved[key];
+        setStatus('範囲外の値は保存されません');
+        return;
+      }
+      if (val === saved[key]) return;
+      el.value = val;
+      persist({ [key]: val }, () => { el.value = saved[key]; });
+    });
+  });
+  // URL は失焦で、モデルは選択確定（change）で保存
+  $('#s-llm-url').addEventListener('focusout', e => {
+    const v = e.target.value.trim();
+    if (v === (saved.llm_url || '')) return;
+    persist({ llm_url: v }, () => { e.target.value = saved.llm_url || ''; });
+  });
+  $('#s-llm-model').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v === (saved.llm_model || '')) return;
+    persist({ llm_model: v }, () => { e.target.value = saved.llm_model || ''; });
+  });
+  // キーは空欄では送らない（＝保持现状）。保存できたら入力欄を空に戻し「設定済み」表示にする
+  $('#s-llm-key').addEventListener('focusout', e => {
+    const v = e.target.value.trim();
+    if (!v) return;
+    persist({ llm_key: v }).then(r => {   // 失敗時は入力を残し、再タップで再試行できるようにする
+      if (r) { e.target.value = ''; e.target.placeholder = '•'.repeat(24); }
+    });
+  });
+  // テーマはクリック即プレビュー＋即保存。失敗時はプレビュー前のテーマに戻す
   app.querySelectorAll('.theme-sw').forEach(b => b.onclick = () => {
     pendingTheme = b.dataset.themeVal;
-    applyTheme(pendingTheme);   // 先预览，保存后才落库（本地镜像在 viewHome 加载设置时更新）
+    applyTheme(pendingTheme);
     app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x === b));
     app.querySelectorAll('.theme-item').forEach(x => x.classList.toggle('on', x.contains(b)));
-  });
-  $('#save').onclick = e => act(e.currentTarget, async () => {
-    const body = {
-      new_per_day: +$('#s-new').value,
-      review_cap: +$('#s-rev').value,
-      session_size: +$('#s-size').value,
-      desired_retention: +$('#s-ret').value,
-      day_start_hour: +$('#s-day').value,
-      llm_url: $('#s-llm-url').value.trim(),
-      llm_model: $('#s-llm-model').value.trim(),
-      theme: pendingTheme,
-    };
-    const key = $('#s-llm-key').value.trim();
-    if (key) body.llm_key = key;   // 空欄 = 保持现状，不会把已存的 key 抹掉
-    await api('/api/settings', { method: 'POST', body });
-    toast('保存しました');
-    viewHome();
+    if (pendingTheme === (saved.theme || '')) return;
+    persist({ theme: pendingTheme }, () => {
+      pendingTheme = saved.theme || '';
+      applyTheme(pendingTheme);
+      app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x.dataset.themeVal === pendingTheme));
+      app.querySelectorAll('.theme-item').forEach(x => x.classList.toggle('on', x.querySelector('.theme-sw')?.dataset.themeVal === pendingTheme));
+    });
   });
   pageLoading(false);
   playEnter('fwd');
