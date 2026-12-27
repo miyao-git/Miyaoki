@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v94';
+const APP_VERSION = 'v95';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1335,7 +1335,7 @@ async function viewFeedback() {
   const r = await api('/api/feedback?resolved=0');
   app.innerHTML = `
     ${subTopbar('報告')}
-    <div class="card">${r.items.length ? r.items.map(it => `
+    <div class="list">${r.items.length ? r.items.map(it => `
       <div class="item">
         <div class="hl" data-word="${esc(it.identifier)}">${esc(it.headline || it.identifier)} ›</div>
         <div class="dim small">${esc(it.layer || '')} · ${esc((it.created_at || '').slice(0, 16).replace('T', ' '))}</div>
@@ -1345,7 +1345,7 @@ async function viewFeedback() {
           <button class="small" data-ask="${it.id}">AIに修正</button>
           <button class="small" data-resolve="${it.id}">解決済み</button>
         </div>
-      </div>`).join('') : '<div class="dim">未処理の報告はありません</div>'}
+      </div>`).join('') : '<div class="empty-state">未処理の報告はありません</div>'}
     </div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   // 词条可点开词卡详情（跟単語一覧一样，里面也能 💬 问 AI）
@@ -1376,7 +1376,7 @@ async function viewPending(kind) {
       <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}">例文なし</button>
     </div>
     <div class="dim small" style="margin-bottom:8px">全 ${r.total} 件</div>
-    <div class="card">${r.items.map(it => `
+    <div class="list">${r.items.map(it => `
       <div class="item">
         <div class="hl" data-open="${it.identifier}">${esc(it.headline)}</div>
         <div class="dim small">${esc(it.reading)} ${it.fb ? `· 報告 ${it.fb} 件` : ''}</div>
@@ -1385,7 +1385,7 @@ async function viewPending(kind) {
           <a class="btn small" href="${esc(it.monokakido)}">物書堂で調べる</a>
           <button class="small" data-edit="${it.identifier}">内容を追加</button>
         </div>
-      </div>`).join('') || '<div class="dim">なし</div>'}
+      </div>`).join('') || '<div class="empty-state">なし</div>'}
     </div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => viewPending(b.dataset.kind));
@@ -1450,7 +1450,7 @@ async function viewWords(append) {
     <div class="tabs">${W_TABS.map(([k, label]) =>
       `<button data-kind="${k}" class="${k === S.wkind ? 'on' : ''}">${label}<br><span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
     <div class="dim small" style="margin-bottom:8px">${r.total} 件</div>
-    <div class="card">${S.witems.map(it => `
+    <div class="list">${S.witems.map(it => `
       <div class="wl" data-id="${it.identifier}">
         <div class="main">
           <div class="hl">${esc(it.headline)}</div>
@@ -1467,7 +1467,7 @@ async function viewWords(append) {
           </div>
         </div>
         ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">${ic('speaker')}</button>` : ''}
-      </div>`).join('') || '<div class="dim">該当なし</div>'}
+      </div>`).join('') || '<div class="empty-state">該当なし</div>'}
     </div>
     ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}`;
 
@@ -1529,9 +1529,9 @@ async function openWord(identifier) {
     (k === 'jpn' && c.jpn_defs.length) ||
     (k === 'zh' && c.senses.length));
   el.firstElementChild.innerHTML = `
-    <div class="row" style="margin-bottom:12px">
-      <div class="grow"><b>${esc(c.headline)}</b></div>
-      <button class="small ghost" id="w-ask" aria-label="AIに質問">${ic('chat')}</button>
+    <div class="row" style="margin-bottom:8px">
+      <div class="grow sheet-title">${esc(c.headline)}</div>
+      <button class="chat-icon" id="w-ask" aria-label="AIに質問" title="AIに質問">${ic('chat')}</button>
     </div>
     ${keys.map(k => layerHTML(c, k)).join('')}
     <div class="row" style="margin-top:6px">
@@ -1595,7 +1595,7 @@ async function openLookup(run, cands, mention) {
   const best = items.length ? items[0].q : run;
   el.firstElementChild.innerHTML = `
     <div class="row" style="margin-bottom:8px">
-      <h2 class="grow" style="margin:0">「${esc(run)}」</h2>
+      <h2 class="grow sheet-title" style="margin:0">「${esc(run)}」</h2>
     </div>
     ${items.length ? items.map(it => `
       <div class="wl" data-id="${esc(it.identifier)}">
@@ -1609,7 +1609,7 @@ async function openLookup(run, cands, mention) {
           </div>
         </div>
       </div>`).join('')
-      : '<div class="dim small">単語帳にはまだ登録されていません。</div>'}
+      : '<div class="empty-state" style="padding:24px 8px 8px">単語帳にはまだ登録されていません。</div>'}
     <div class="row" style="margin-top:12px">
       <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(best)}">物書堂で調べる</a>
       ${items.length ? '' : '<button class="small grow primary" id="lk-add">単語帳に追加</button>'}

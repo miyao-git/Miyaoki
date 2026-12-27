@@ -142,11 +142,14 @@ button.busy::after {
 .today > div + div { border-left: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .today b { display: block; font-size: 32px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .today span { color: var(--dim); font-size: 12px; letter-spacing: .04em; }
-.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.tabs button { flex: 1 1 calc(33.333% - 8px); min-height: 46px; padding: 6px 4px; font-size: 13px; }
-.tabs button.on { border-color: var(--accent); color: var(--accent); }
-.chip { display: inline-block; font-size: 12px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
-.chip.mode { color: var(--accent); border-color: var(--accent); }
+/* 筛选是安静的胶囊排：未选弱化、选中用浅 accent 面，数量仍可扫读 */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.tabs button { flex: 1 1 calc(33.333% - 6px); min-height: 48px; padding: 7px 4px; font-size: 13px; line-height: 1.45; border: 0; border-radius: 999px; background: transparent; color: var(--dim); font-weight: 500; }
+.tabs button:active { transform: none; background: var(--card2); }
+.tabs button.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--fg); font-weight: 600; }
+.tabs button.on .dim { color: var(--accent); }
+.chip { display: inline-block; font-size: 12px; line-height: 1.5; color: var(--dim); background: color-mix(in srgb, var(--card2) 65%, transparent); border: 1px solid transparent; border-radius: 999px; padding: 2px 9px; }
+.chip.mode { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: transparent; }
 .dim { color: var(--dim); }
 .small { font-size: 13px; }
 a { color: var(--accent); }
@@ -220,6 +223,7 @@ a { color: var(--accent); }
   mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), transparent calc(var(--sext) + 44px + var(--tfade)));
 }
 .topbar button, .topbar .btn, .topbar a { pointer-events: auto; }
+.topbar h1 { flex: 1; min-width: 0; font-size: 20px; }
 .progress { flex: 1; height: 6px; background: var(--card2); border-radius: 3px; overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--accent); }
 
@@ -314,6 +318,10 @@ summary { cursor: pointer; color: var(--dim); }
 html.standalone .sheet { position: absolute; left: 0; right: 0; top: 0; bottom: auto; height: 100vh; }
 .sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto;
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+/* 弹层内层：外框已是面，内层卡片只用留白分组，不再套一层边框（学习页的层不在弹层里，不受影响） */
+.sheet .card.layer { background: transparent; border: 0; padding: 12px 2px; margin-bottom: 0; border-radius: 0; }
+.sheet .card.layer + .card.layer { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.sheet-title { font-size: 20px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
 textarea, input, select {
   width: 100%; font: inherit; color: var(--fg); background: var(--card2);
   border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 6px;
@@ -324,21 +332,29 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 #toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); background: #000c; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; }
 #toast.on { opacity: 1; }
 
-/* 単語一覧 */
+/* 単語一覧・報告・補充待ち：連続した一覧。外枠のカードは置かず、必要な細い区切りだけ残す */
+.list { padding: 0 2px; }
+.empty-state { padding: 40px 16px; text-align: center; color: var(--dim); font-size: 14px; line-height: 1.8; }
 .search { margin-bottom: 10px; }
-.search input { margin-top: 0; }
-.wl { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.search input { margin-top: 0; height: 48px; border-radius: 999px; padding: 10px 18px; border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.wl { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .wl:last-child { border-bottom: none; }
 .wl .main { flex: 1; min-width: 0; }
-.wl .hl { font-size: 17px; font-weight: 600; }
-.wl .rd { font-size: 13px; color: var(--dim); }
-.wl .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.wl .hl { font-size: 17px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.wl .rd { font-size: 13px; color: var(--dim); margin-top: 1px; }
+.wl .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.wl button[data-play], .item button[data-play] { flex: none; width: 38px; height: 38px; min-height: 38px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); }
+.wl button[data-play]:active, .item button[data-play]:active { background: var(--card2); transform: none; }
+.wl button[data-play] .ic, .item button[data-play] .ic { vertical-align: middle; }
 .chip.rated { color: var(--fg); }
 .chip.r1 { border-color: var(--bad); }
 .chip.r2 { border-color: var(--warn); }
 .chip.r3 { border-color: var(--good); }
 .chip.r4 { border-color: var(--accent); }
-.item { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.item { border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); padding: 14px 2px; }
+.item .btn.small, .item button.small { border-color: color-mix(in srgb, var(--line) 65%, transparent); background: transparent; }
+.item .btn.small:active, .item button.small:active { background: var(--card2); }
 .item:last-child { border-bottom: none; }
 .item .hl { font-size: 18px; font-weight: 600; }
 /* 報告列表的词条行：点开词卡详情（› 是提示） */
