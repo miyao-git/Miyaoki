@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v136';
+const APP_VERSION = 'v137';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1477,11 +1477,13 @@ async function viewPending(kind, append) {
 function openManual(it) {
   const m = it.manual || {};
   const join = k => (m[k] || []).map(x => x.zh ? x.zh.join('；') : (x.text || x.ja || '')).join('\n');
+  // 只缺例句的词（status=ok、已有词典释义）只显示例文框，不再让用户填中日释义（留空本来也不覆盖）
+  const needDef = it.status !== 'ok';
   const el = sheet(`
     <h2>内容を追加</h2>
     <div class="dim small">${esc(it.headline)}</div>
-    <label>中国語の意味（1 行 1 件）<textarea id="m-zh">${esc(join('senses'))}</textarea></label>
-    <label>日本語の意味（1 行 1 件）<textarea id="m-jpn">${esc(join('jpn_defs'))}</textarea></label>
+    ${needDef ? `<label>中国語の意味（1 行 1 件）<textarea id="m-zh">${esc(join('senses'))}</textarea></label>
+    <label>日本語の意味（1 行 1 件）<textarea id="m-jpn">${esc(join('jpn_defs'))}</textarea></label>` : ''}
     <label>例文（1 行 1 件）<textarea id="m-ex">${esc(join('examples'))}</textarea></label>
     <div class="row" style="margin-top:14px">
       <button class="grow ghost" id="m-cancel">キャンセル</button>
@@ -1494,8 +1496,8 @@ function openManual(it) {
       method: 'POST',
       body: {
         identifier: it.identifier,
-        senses: lines($('#m-zh', el).value),
-        jpn_defs: lines($('#m-jpn', el).value),
+        senses: lines($('#m-zh', el)?.value || ''),
+        jpn_defs: lines($('#m-jpn', el)?.value || ''),
         examples: lines($('#m-ex', el).value),
       },
     });
