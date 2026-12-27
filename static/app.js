@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v150';
+const APP_VERSION = 'v151';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -2255,15 +2255,17 @@ function filterTarget(step) {
   const idx = order.indexOf(cur);
   return idx >= 0 ? (order[idx + step] || null) : null;
 }
+let tabFillCache = null;
 function paintTabFills(p, curKind, tgtKind, step) {
   // 着色は相邻辺に锚く：旧ボタンはその辺を残して退色、新ボタンはその辺から着色（間は涂らない）
   const fillBg = S.view === 'words'
     ? 'color-mix(in srgb, var(--wc) 20%, var(--card))'
     : 'color-mix(in srgb, var(--accent) 16%, var(--card))';
   const baseBg = S.view === 'words' ? 'color-mix(in srgb, var(--wc) 8%, var(--card))' : 'var(--card)';   // 未選択時の浅い底色（退色・着色の途中もこれを表示）
-  document.querySelectorAll('.filter-tabs.has-ind button[data-kind]').forEach(b => {
-    const k = b.dataset.kind;
-    const f = b.querySelector('.ht-fill');
+  if (!tabFillCache || !tabFillCache.length || !document.contains(tabFillCache[0].b)) {
+    tabFillCache = [...document.querySelectorAll('.filter-tabs.has-ind button[data-kind]')].map(b => ({ b, k: b.dataset.kind, f: b.querySelector('.ht-fill') }));
+  }
+  for (const { b, k, f } of tabFillCache) {
     if (k === curKind) {
       b.style.background = baseBg;   // 浅い底色に戻し、その上に強い色の fill を残す（退色が見える）
       if (f) {
@@ -2281,7 +2283,7 @@ function paintTabFills(p, curKind, tgtKind, step) {
       }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
     } else if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; b.style.color = ''; }
-  });
+  }
 }
 function updateTabPaint() {
   if (!sw) return;
@@ -2322,10 +2324,14 @@ function startPeekPrefetch() {
   touch.peekKind = target; touch.peekData = null;
   const peek = $('#pager-peek'); if (peek) peek.hidden = true;
   if (!target) return;
-  // 目標タブがバー外なら先に入れる（胶囊の終点が画面内にあること）
+  // 目標タブがバー外なら最小限だけ入れる（中央揃えはドラッグ中にボタン列を跳ばせる）
   const tabs = $('.filter-tabs.has-ind');
   const btn = tabs && tabs.querySelector(`button[data-kind="${target}"]`);
-  if (tabs && btn) tabs.scrollLeft = Math.min(Math.max(tabs.scrollLeft, btn.offsetLeft - (tabs.clientWidth - btn.offsetWidth) / 2), tabs.scrollWidth - tabs.clientWidth);
+  if (tabs && btn) {
+    const tr = tabs.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
+    else if (br.left < tr.left + 14) tabs.scrollLeft -= tr.left + 14 - br.left;
+  }
   touch.peekPromise = (async () => {
     try {
       const data = S.view === 'words'
@@ -2359,6 +2365,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
   // 不先清着色再渲染：旧 DOM 的完成态直接由新 DOM 的选中态接替（清了会闪一下再重着色）
   if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }
   else await viewPending(next, false, data);
+  document.body.classList.remove('swiping');
 }
 
 const SUB_VIEWS = ['pending', 'words', 'settings', 'activity'];
@@ -2388,6 +2395,7 @@ app.addEventListener('touchmove', e => {
       strip.style.transition = 'none';
       strip.style.transform = `translate3d(${sw.dx}px,0,0)`;
       sw.following = true;
+      document.body.classList.add('swiping');   // 滑り中は背景ぼかしを止める（每帧の再ぼかしが卡の主因）
       updateTabPaint();
     }
     return;
@@ -2537,24 +2545,23 @@ function resetAppDrag() {
   setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; hideHomeBehind(); clearDragCover(); } }, 300);
 }
 function snapFollowBack(touch) {
-  // 分页条回弹（过冲）＋着色退回原按钮；邻页在动画结束后藏起
+  // 分页条回弹（过冲）＋着色退回原ボタン；端では目標が無くても着色だけ戻す
   const strip = $('#pager-strip');
   if (strip) {
     strip.style.transition = 'transform .38s cubic-bezier(.34,1.45,.64,1)';
     strip.style.transform = '';
     setTimeout(() => {
       strip.style.transition = '';
+      document.body.classList.remove('swiping');
       const pk = $('#pager-peek');
       if (pk && (!sw || !sw.following)) pk.hidden = true;
     }, 400);
   }
   const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
-  const tgtKind = touch ? touch.peekKind : null;
-  if (tgtKind && tgtKind !== curKind) {
-    const stripW = strip ? strip.clientWidth : innerWidth;
-    const p0 = touch ? Math.min(1, Math.abs(touch.dx) / Math.max(1, stripW)) : 0;
-    tweenTabPaint(curKind, tgtKind, p0, 0).then(clearTabPaint);
-  }
+  const stripW = strip ? strip.clientWidth : innerWidth;
+  const p0 = touch ? Math.min(1, Math.abs(touch.dx) / Math.max(1, stripW)) : 0;
+  if (p0 > 0) tweenTabPaint(curKind, touch ? touch.peekKind : null, p0, 0, touch && touch.dx < 0 ? 1 : -1).then(clearTabPaint);
+  else document.body.classList.remove('swiping');
 }
 function swipeBackHome() {
   if (swipingBack) return;
