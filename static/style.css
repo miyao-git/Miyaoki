@@ -197,8 +197,8 @@ a { color: var(--accent); }
   background: var(--card); border: 1px solid var(--line); border-radius: 16px;
   box-shadow: 0 8px 24px rgb(0 0 0 / .18);
 }
-/* standalone の fixed 底辺はレイアウトビューポート基準（状態欄分だけ上にずれる）ため --sat を差し引く */
-html.standalone .nav { bottom: calc(8px + var(--sab) - var(--sat)); }
+/* standalone の fixed はレイアウトビューポート（894）の底辺で切れるため、負の底辺は使わずそこに貼る（v118 で切れた） */
+html.standalone .nav { bottom: 6px; }
 .nav button {
   flex: 1; display: flex; align-items: center; justify-content: center;
   gap: 6px; height: 44px; padding: 4px 2px; border: 0; border-radius: 11px;
