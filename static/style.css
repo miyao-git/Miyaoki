@@ -343,67 +343,169 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
   font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: nowrap;
 }
 
-/* AI 聊天（⋯ 菜单直埋 / 单独 sheet 共用）：消息流 + 外框一体型输入盒。
-   chat-sheet：卡片纵向 flex，日志区自己滚，输入盒贴在卡片底部。 */
-/* 聊天卡片满宽：横向内边距归各子元素，日志滚动条才能贴到卡片右沿（=屏幕边缘）；
-   高度不超过弹层容器：键盘弹起容器变矮时卡片跟着缩（日志内部滚），标题/工具行不被顶出屏外。 */
-.sheet > .chat-sheet { padding-left: 0; padding-right: 0; max-height: 100%; }
-/* 全屏对话页（不再是底部卡片）：占满弹层容器，键盘问题只剩容器高度一个变量 */
-.sheet > .chat-full { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; padding-top: calc(16px + var(--sat)); }
-.sheet > .chat-full .ask-log { max-height: none; }   /* 全屏时日志撑满剩余高度（基础规则的 46vh 上限会让输入框浮在半路） */
+/* AI チャット：全画面アプリシェル。ヘッダーと入力欄は固定し、本文だけをスクロールさせる。 */
+.sheet > .chat-sheet {
+  padding-left: 0; padding-right: 0; max-height: 100%; overflow: hidden;
+  background: var(--bg);
+}
+.sheet > .chat-full {
+  width: 100%; max-width: none; height: 100%; max-height: none;
+  border-radius: 0; padding-top: 0;
+}
 .chat-sheet { display: flex; flex-direction: column; }
-.chat-sheet > *:not(.ask-box) { padding-inline: 14px; }
-.chat-sheet .ask-box { margin-inline: 14px; }
-.ask-log { max-height: 46vh; overflow: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
-.chat-sheet .ask-log { flex: 1 1 auto; min-height: 0; }
-/* 对话内容在某侧被切断时才在那侧渐进模糊（f-top/f-bot 由 updLogFade 按滚动位置切换，滚到顶/底不糊首尾） */
+.chat-header {
+  flex: none; display: flex; align-items: center; gap: 12px;
+  min-height: calc(70px + var(--sat)); padding: calc(10px + var(--sat)) 10px 10px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, var(--card));
+}
+.chat-heading { flex: 1; min-width: 0; }
+.chat-eyebrow {
+  margin-bottom: 1px; color: var(--accent); font-size: 10px; font-weight: 700;
+  line-height: 1.4; letter-spacing: .09em;
+}
+.chat-heading h2 {
+  display: flex; align-items: baseline; gap: 8px; margin: 0;
+  color: var(--fg); font-size: 20px; font-weight: 650; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chat-heading h2 span { flex: none; color: var(--dim); font-size: 12px; font-weight: 400; }
+.chat-actions, .ask-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+.chat-icon {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 38px; height: 38px; min-height: 38px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--dim);
+}
+.chat-icon:active { background: var(--card2); transform: scale(.94); }
+.chat-icon:disabled { opacity: .35; }
+.chat-icon .ic { width: 19px; height: 19px; vertical-align: middle; }
+.ask-body { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
+.ask-log[hidden], .ask-empty[hidden], .ask-history[hidden], .ask-tools[hidden], .chat-icon[hidden] { display: none; }
+.ask-log {
+  width: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 18px max(14px, calc((100% - 780px) / 2)) 24px;
+  overscroll-behavior: contain; scrollbar-width: thin;
+}
+/* 对话内容在某侧被切断时才在那侧渐进模糊（f-top/f-bot 由 updLogFade 按滚动位置切换）。 */
 .ask-log.f-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 28px, black 100%); mask-image: linear-gradient(to bottom, transparent 0, black 28px, black 100%); }
 .ask-log.f-bot { -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, black 0, black calc(100% - 28px), transparent 100%); }
 .ask-log.f-top.f-bot { -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - 28px), transparent 100%); }
-.msg { padding: 8px 12px; border-radius: 14px; font-size: 15px; line-height: 1.6;
-  white-space: pre-wrap; word-break: break-word; max-width: 88%; -webkit-user-select: text; user-select: text; }
-.msg-user { align-self: flex-end; background: #2a3550; color: #fff; }
-.msg-ai { align-self: flex-start; background: var(--card2); }
+.ask-empty {
+  align-self: center; width: 100%; max-width: 460px; margin: auto;
+  padding: 28px 24px 54px; text-align: center;
+}
+.ask-empty-mark {
+  display: flex; align-items: center; justify-content: center;
+  width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 18px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.ask-empty-mark .ic { width: 27px; height: 27px; vertical-align: middle; }
+.ask-empty h3 { margin: 0 0 8px; font-size: 20px; line-height: 1.5; }
+.ask-empty p { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.8; }
+.ask-suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 24px; }
+.ask-suggestions button {
+  min-height: 38px; padding: 7px 13px; border-radius: 999px;
+  border-color: color-mix(in srgb, var(--line) 80%, transparent); background: var(--card);
+  color: var(--fg); font-size: 13px;
+}
+.msg {
+  max-width: 84%; padding: 9px 13px; border: 1px solid transparent; border-radius: 18px;
+  font-size: 15px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+  -webkit-user-select: text; user-select: text; animation: msgIn .18s ease-out;
+}
+.msg-user {
+  align-self: flex-end; border-bottom-right-radius: 6px;
+  background: var(--accent); color: #fff;
+}
+.msg-ai {
+  align-self: flex-start; border-bottom-left-radius: 6px;
+  border-color: color-mix(in srgb, var(--line) 72%, transparent); background: var(--card);
+}
+.msg-error { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+@keyframes msgIn { from { opacity: 0; transform: translateY(4px); } }
 /* AI 气泡里的迷你 markdown（mdHTML 生成） */
-.msg p { margin: 0 0 .45em; }
+.msg p { margin: 0 0 .55em; }
 .msg p:last-child, .msg ul:last-child, .msg ol:last-child, .msg blockquote:last-child { margin-bottom: 0; }
-.msg ul, .msg ol { margin: .25em 0 .45em; padding-left: 1.25em; }
-.msg li { margin: .18em 0; }
-.msg .md-h { font-weight: 700; margin: .55em 0 .3em; }
+.msg ul, .msg ol { margin: .3em 0 .55em; padding-left: 1.3em; }
+.msg li { margin: .2em 0; }
+.msg .md-h { font-weight: 700; margin: .65em 0 .35em; }
 .msg .md-h:first-child { margin-top: 0; }
-.msg blockquote { margin: .3em 0 .45em; padding-left: .7em; border-left: 3px solid var(--line); color: var(--dim); }
+.msg blockquote { margin: .35em 0 .55em; padding-left: .75em; border-left: 3px solid var(--line); color: var(--dim); }
 .msg code { background: rgba(127,127,127,.18); border-radius: 5px; padding: .05em .35em; font-size: .9em; font-family: ui-monospace, monospace; }
 .msg a { color: var(--accent); }
-.msg hr { border: none; border-top: 1px solid var(--line); margin: .6em 0; }
-/* 等待动画：三个点轮流跳（错峰 0.2s） */
-/* 高度对齐一行文本（15px×1.6 + 上下 padding 16 = 40px），免得文字到达时气泡跳高 */
-.msg-typing { display: inline-flex; gap: 5px; align-items: center; min-height: 40px; }
-.msg-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); animation: typing 1.2s ease-in-out infinite; }
+.msg-user a { color: inherit; }
+.msg hr { border: none; border-top: 1px solid var(--line); margin: .65em 0; }
+.msg-typing { display: inline-flex; gap: 5px; align-items: center; min-height: 44px; min-width: 58px; }
+.msg-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); animation: typing 1.2s ease-in-out infinite; }
 .msg-typing i:nth-child(2) { animation-delay: .2s; }
 .msg-typing i:nth-child(3) { animation-delay: .4s; }
 @keyframes typing { 0%, 60%, 100% { opacity: .25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
-.ask-box { display: flex; align-items: center; gap: 8px; background: var(--card2);
-  border: 1px solid var(--line); border-radius: 22px; padding: 6px 6px 6px 14px; margin-top: 12px; }
-.ask-box input { flex: 1; min-width: 0; margin-top: 0; background: transparent; border: none; color: var(--fg); }
+.ask-box {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  width: calc(100% - 28px); max-width: 752px; min-height: 52px;
+  margin: 10px auto 0; padding: 5px 5px 5px 16px;
+  border: 1px solid var(--line); border-radius: 26px; background: var(--card);
+  box-shadow: 0 6px 24px rgba(0,0,0,.12);
+}
+.ask-box:focus-within { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); }
+.ask-box input {
+  flex: 1; min-width: 0; height: 40px; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: transparent; color: var(--fg); font-size: 16px;
+}
 .ask-box input::placeholder { color: var(--dim); }
 .ask-box input:focus { outline: none; }
-.ask-send { flex: none; width: 38px; height: 38px; min-height: 38px; padding: 0; border: none;
-  border-radius: 50%; background: var(--line); border-color: transparent; color: var(--dim);
-  background: color-mix(in srgb, var(--accent) 30%, var(--card2)); color: color-mix(in srgb, var(--accent) 55%, var(--card2));
-  font-size: 19px; line-height: 1; display: flex; align-items: center; justify-content: center; }
-/* 输入框有字才切主题色实心（没字是浅色主题色，明示不可发送） */
+.ask-send {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 40px; height: 40px; min-height: 40px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 22%, var(--card));
+  color: color-mix(in srgb, var(--accent) 70%, var(--dim));
+  transition: background .15s, color .15s, transform .15s;
+}
+.ask-send .ic { width: 20px; height: 20px; vertical-align: middle; }
 .ask-box.has-text .ask-send { background: var(--accent); color: #fff; }
-/* 圆按钮 busy 时只留转圈（默认的 ::after 会排在 ↑ 后面挤成两个） */
-.ask-send.busy { font-size: 0; }
-.ask-send.busy::after { margin-left: 0; width: 14px; height: 14px; border-width: 2px; }
-/* 会话历史工具行 + 列表（wireAsk 的 localStorage 历史） */
-.ask-tools { flex: none; }
-.ask-tools[hidden], .ask-histlist[hidden] { display: none; }
-.ask-histlist { margin-top: 8px; max-height: 32vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; background: var(--card2); overscroll-behavior: contain; }
-.ask-histitem { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.ask-histitem:last-child { border-bottom: none; }
-.ask-histitem [data-resume] { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ask-histitem [data-resume].cur { color: var(--accent); border-color: var(--accent); }
+.ask-send.busy .ic { display: none; }
+.ask-send.busy::after { margin-left: 0; width: 15px; height: 15px; border-width: 2px; }
+/* 履歴は本文領域全体に重ね、会話のスクロール位置を潰さない。 */
+.ask-history {
+  position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column;
+  min-height: 0; background: var(--bg); animation: fade .16s ease-out;
+}
+.ask-history-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 14px 12px 12px 18px; border-bottom: 1px solid var(--line);
+}
+.ask-history-head h3 { margin: 0; font-size: 17px; }
+.ask-history-head p { margin: 1px 0 0; color: var(--dim); font-size: 12px; }
+.ask-histlist {
+  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 12px max(14px, calc((100% - 780px) / 2)) 24px; overscroll-behavior: contain;
+}
+.ask-histitem {
+  display: flex; align-items: center; gap: 4px; margin-bottom: 8px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--card);
+}
+.ask-histitem.cur { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.ask-resume {
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  flex: 1; min-width: 0; min-height: 62px; padding: 9px 6px 9px 12px;
+  border: 0; border-radius: 14px; background: transparent; text-align: left;
+}
+.ask-histdate { color: var(--dim); font-size: 11px; line-height: 1.5; }
+.ask-histitem.cur .ask-histdate { color: var(--accent); }
+.ask-histsummary { overflow: hidden; color: var(--fg); font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.ask-delete { margin-right: 5px; color: var(--dim); }
+.ask-delete:active { color: var(--bad); }
+.ask-histempty { padding: 40px 0; color: var(--dim); text-align: center; }
+@media (min-width: 700px) {
+  .chat-header { padding-inline: max(18px, calc((100% - 820px) / 2)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .msg, .ask-history { animation: none; }
+  .ask-send { transition: none; }
+}
 /* 主题色色板（设置页） */
 .theme-swatches { display: flex; gap: 12px; margin-top: 10px; }
 .theme-sw { width: 40px; height: 40px; min-height: 40px; border-radius: 50%; padding: 0; border: 2px solid var(--line); flex: none; }

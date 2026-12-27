@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v90';
+const APP_VERSION = 'v91';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -19,6 +19,8 @@ const IC = {
   archive: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v9.5A1.5 1.5 0 0 0 6.5 19h11A1.5 1.5 0 0 0 19 17.5V8"/><path d="M10 12.5h4"/></svg>',
   history: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 8.5V12l2.3 1.6"/></svg>',
   newchat: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5z"/></svg>',
+  send: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/></svg>',
+  trash: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>',
   hint: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.3.2-.5.6-.5 1.1h-6c0-.5-.2-.9-.5-1.1A6 6 0 0 1 12 3z"/></svg>',
   x: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
@@ -742,11 +744,23 @@ async function back() {
   renderCard();
 }
 
+function chatHeaderHTML(c, withArchive) {
+  return `<header class="chat-header">
+    <div class="chat-heading">
+      <div class="chat-eyebrow">AIアシスタント</div>
+      <h2>${esc(c.headline || c.identifier)}${c.reading ? `<span>${esc(c.reading)}</span>` : ''}</h2>
+    </div>
+    <div class="chat-actions">
+      <div class="ask-tools" id="ask-tools" hidden></div>
+      ${withArchive ? `<button class="chat-icon" id="m-arch" type="button" aria-label="アーカイブ" title="アーカイブ">${ic('archive')}</button>` : ''}
+      <button class="chat-icon" id="ask-close" type="button" aria-label="閉じる" title="閉じる">${ic('x')}</button>
+    </div>
+  </header>`;
+}
+
 /* ⋯ メニュー：アーカイブ + AI チャット直埋め（報告は AI 経由に一本化したのでボタンは廃止） */
 function openMore(c) {
-  const el = sheet(`
-    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch" aria-label="アーカイブ" title="アーカイブ">${ic('archive')}</button><button class="small ghost" id="ask-close" aria-label="閉じる">${ic('x')}</button></div>
-    ${askChatHTML()}`);
+  const el = sheet(`${chatHeaderHTML(c, true)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   wireAsk(el, c);
   positionSheets(kbPredictedHeight());
@@ -789,12 +803,8 @@ function viewDone() {
 }
 
 /* ---------- 報告 ---------- */
-/* standalone 下弹层走绝对定位 + 文档坐标落位（理由见 style.css 里 .sheet 的注释）：
-   开环算 top/height 靠不住：不同页面（背词页 vs 报告页）下实测落点差一个状态栏高，
-   表现就是底边漏白边或按钮被切。所以这里闭环：先按可视视口盒粗定位，再实测弹层
-   底边与可视视口底边（offsetTop+height，均为 client 坐标）的差，直接修正 top。
-   另有轮询兜底：standalone 下键盘收起时 visualViewport 的 resize 有时会不触发，
-   弹层开着期间定期重算（无弹层时自停）。非 standalone（Safari 标签页）用 CSS fixed inset:0。 */
+/* standalone 下弹层走绝对定位 + 文档坐标落位（理由见 style.css 里 .sheet 的注释）。
+   先按可视视口粗定位，再实测底边差值闭环修正；非 standalone 交给 CSS fixed inset:0。 */
 function sheetFullHeight() {
   const p = document.createElement('div');
   p.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:100vh';
@@ -817,59 +827,73 @@ function updLogFade(lg) {
   lg.classList.toggle('f-top', lg.scrollTop > 4);
   lg.classList.toggle('f-bot', lg.scrollTop + lg.clientHeight < lg.scrollHeight - 4);
 }
+let sheetMetricsCache = null;
+let sheetPrediction = null;
+function sheetMetrics() {
+  if (!sheetMetricsCache) {
+    const sat = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0;
+    sheetMetricsCache = { fullH: sheetFullHeight(), sat };
+  }
+  return sheetMetricsCache;
+}
 function positionSheets(predictedVvh) {
   if (!document.documentElement.classList.contains('standalone')) return;
   const sheets = document.querySelectorAll('.sheet');
   if (!sheets.length) return;
   const vv = window.visualViewport;
+  const { fullH, sat } = sheetMetrics();
   if (!vv) {
-    sheets.forEach(el => { el.style.top = window.scrollY + 'px'; el.style.height = sheetFullHeight() + 'px'; });
+    sheets.forEach(el => { el.style.top = window.scrollY + 'px'; el.style.height = fullH + 'px'; });
     return;
   }
-  // 目标底边（client 坐标）= 状态栏高 + 可视高，不是 offsetTop+height：
-  // 键盘弹起实测 vv.h=495、offY=461（含平移量），按 offY+height 算底边=956 正好压在键盘下面；
-  // 可视视口的物理顶边始终在状态栏下沿（sat），物理底边 = sat+height（键盘开时停在键盘上沿，关时=956 屏底）。
-  const sat = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0;
-  // 键盘开时只有最上层弹层缩到键盘上方（下层词卡保持原位不动，否则它会被顶上去）：
-  // 底边多放 260px 余量沉到键盘后面——盖住与键盘之间的背景缝，也盖住键盘收起动画期间
-  // visualViewport 追赶不及的那几帧（点空白处收键盘时靠这点余量，不然会露一下下面的词卡）；
-  // 同时加大卡片底部内边距把输入框托高余量+附件栏高度，免得贴到键盘上方的系统附件栏（↑↓✓ 那条）。
-  const fullH = sheetFullHeight();
+  // 聚焦前预测值保留到真实键盘事件到达；期间 window.scroll 不能把刚缩好的层重新撑开。
+  const explicitPrediction = typeof predictedVvh === 'number' && predictedVvh > 0;
+  if (explicitPrediction) {
+    sheetPrediction = { height: predictedVvh, until: performance.now() + 900, sheet: sheets[sheets.length - 1] };
+    setTimeout(scheduleSheetPosition, 950);
+  }
+  // 目标底边（client 坐标）= 状态栏高 + 可视高。260px 余量沉到键盘后面，
+  // 同时加大卡片底部内边距托高输入框，盖住系统附件栏缝隙和收键盘动画的追赶帧。
   const realKb = vv.height < fullH - sat - 80;
-  if (realKb && localStorage.getItem('mk_kb_vvh') !== String(Math.round(vv.height)))
-    localStorage.setItem('mk_kb_vvh', String(Math.round(vv.height)));
-  const usePred = !!predictedVvh && !realKb;
-  const kbOpen = realKb || usePred;
-  const effVvh = usePred ? predictedVvh : vv.height;
+  if (realKb) {
+    sheetPrediction = null;
+    const h = String(Math.round(vv.height));
+    if (localStorage.getItem('mk_kb_vvh') !== h) localStorage.setItem('mk_kb_vvh', h);
+  }
+  const prediction = sheetPrediction && sheetPrediction.until > performance.now() && sheetPrediction.sheet === sheets[sheets.length - 1]
+    ? sheetPrediction.height : null;
+  const effVvh = prediction && !realKb ? prediction : vv.height;
   sheets.forEach((el, idx) => {
-    // 最上层弹层几何按键盘行程连续渐变（kbK）：键盘全开=1、全关=0，最后 80px 收尾段才退余量，
-    // 输入框全程匀速贴着键盘沿上滑。二值切换会在阈值处让输入框/对话区高度瞬间跳变（收键盘时抖一下）。
     const isTop = idx === sheets.length - 1;
+    // kbK 连续渐变，避免键盘收尾阶段输入框和消息区二值跳变。
     const kbK = isTop ? Math.min(1, Math.max(0, (fullH - effVvh) / 80)) : 0;
-    const effKb = kbK > 0;
     const targetH = isTop ? effVvh - sat + (260 + sat) * kbK : fullH - sat;
-    // 对话区收起/展开以「可见区域下边界」为基准：记下当前视口底部那行内容的位置，
-    // 缩层后让它仍贴在输入框上方（内容超过一屏时输入框上方还是原来那几句，
-    // 内容不足一屏时就是最后一条消息的底边）；展开时同理还原，不跳到底也不留在半空。
     const lg = el.querySelector('.ask-log');
-    let anchorBottom = 0;
-    if (lg && lg.clientHeight) {
-      // 内容不足一屏时 scrollHeight 顶到 clientHeight（量不到真实内容底边），用最后一个子元素的底边兜底
+    // 输入框主动聚焦时，之前的惯性滚动不再算数，必须让键盘重锚生效。
+    if (lg && explicitPrediction) { lg._askScrollGesture = false; lg._askScrollUntil = 0; }
+    const heightChanged = Number.isFinite(el._sheetTargetH) && Math.abs(el._sheetTargetH - targetH) > .5;
+    const userScrolling = lg && (lg._askScrollGesture || performance.now() < (lg._askScrollUntil || 0));
+    let anchorBottom = null;
+    // 只有高度真的变化才重锚；重复定位/视口横移和用户普通滚动都不能回写 scrollTop。
+    if (lg && lg.clientHeight && heightChanged && !userScrolling) {
       const last = lg.lastElementChild;
-      const contentBottom = last ? last.getBoundingClientRect().bottom - lg.getBoundingClientRect().top + lg.scrollTop : lg.scrollHeight;
+      const contentBottom = last
+        ? last.getBoundingClientRect().bottom - lg.getBoundingClientRect().top + lg.scrollTop
+        : lg.scrollHeight;
       anchorBottom = Math.min(lg.scrollTop + lg.clientHeight, contentBottom);
     }
-    el.style.height = (targetH + sat) + 'px';   // 往上多伸一个状态栏高盖满到屏顶（遮罩盖住状态栏区），底边不变
+    el._sheetTargetH = targetH;
+    el.style.height = (targetH + sat) + 'px';   // 上缘多伸一个状态栏高，底边不变
     el.style.top = window.scrollY + 'px';
     if (el.firstElementChild) {
-      el.firstElementChild.style.paddingBottom = effKb ? `calc(18px + var(--sab) + ${Math.round(280 * kbK)}px)` : '';
-      // 聊天卡高度上限用像素实设（百分比 max-height 在 iOS 上对 flex 容器不生效，内容长了会把标题顶出屏）
+      el.firstElementChild.style.paddingBottom = kbK > 0 ? `calc(18px + var(--sab) + ${Math.round(280 * kbK)}px)` : '';
+      // iOS flex 的百分比 max-height 不可靠，聊天卡必须实设像素。
       el.firstElementChild.style.maxHeight = el.firstElementChild.classList.contains('chat-sheet') ? (targetH + sat) + 'px' : '';
     }
     const delta = sat + targetH - el.getBoundingClientRect().bottom;
     if (Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
     if (lg) {
-      if (lg.clientHeight) {
+      if (anchorBottom !== null && lg.clientHeight) {
         const maxTop = Math.max(0, lg.scrollHeight - lg.clientHeight);
         lg.scrollTop = Math.min(Math.max(anchorBottom - lg.clientHeight, 0), maxTop);
       }
@@ -877,13 +901,20 @@ function positionSheets(predictedVvh) {
     }
   });
 }
-if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', positionSheets);
-  window.visualViewport.addEventListener('scroll', positionSheets);
+let sheetPositionFrame = 0;
+function scheduleSheetPosition() {
+  if (sheetPositionFrame) return;
+  sheetPositionFrame = requestAnimationFrame(() => {
+    sheetPositionFrame = 0;
+    positionSheets();
+  });
 }
-window.addEventListener('resize', positionSheets);
-window.addEventListener('scroll', positionSheets, { passive: true });
-setInterval(() => { if (document.querySelector('.sheet')) positionSheets(); }, 300);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', scheduleSheetPosition);
+  window.visualViewport.addEventListener('scroll', scheduleSheetPosition);
+}
+window.addEventListener('resize', () => { sheetMetricsCache = null; scheduleSheetPosition(); });
+window.addEventListener('scroll', scheduleSheetPosition, { passive: true });
 // 点弹层里的输入框：touchstart 就按预估键盘高缩弹层会把输入框移出手指的命中区，
 // 松手时点不到它、键盘唤不醒，只剩弹层弹上去又弹回来。所以 touchstart 只记下目标，
 // 到 touchend（仍在手势内、可同步 focus 弹键盘）先缩好弹层再聚焦。
@@ -905,9 +936,20 @@ document.addEventListener('touchend', e => {
   suppressNextClick();
 }, { passive: false });
 document.addEventListener('pointercancel', () => { sheetTapInput = null; }, { passive: true });
-// 输入框获得焦点时键盘正在弹起，延一拍等可视视口落定再对齐（轮询也会接着修）
+// visualViewport 事件负责逐帧跟随；焦点后的两次校正只兜底 WebKit 延迟派发的情况。
 document.addEventListener('focusin', e => {
-  if (e.target.closest && e.target.closest('.sheet')) setTimeout(positionSheets, 350);
+  if (!e.target.closest || !e.target.closest('.sheet')) return;
+  setTimeout(scheduleSheetPosition, 80);
+  setTimeout(scheduleSheetPosition, 350);
+});
+document.addEventListener('focusout', e => {
+  if (!e.target.closest || !e.target.closest('.sheet')) return;
+  const sheets = document.querySelectorAll('.sheet');
+  const lg = sheets.length && sheets[sheets.length - 1].querySelector('.ask-log');
+  if (lg) { lg._askScrollGesture = false; lg._askScrollUntil = 0; }
+  scheduleSheetPosition();
+  setTimeout(scheduleSheetPosition, 80);
+  setTimeout(scheduleSheetPosition, 350);
 });
 
 function sheet(html) {
@@ -934,16 +976,32 @@ document.addEventListener('touchmove', e => {
 }, { passive: false });
 
 /* ---------- AI チャット ----------
-   ⋯ メニューへの直埋めと報告リスト・単語一覧からの単独シートで共用。
-   質問にも使うし内容の修正指示にも使う；修正が実行されたら done（処理内容）を並べて表示。
-   入力ボックスは外枠一体型（左入力欄 + 右下の丸い送信ボタン）、
-   ログは最初の送信まで畳んである。 */
+   全画面の会話ビュー。本文だけがスクロールし、ヘッダーと入力欄は固定。
+   履歴はメッセージを押しのけるインラインリストではなく、本文領域に重ねる。 */
 function askChatHTML() {
-  return `<div class="ask-histlist" id="ask-histlist" hidden></div>
-    <div class="ask-log" id="ask-log" hidden></div>
+  return `<div class="ask-body" id="ask-body">
+      <div class="ask-empty" id="ask-empty">
+        <div class="ask-empty-mark">${ic('chat')}</div>
+        <h3>この単語について聞く</h3>
+        <p>意味の違い、使い方、覚え方はもちろん、<br>内容の修正もここから指示できます。</p>
+        <div class="ask-suggestions">
+          <button type="button" data-prompt="この単語の意味のニュアンスを教えてください。">意味のニュアンス</button>
+          <button type="button" data-prompt="この単語を使った自然な例文をいくつか作ってください。">例文を作って</button>
+          <button type="button" data-prompt="この単語の覚え方を教えてください。">覚え方を教えて</button>
+        </div>
+      </div>
+      <div class="ask-log" id="ask-log" hidden></div>
+      <section class="ask-history" id="ask-history" aria-label="会話履歴" hidden>
+        <div class="ask-history-head">
+          <div><h3>会話履歴</h3><p>この端末に保存された過去の会話</p></div>
+          <button class="chat-icon" id="ask-hist-close" type="button" aria-label="履歴を閉じる">${ic('x')}</button>
+        </div>
+        <div class="ask-histlist" id="ask-histlist"></div>
+      </section>
+    </div>
     <div class="ask-box">
-      <input id="ask-in" placeholder="AIに質問・修正の指示" autocomplete="off" enterkeyhint="send">
-      <button class="ask-send" id="ask-send" aria-label="送信">↑</button>
+      <input id="ask-in" placeholder="質問や修正の指示を入力" autocomplete="off" enterkeyhint="send">
+      <button class="ask-send" id="ask-send" type="button" aria-label="送信">${ic('send')}</button>
     </div>`;
 }
 
@@ -996,14 +1054,20 @@ function mdHTML(text) {
 }
 
 function wireAsk(el, c) {
-  const log = $('#ask-log', el);
-  const bubble = (role, text) => {
+  const log = $('#ask-log', el), empty = $('#ask-empty', el);
+  const historyPanel = $('#ask-history', el), histList = $('#ask-histlist', el);
+  const askIn = $('#ask-in', el), askBox = askIn.closest('.ask-box');
+  const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 72;
+  const scrollBottom = () => { log.scrollTop = log.scrollHeight; updLogFade(log); };
+  const messageHTML = m => `<div class="msg msg-${m.role}">${m.role === 'ai' ? mdHTML(m.content) : esc(m.content).replace(/\n/g, '<br>')}</div>`;
+  const bubble = (role, content, follow) => {
     log.hidden = false;
-    log.insertAdjacentHTML('beforeend',
-      `<div class="msg msg-${role}">${esc(text).replace(/\n/g, '<br>')}</div>`);
-    log.scrollTop = log.scrollHeight;
+    empty.hidden = true;
+    log.insertAdjacentHTML('beforeend', messageHTML({ role, content }));
+    if (follow) scrollBottom();
     return log.lastElementChild;
   };
+
   // 会话历史（本机 localStorage，按单词分）：重开恢复上次对话继续问；「新しい会話」で新規、旧会话留在「履歴」里可恢复/删除。
   // msgs=展示记录（user/ai），hist=发给模型的记录（user/assistant），恢复时由 msgs 映射。
   const storeKey = 'mk_askhist_' + c.identifier;
@@ -1013,6 +1077,7 @@ function wireAsk(el, c) {
   if (!curConv) { curConv = { id: Date.now(), messages: [] }; state.convs.push(curConv); state.active = curConv.id; }
   let msgs = curConv.messages;
   let hist = msgs.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content }));
+  let sending = false;
   const saveConv = () => {
     curConv.messages = msgs.slice(-100);
     state.convs = state.convs.filter(v => v.id === curConv.id || v.messages.length).slice(-20);
@@ -1020,30 +1085,35 @@ function wireAsk(el, c) {
     try { localStorage.setItem(storeKey, JSON.stringify(state)); } catch {}
   };
   const tools = $('#ask-tools', el);
-  tools.innerHTML = '<button class="small ghost" id="ask-hist" type="button" aria-label="履歴" title="履歴">' + ic('history') + '</button><button class="small ghost" id="ask-new" type="button" aria-label="新しい会話" title="新しい会話">' + ic('newchat') + '</button>';
-  const histBtn = $('#ask-hist', el), histList = $('#ask-histlist', el);
+  tools.innerHTML = `<button class="chat-icon" id="ask-hist" type="button" aria-label="履歴" title="履歴">${ic('history')}</button><button class="chat-icon" id="ask-new" type="button" aria-label="新しい会話" title="新しい会話">${ic('newchat')}</button>`;
+  const histBtn = $('#ask-hist', el), newBtn = $('#ask-new', el);
   const updateTools = () => {
     tools.hidden = !(msgs.length || state.convs.length > 1);
     histBtn.hidden = state.convs.length <= 1;
+    histBtn.disabled = newBtn.disabled = sending;
+    const arch = $('#m-arch', el);
+    if (arch) arch.hidden = msgs.length > 0;
   };
   const renderMsgs = () => {
-    log.innerHTML = '';
+    log.innerHTML = msgs.map(messageHTML).join('');
     log.hidden = !msgs.length;
-    for (const m of msgs) {
-      if (m.role === 'user') bubble('user', m.content);
-      else bubble('ai', '').innerHTML = mdHTML(m.content);
-    }
-    log.scrollTop = log.scrollHeight;
-    updLogFade(log);
+    empty.hidden = !!msgs.length;
+    if (msgs.length) scrollBottom();
   };
   const fmtDate = ts => new Date(ts).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const renderHistList = () => {
     histList.innerHTML = state.convs.slice().reverse().map(v => {
       const first = v.messages.find(m => m.role === 'user');
       const snippet = first ? first.content : '（空の会話）';
-      const cls = v.id === curConv.id ? 'small ghost grow cur' : 'small ghost grow';
-      return `<div class="ask-histitem"><button class="${cls}" data-resume="${v.id}" type="button">${fmtDate(v.id)} ${esc(snippet)}</button><button class="small ghost" data-del="${v.id}" type="button">削除</button></div>`;
-    }).join('') || '<div class="dim small" style="padding:8px 0">履歴はありません</div>';
+      const current = v.id === curConv.id;
+      return `<div class="ask-histitem${current ? ' cur' : ''}">
+        <button class="ask-resume" data-resume="${v.id}" type="button">
+          <span class="ask-histdate">${fmtDate(v.id)}${current ? ' · 現在の会話' : ''}</span>
+          <span class="ask-histsummary">${esc(snippet)}</span>
+        </button>
+        <button class="chat-icon ask-delete" data-del="${v.id}" type="button" aria-label="会話を削除" title="削除">${ic('trash')}</button>
+      </div>`;
+    }).join('') || '<div class="ask-histempty">履歴はありません</div>';
   };
   const activate = conv => {
     curConv = conv; state.active = conv.id;
@@ -1051,15 +1121,26 @@ function wireAsk(el, c) {
     hist = msgs.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content }));
     renderMsgs(); saveConv(); updateTools();
   };
-  $('#ask-new', el).onclick = () => {
+  const focusInput = () => {
+    positionSheets(kbPredictedHeight());
+    askIn.focus();   // 点击手势内同步执行，iOS 才允许直接弹键盘
+  };
+  const showHistory = show => {
+    historyPanel.hidden = !show;
+    if (show) { askIn.blur(); renderHistList(); }
+  };
+  newBtn.onclick = () => {
+    if (sending) return;
     const conv = { id: Date.now(), messages: [] };
     state.convs.push(conv);
     activate(conv);
-    histList.hidden = true;
-    $('#ask-in', el).focus();
+    showHistory(false);
+    focusInput();
   };
-  histBtn.onclick = () => { histList.hidden = !histList.hidden; if (!histList.hidden) renderHistList(); };
+  histBtn.onclick = () => { if (!sending) showHistory(historyPanel.hidden); };
+  $('#ask-hist-close', el).onclick = () => showHistory(false);
   histList.onclick = e => {
+    if (sending) return;
     const del = e.target.closest('[data-del]'), res = e.target.closest('[data-resume]');
     if (del) {
       const id = +del.dataset.del;
@@ -1071,24 +1152,20 @@ function wireAsk(el, c) {
       saveConv(); renderHistList(); updateTools();
     } else if (res) {
       const conv = state.convs.find(v => v.id === +res.dataset.resume);
-      if (conv) { activate(conv); histList.hidden = true; $('#ask-in', el).focus(); }
+      if (conv) { activate(conv); showHistory(false); focusInput(); }
     }
   };
   renderMsgs();
   updateTools();
+
   const send = async text => {
-    // ⋯ 菜单里跟着的归档按钮（及其说明）：对话开始就收起来，不占聊天区的地方
-    const arch = $('#m-arch', el);
-    if (arch) {
-      arch.style.display = 'none';
-    }
-    bubble('user', text);
-    msgs.push({ role: 'user', content: text }); saveConv();
+    if (sending) return;
+    sending = true;
+    bubble('user', text, true);
+    msgs.push({ role: 'user', content: text }); saveConv(); updateTools();
     // 等待动画：三个点轮流跳；首个增量到达时换成逐渐长出来的气泡
-    log.hidden = false;
-    log.insertAdjacentHTML('beforeend',
-      '<div class="msg msg-ai msg-typing"><i></i><i></i><i></i></div>');
-    log.scrollTop = log.scrollHeight;
+    log.insertAdjacentHTML('beforeend', '<div class="msg msg-ai msg-typing" aria-label="AIが回答中"><i></i><i></i><i></i></div>');
+    scrollBottom();
     const wait = log.lastElementChild;
     let ai = null, full = '';
     try {
@@ -1113,10 +1190,12 @@ function wireAsk(el, c) {
           if (!line) continue;
           const ev = JSON.parse(line);
           if (ev.t === 'd') {
-            if (!ai) { wait.remove(); ai = bubble('ai', ''); }
+            // 用户上滑后就停在原处；只有原本贴底时才让流式气泡继续跟随。
+            const follow = nearBottom();
+            if (!ai) { wait.remove(); ai = bubble('ai', '', false); }
             full += ev.v;
             ai.innerHTML = mdHTML(full);
-            log.scrollTop = log.scrollHeight;
+            if (follow) scrollBottom(); else updLogFade(log);
           } else if (ev.t === 'end') {
             end = ev;
           } else if (ev.t === 'err') {
@@ -1125,40 +1204,79 @@ function wireAsk(el, c) {
         }
       }
       if (end) {
+        const follow = nearBottom();
         // 动作模式：文本没流过，end 里带整理好的 reply
         if (end.reply != null && !ai) {
           wait.remove();
           full = end.reply;
-          ai = bubble('ai', '');
-          ai.innerHTML = mdHTML(full);
+          ai = bubble('ai', '', false);
         }
         if (end.done.length) {
           full += '\n✓ ' + end.done.join('\n✓ ');
-          ai.innerHTML = mdHTML(full);
           toast('修正しました');
         }
+        ai.innerHTML = mdHTML(full);
+        if (follow) scrollBottom(); else updLogFade(log);
       }
       hist.push({ role: 'user', content: text }, { role: 'assistant', content: full });
-      msgs.push({ role: 'ai', content: full }); saveConv(); updateTools();
+      msgs.push({ role: 'ai', content: full }); saveConv();
     } catch (err) {
       let msg = err.message;
       try { msg = JSON.parse(msg).detail || msg; } catch {}
-      if (ai) { full += '\n失敗しました：' + msg; ai.innerHTML = mdHTML(full); }
-      else wait.textContent = '失敗しました：' + msg;
-      msgs.push({ role: 'ai', content: ai ? full : '失敗しました：' + msg }); saveConv(); updateTools();
+      const follow = nearBottom();
+      if (ai) {
+        full += '\n失敗しました：' + msg;
+        ai.innerHTML = mdHTML(full);
+      } else {
+        wait.classList.remove('msg-typing');
+        wait.classList.add('msg-error');
+        wait.textContent = '失敗しました：' + msg;
+        full = '失敗しました：' + msg;
+      }
+      hist.push({ role: 'user', content: text }, { role: 'assistant', content: full });
+      msgs.push({ role: 'ai', content: full }); saveConv();
+      if (follow) scrollBottom();
+    } finally {
+      sending = false;
+      updateTools();
     }
   };
+
+  // 真正拖过才标记为用户滚动：点空白收键盘只是 tap，不能因此关掉高度变化时的重锚。
+  log.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    log._askTouchStart = t ? [t.clientX, t.clientY] : null;
+    log._askScrollGesture = false;
+  }, { passive: true });
+  log.addEventListener('touchmove', e => {
+    const t = e.touches[0], p = log._askTouchStart;
+    if (t && p && Math.hypot(t.clientX - p[0], t.clientY - p[1]) > 8) log._askScrollGesture = true;
+  }, { passive: true });
+  const endScrollGesture = () => {
+    if (log._askScrollGesture) log._askScrollUntil = performance.now() + 450;
+    log._askScrollGesture = false;
+    log._askTouchStart = null;
+  };
+  log.addEventListener('touchend', endScrollGesture, { passive: true });
+  log.addEventListener('touchcancel', endScrollGesture, { passive: true });
+  log.addEventListener('wheel', () => { log._askScrollUntil = performance.now() + 180; }, { passive: true });
   log.addEventListener('scroll', () => updLogFade(log), { passive: true });
-  const askClose = $('#ask-close', el);
-  if (askClose) askClose.onclick = () => el.remove();   // 全屏没有遮罩可点，靠它和下拉关闭
-  const askIn = $('#ask-in', el), askBox = askIn.closest('.ask-box');
-  const syncSend = () => askBox.classList.toggle('has-text', !!askIn.value);
+  log.addEventListener('click', e => { if (e.target === log) askIn.blur(); });
+  empty.addEventListener('click', e => { if (!e.target.closest('button')) askIn.blur(); });
+
+  $('#ask-close', el).onclick = () => el.remove();
+  const syncSend = () => askBox.classList.toggle('has-text', !!askIn.value.trim());
   askIn.addEventListener('input', syncSend);
+  empty.querySelectorAll('[data-prompt]').forEach(btn => btn.onclick = () => {
+    askIn.value = btn.dataset.prompt;
+    syncSend();
+    focusInput();
+  });
   $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
-    const inp = $('#ask-in', el);
-    const t = inp.value.trim();
-    if (!t) return;
-    inp.value = '';
+    const t = askIn.value.trim();
+    if (!t || sending) return;
+    askIn.blur();   // 送信後はキーボードを閉じる（Enter からの送信も同じ挙動）
+    askIn.value = '';
     syncSend();
     await send(t);
   });
@@ -1169,10 +1287,7 @@ function wireAsk(el, c) {
 }
 
 function openAsk(c, firstMsg) {
-  const el = sheet(`
-    <div class="row"><h2 class="grow" style="margin:0">AIに質問</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="ask-close" aria-label="閉じる">${ic('x')}</button></div>
-    <div class="dim small">${esc(c.headline || c.identifier)}${c.reading ? ' ' + esc(c.reading) : ''}</div>
-    ${askChatHTML()}`);
+  const el = sheet(`${chatHeaderHTML(c, false)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   const send = wireAsk(el, c);
   if (firstMsg) send(firstMsg);

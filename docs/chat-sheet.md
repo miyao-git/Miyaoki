@@ -1,13 +1,14 @@
 # AI 对话页（chat sheet）重构说明
 
 写给接手整体重构的模型/人。先读 `AGENTS.md`（工程规则、版本发布流程），再读这份。
-现行版本 v90（HEAD `7914d3f`），下列「现状」均以此为准。
+现行版本 v91（全屏对话页重构后）。文档保留 iOS 键盘几何的实测约束；旧版问题单列在 §5。
 
 ## 0. 范围与文件
 
 - 前端单文件：`static/app.js`（无框架）、`static/style.css`、`static/index.html`/`static/sw.js`（版本号）。
 - 对话页相关代码：
-  - `askChatHTML()` — 对话 DOM（历史列表、消息区 `.ask-log`、输入盒 `.ask-box`）。
+  - `askChatHTML()` — 对话 DOM（空态建议、消息区 `.ask-log`、覆盖式历史面板、输入盒 `.ask-box`）。
+  - `chatHeaderHTML()` — 单词表記 / 读音与右侧工具区（⋯ / 💬 两个入口共用）。
   - `wireAsk(el, c)` — 消息渲染、流式发送、本地历史、工具栏按钮、发送按钮逻辑。
   - `openAsk(c, firstMsg)` — 词卡 💬 / 报告「AIに修正」/ 单词列表详情入口。
   - `openMore(c)` — 背词页 ⋯ 菜单入口（内嵌同一套对话部件，除标题行多一个归档按钮）。
@@ -23,9 +24,10 @@
 ### 入口与布局
 - 对话页**全屏**（`chat-full`：无圆角、不留边距），消息区占满剩余高度、输入盒贴底。
 - 消息区滚动条**贴屏幕边缘**：卡片横向 padding 为 0，子元素 `padding-inline:14px`，输入盒 `margin-inline:14px`。
-- 标题行：左侧单词表記+读音（背词页 ⋯ 入口是单词 headline），右侧工具区**右对齐**紧挨标题行：
+- 标题行：左侧 `AIアシスタント` 小标签 + 单词表記 + 读音，右侧工具区**右对齐**：
   历史记录图标、新对话图标、（仅 ⋯ 入口且对话未开始时）归档图标、✕ 关闭图标。
   工具按钮是纯 icon（SVG，见 `ic()`/`IC`，不要用 emoji）。
+- 无消息时显示简洁空态与三个建议问题；建议只填入输入框，不直接发请求。
 - ⋯ 入口的归档按钮：对话一开始就隐藏（只留标题行的 ✕ 和工具图标）。
 - 关闭方式：✕ 按钮、下拉关闭手势（仅消息区滚到顶时可拉，见坑 P9）。全屏无遮罩点击关闭（非全屏弹层点遮罩关）。
 
@@ -45,7 +47,7 @@
 ### 本地历史记录
 - 按单词存 localStorage：`mk_askhist_<identifier>` = `{active, convs:[{id:时间戳, messages:[{role:'user'|'ai', content}]}]}`，上限 20 个会话 / 每会话 100 条，非活动的空会话会被修剪。
 - 重开恢复上次会话的气泡和发给模型的上下文（`ai`→`assistant` 映射后拼 `hist`）。
-- 「新しい会話」开新会话；「履歴」展开列表（日期 + 首条用户消息摘要），可恢复旧会话、可删除（删到当前会话时切到最新会话；删光了新建空会话）。
+- 「新しい会話」开新会话；「履歴」在消息区上方打开全高面板（日期 + 首条用户消息摘要），不挤压或改写消息滚动位置；可恢复旧会话、可删除（删到当前会话时切到最新会话；删光了新建空会话）。
 - 工具行显隐：没有消息且会话数 ≤1 时整行隐藏；历史按钮在会话数 ≤1 时隐藏。
 
 ### 滚动区体验
@@ -86,7 +88,8 @@
 - `sheet()` 建 `.sheet > div` 卡片挂到 body，加 `body.sheet-open` 锁背景滚动，点遮罩（target===el）关闭，`el.remove` 被重写为关最后一个弹层时去掉锁。
 - standalone 下 `.sheet` 是 `position:absolute`（文档坐标）。**为什么不用 fixed**：fixed 走布局视口（100dvh=894、原点在屏幕顶端），绘制/光标/可视视口以状态栏下沿为原点，两套坐标差一个 `--sat`（62）：症状是卡片底边距屏底 62pt 漏白边、输入框光标比框低 62pt。
 - `positionSheets()` 闭环：先设 `height/top` 猜值，再量 `getBoundingClientRect().bottom` 算 `delta` 修正 `top`，使底边落在目标（client 坐标 `sat + targetH`）。容器高度多伸一个 `--sat` 到屏顶上方盖住状态栏区（不然顶部漏一条背景白边）。
-- 触发时机：`visualViewport` resize/scroll、window resize/scroll、focusin 后 350ms、**300ms 轮询**（开着弹层时）、聚焦前主动调用（预测）。
+- 触发时机：`visualViewport` resize/scroll、window resize/scroll 统一经单个 rAF 调度；focusin/focusout 后 80ms / 350ms 兜底、聚焦前主动调用（预测）。v91 已去掉 300ms 轮询。
+- 屏幕高 / 安全区读数按 window resize 缓存；预测键盘高只对触发预测时的最上层弹层生效，关闭或换层后不会误缩下层。
 - **只有最上层弹层**为键盘缩高，下层弹层保持原位（否则词卡会被顶上去）。
 - 聊天卡高度上限用 JS 实设 px（百分比 `max-height` 在 iOS flex 容器上不生效）。
 
@@ -109,6 +112,7 @@ targetH = effVvh - sat + (260 + sat) * kbK      // 260 = 沉到键盘后面的�
 
 ### 消息区锚点（v87）
 - `positionSheets` 改高前先算 `anchorBottom = min(scrollTop + clientHeight, 最后一个子元素底边)`（内容不足一屏时 scrollHeight 顶格量不到真实底边，用子元素 rect 兜底），改高后 `scrollTop = clamp(anchorBottom - 新clientHeight)`。
+- 消息区只在**实际高度变化**时做下边界重锚；相同高度的 vv scroll / 重复校正不回写 `scrollTop`。真实拖动与惯性滚动期间跳过重锚，主动聚焦 / 收键盘时清除该滚动标记。
 - 背景滚动锁：`body.sheet-open{overflow:hidden}` 在 iOS 锁不住，靠 `touchmove` 非 passive 守卫拦遮罩区滑动 + 卡片 `overscroll-behavior:contain`。
 
 ## 4. 坑点清单（症状 → 原因 → 现对策 → 状态）
@@ -128,21 +132,18 @@ targetH = effVvh - sat + (260 + sat) * kbK      // 260 = 沉到键盘后面的�
 - **P13 污染式「修复」反复复发顶部白边**：容器必须往上多伸一个 `--sat` 盖住状态栏区，只调底边不调顶边会反复漏白边（历史多次）。
 - **P14 双模式分叉**：standalone 走 JS 绝对定位，Safari 标签页走 CSS fixed。JS 几何全部以 `html.standalone` 为门闩，别把两条路混了。
 
-## 5. 已知剩余问题（重构要解决的）
+## 5. v91 解决的旧版问题
 
-1. **对话记录滑到底时画面不自然弹动**（当前最明显）。嫌疑：
-   - v87 的 `anchorBottom` 在每次 `positionSheets`（含 300ms 轮询、vv scroll）时都按当前值重算并回写 `scrollTop`，用户滚动与回写互相打架；
-   - 流式输出时每个增量都 `scrollTop = scrollHeight`，与锚点回写叠加；
-   - iOS 橡皮筋滚动到底后回弹与回写叠加。
-   建议重构方向：只在**键盘驱动的高度变化**时做锚定（ResizeObserver 测 log 高度变化、区分用户滚动），用户滚动期间（scroll 事件活跃）不回写；流式贴底只在「本来就贴底」时跟随。
-2. 键盘动画期间仍靠 vv 事件+300ms 轮询追赶，JS 帧率跟不上合成器帧时有轻微滞后/跳步。建议合并成单个 rAF 节流的调度器，去掉轮询（或只作兜底且不回写滚动位置）。
-3. `positionSheets` 每次同步读多个 `getBoundingClientRect` 强迫重排，触发频率高时可能顿挫。
+1. **重复回写 `scrollTop` 导致底部弹动**：v90 及之前在每次 `positionSheets`（含轮询、vv scroll）都重算并回写锚点。v91 只有目标高度真的变化才重锚，普通滚动 / 重复事件不改写。
+2. **流式输出强行拽回底部**：每个增量的 `scrollTop = scrollHeight` 已改为先测 `nearBottom()`；用户上滑后保留阅读位置，新发送一条消息才主动回到底部。
+3. **多路事件与 300ms 轮询叠加**：已收敛成单个 rAF 调度器，focus 后延时校正只作 WebKit 兜底。
+4. **历史列表挤压消息区**：内联列表改为消息区上方的全高面板，切换历史不再改变消息布局。
 
-## 6. 重构建议方向（供参考，不是已定方案）
+## 6. 当前实现约束
 
-- 备选 Plan B（未验证）：`position:fixed` + JS 按 `visualViewport` 实设高/transform。风险：P1 的光标错位 62pt 大概率回来，必须先在真机验光标与点击定位再全面切换；不要只看桌面 Chrome。
-- 保留点要：聚焦前预缩（P2）、touchend 聚焦救援（P3）、吞尾随 click、余量沉底（P5/P6）、连续几何（P7）、可见下边界锚（§1 滚动区）。
-- 可以砍的：300ms 轮询若能被可靠事件覆盖；重复的 resize/scroll/focusin 多路触发可收敛到一个调度函数；`kbOpen` 二值量在连续化后已无用（现代码里还留着）。
+- standalone 继续使用 `position:absolute` + JS 闭环定位。不要只因桌面 Chrome 看起来正常就改 fixed；P1 的光标 / 点击错位必须真机验证。
+- 保留聚焦前预缩（P2）、touchend 聚焦救援（P3）、吞尾随 click、余量沉底（P5/P6）、连续几何（P7）、可见下边界锚（§1 滚动区）。
+- 几何热路径只缓存屏幕高 / 安全区；不要重新加入无条件轮询或每次强制回写滚动位置。
 
 ## 7. 约束（改代码时遵守，见 AGENTS.md 全文）
 
