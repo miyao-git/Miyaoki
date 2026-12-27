@@ -219,7 +219,7 @@ a { color: var(--accent); }
 .heat-card i.l2 { background: var(--heat2); }
 .heat-card i.l3 { background: var(--heat3); }
 .heat-card i.l4 { background: var(--heat4); }
-.heat-card i.fut { background: transparent; }
+.heat-card i.fut { background: transparent; box-shadow: none; }
 /* 天数（左）と色図例（右）を同一行に左右対で置く */
 .heat-subrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
 .heat-legend { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--dim); }
