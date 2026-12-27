@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v141';
+const APP_VERSION = 'v142';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -479,6 +479,7 @@ async function viewHome() {
   S.view = 'home';
   S.wq = ''; S.wkind = 'all'; S.witems = []; S.wsel = null;   // 离开单词一覧时清掉搜索与筛选
   app.onclick = null;   // 外壳的类名要等渲染首页时才拆（见下方 setMode）：先拆的话，接口返回前学习页会塌成半屏状态闪一下
+  app.style.transform = ''; app.style.transition = '';   // 筛选跟手滑动中断时残った変形を持ち越さない
   const h = await api('/api/home');
   S.sessionSize = h.settings.session_size;
   S.dayStartHour = h.settings.day_start_hour;
@@ -2234,7 +2235,7 @@ let sw = null;
 app.addEventListener('touchstart', e => {
   if (S.view !== 'study' && S.view !== 'done' && !SUB_VIEWS.includes(S.view)) return void (sw = null);
   const t = e.changedTouches[0];
-  sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, dir: null,
+  sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, following: false, dir: null,
          edge: t.clientX <= 28,
          allowDrag: !e.target.closest('input, textarea, select, .filter-tabs') };
 }, { passive: true });
@@ -2248,6 +2249,13 @@ app.addEventListener('touchmove', e => {
     sw.dir = (Math.abs(sw.dx) >= Math.abs(sw.dy) * 1.4) ? 'h' : 'v';   // 方向判定は両方向（筛选の左滑りも横として拾う。戻るは dx>0 側だけ別途絞る）
   }
   if (sw.dir !== 'h') return;
+  if (!sw.edge && (S.view === 'words' || S.view === 'pending')) {
+    // 筛选切换の跟手：手指横移时整页跟随，松手在 touchend 判定切换或回弹
+    app.style.transition = 'none';
+    app.style.transform = `translate3d(${sw.dx}px,0,0)`;
+    sw.following = true;
+    return;
+  }
   if (sw.edge && sw.dx > 0 && sw.dx > Math.abs(sw.dy)) {
     const w = app.clientWidth || innerWidth;
     dragStyles(Math.min(sw.dx, w), w);
@@ -2258,11 +2266,12 @@ app.addEventListener('touchmove', e => {
 }, { passive: true });
 app.addEventListener('touchcancel', () => {
   if (sw && sw.dragging) resetAppDrag();
+  else if (sw && sw.following) snapFollowBack();
   sw = null;
 });
 app.addEventListener('touchend', e => {
   if (!sw) return;
-  const { dx, dy, t, dragging, dir, edge } = sw;
+  const { dx, dy, t, dragging, following, dir, edge } = sw;
   sw = null;
   if (SUB_VIEWS.includes(S.view)) {
     const w = app.clientWidth || innerWidth;
@@ -2288,10 +2297,17 @@ app.addEventListener('touchend', e => {
         S.swiped = true;
         setTimeout(() => { S.swiped = false; }, 400);
         suppressNextClick();
-        if (S.view === 'words') { S.wkind = next; viewWords(); }
-        else viewPending(next);
-      }
-    }
+        let rendered;
+        if (S.view === 'words') { S.wkind = next; rendered = viewWords(); }
+        else rendered = viewPending(next);
+        // 跟手偏移保留到新页渲染完，再过渡归位＝从滑入方向入场
+        Promise.resolve(rendered).then(() => {
+          app.style.transition = 'transform .26s cubic-bezier(.2,.8,.25,1)';
+          app.style.transform = '';
+          setTimeout(() => { app.style.transition = ''; }, 280);
+        });
+      } else if (following) snapFollowBack();
+    } else if (following) snapFollowBack();
     return;
   }
   // 左縁からの右滑りはカードを巻き戻さずホームへ（戻るボタン上の起手でも拾う。tap は従来通り）
@@ -2388,6 +2404,11 @@ function resetAppDrag() {
   clearDragStyles();
   app.style.background = bg;   // 回弹动画期间保持上层不透明（动画结束再清），否则下层主页会从上层透出来
   setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; hideHomeBehind(); clearDragCover(); } }, 300);
+}
+function snapFollowBack() {
+  app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1)';
+  app.style.transform = '';
+  setTimeout(() => { app.style.transition = ''; }, 300);
 }
 
 /* 子页面右滑返回：从松手位置继续滑出到屏外，请求期间保持不可见（内联 opacity，
