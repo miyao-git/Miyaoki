@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v126';
+const APP_VERSION = 'v127';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -411,7 +411,7 @@ async function viewHome() {
   const back = prev !== 'home';   // 他の画面から戻る場合は左から入ってくる
   S.view = 'home';
   S.wq = ''; S.wkind = 'all'; S.witems = []; S.wsel = null;   // 离开单词一覧时清掉搜索与筛选
-  setMode(false);
+  app.onclick = null;   // 外壳的类名要等渲染首页时才拆（见下方 setMode）：先拆的话，接口返回前学习页会塌成半屏状态闪一下
   pageLoading(true);
   const h = await api('/api/home');
   S.sessionSize = h.settings.session_size;
@@ -425,6 +425,7 @@ async function viewHome() {
   const hadBg = !!bgLayer;   // 右滑中に下へ敷いた旧ホーム（スワイプ帰り）
   if (hadBg) hideHomeBehind();   // 新ホームを描く前に外す（下層の複製とIDが重なり #start を取り違えるため）
   const popLayer = back && !swipingBack && SUB_VIEWS.includes(prev) ? snapshotLayer() : null;
+  setMode(false);
   app.innerHTML = `
     <div class="home-head">
       <h1>単語帳</h1>
