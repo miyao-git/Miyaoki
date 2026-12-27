@@ -255,6 +255,7 @@ a { color: var(--accent); }
 .question .big { font-size: 44px; line-height: 1.35; font-weight: 600; }
 .question .big.sentence { font-size: 24px; line-height: 1.8; }
 .question .sub { color: var(--dim); margin-top: 10px; }
+.question .sub + button { margin-top: 16px; }
 .blank { display: inline-block; min-width: 2.2em; border-bottom: 3px solid var(--accent); color: transparent; padding: 0 4px; }
 /* 层文本不可选：touch-callout 只压放大镜，压不住 iOS 长按发起的选区+系统菜单，
    查词弹层盖上来后蓝手柄还会留在底下那句例句上。用 user-select:none 让选区根本起不来
