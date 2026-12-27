@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v110';
+const APP_VERSION = 'v111';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1924,10 +1924,13 @@ async function viewSettings() {
     </section>
     <section class="set-group">
       <h2 class="set-title">通知</h2>
-      <label>通知時刻<input id="s-notify-time" type="time" value="${s.notify_time || '21:00'}"></label>
-      <div class="row" style="margin-top:14px">
-        <button id="s-notify-btn" type="button">通知を許可する</button>
-        <button id="s-notify-test" type="button" class="ghost" style="display:none">テスト通知</button>
+      <div class="set-switch-row">
+        <span class="set-switch-label">学習の残りのリマインダー</span>
+        <label class="switch" aria-label="通知のオンオフ"><input id="s-notify-switch" type="checkbox" role="switch"><span class="track"></span></label>
+      </div>
+      <div id="s-notify-time-row" style="display:none">
+        <label>通知時刻<input id="s-notify-time" type="time" value="${s.notify_time || '21:00'}"></label>
+        ${debugOn() ? '<div class="row" style="margin-top:14px"><button id="s-notify-test" type="button" class="ghost">テスト通知</button></div>' : ''}
       </div>
       <div class="dim small set-help" id="s-notify-state"></div>
     </section>
@@ -2041,7 +2044,8 @@ async function viewSettings() {
   const notifySupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const notifyIosNoStandalone = /iPad|iPhone|iPod/.test(navigator.userAgent)
     && !(navigator.standalone === true || document.documentElement.classList.contains('standalone'));
-  const notifyBtn = $('#s-notify-btn'), notifyTestBtn = $('#s-notify-test'), notifyState = $('#s-notify-state');
+  const notifySwitch = $('#s-notify-switch'), notifyTimeRow = $('#s-notify-time-row'),
+        notifyTestBtn = $('#s-notify-test'), notifyState = $('#s-notify-state');   // テスト通知ボタンは debug 時のみ DOM にある
   let curSub = null;
   const urlB64ToUint8 = b64 => Uint8Array.from(
     atob(b64.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(b64.length / 4) * 4, '=')),
@@ -2049,50 +2053,60 @@ async function viewSettings() {
   async function refreshNotifyUI() {
     curSub = null;
     try { if (notifySupported) curSub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch {}
-    notifyTestBtn.style.display = 'none';
+    const effectiveOn = !!(saved.notify_enabled && curSub);   // サーバー設定だけでなくこの端末の購読があって初めて「オン」
+    notifySwitch.checked = effectiveOn;
+    notifyTimeRow.style.display = 'none';
+    if (notifyTestBtn) notifyTestBtn.style.display = 'none';
     if (!pushCfg.available || !pushCfg.public_key) {
-      notifyBtn.disabled = true; notifyBtn.textContent = '通知を利用できません';
+      notifySwitch.disabled = true;
       notifyState.textContent = 'サーバー側で通知の準備ができていません。';
     } else if (!notifySupported) {
-      notifyBtn.disabled = true; notifyBtn.textContent = '通知を利用できません';
+      notifySwitch.disabled = true;
       notifyState.textContent = 'このブラウザは通知に対応していません。';
     } else if (notifyIosNoStandalone) {
-      notifyBtn.disabled = true; notifyBtn.textContent = '通知を利用できません';
+      notifySwitch.disabled = true;
       notifyState.textContent = 'iPhone ではホーム画面に追加したアプリからのみ通知できます。「共有」→「ホーム画面に追加」してから開いてください。';
     } else if (Notification.permission === 'denied') {
-      notifyBtn.disabled = true; notifyBtn.textContent = '通知がブロックされています';
-      notifyState.textContent = 'iPhone の「設定」で単語帳の通知を許可してください。';
-    } else if (saved.notify_enabled && curSub) {
-      notifyBtn.disabled = false; notifyBtn.textContent = '通知を切る';
-      notifyTestBtn.style.display = '';
-      notifyState.textContent = `有効です。毎日 ${saved.notify_time} に、学習が残っている日だけお知らせします。`;
+      notifySwitch.disabled = true;
+      notifyState.textContent = '通知がブロックされています。iPhone の「設定」で単語帳の通知を許可してください。';
+    } else if (effectiveOn) {
+      notifySwitch.disabled = false;
+      notifyTimeRow.style.display = '';
+      if (notifyTestBtn) notifyTestBtn.style.display = '';
+      notifyState.textContent = `毎日 ${saved.notify_time} に、学習が残っている日だけお知らせします。`;
     } else {
-      notifyBtn.disabled = false; notifyBtn.textContent = '通知を許可する';
-      notifyState.textContent = '許可すると、設定した時刻に学習の残りをお知らせします。';
+      notifySwitch.disabled = false;
+      notifyState.textContent = 'オフです。オンにすると通知の許可を求め、時刻が設定できます。';
     }
   }
-  notifyBtn.onclick = e => act(e.currentTarget, async () => {
-    if (curSub && saved.notify_enabled) {
-      const endpoint = curSub.endpoint;
-      await persist({ notify_enabled: false });
-      try { await curSub.unsubscribe(); } catch {}
-      await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint } }).catch(() => {});
-      toast('通知を切りました');
-    } else {
-      if (await Notification.requestPermission() !== 'granted') {
-        toast('通知が許可されませんでした');
-        refreshNotifyUI();
-        return;
+  notifySwitch.addEventListener('change', async e => {
+    const sw = e.target;
+    sw.disabled = true;   // 処理中は連打で二重に許可を求めない（act() はボタン用なので手動で無効化）
+    try {
+      if (sw.checked) {
+        if (await Notification.requestPermission() !== 'granted') {
+          toast('通知が許可されませんでした');
+          return;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription()
+          || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(pushCfg.public_key) });
+        await api('/api/push/subscribe', { method: 'POST', body: { ...sub.toJSON(), origin: location.origin } });
+        if (await persist({ notify_enabled: true })) toast('通知を有効にしました');
+      } else {
+        const endpoint = curSub && curSub.endpoint;
+        await persist({ notify_enabled: false });
+        try { if (curSub) await curSub.unsubscribe(); } catch {}
+        if (endpoint) await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint } }).catch(() => {});
+        toast('通知を切りました');
       }
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription()
-        || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(pushCfg.public_key) });
-      await api('/api/push/subscribe', { method: 'POST', body: { ...sub.toJSON(), origin: location.origin } });
-      if (await persist({ notify_enabled: true })) toast('通知を有効にしました');
+    } catch (err) {
+      toast('通知の切り替えに失敗：' + err.message);
+    } finally {
+      refreshNotifyUI();   // saved と実購読からスイッチ位置を描き直すので、失敗時は自動で戻る
     }
-    refreshNotifyUI();
   });
-  notifyTestBtn.onclick = e => act(e.currentTarget, async () => {
+  if (notifyTestBtn) notifyTestBtn.onclick = e => act(e.currentTarget, async () => {
     const r = await api('/api/push/test', { method: 'POST', body: {} });
     toast(r && r.sent ? `テスト通知を送信しました（${r.sent} 件）` : 'テスト通知を送信できませんでした');
   });

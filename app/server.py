@@ -1230,8 +1230,10 @@ def send_push_all(con, payload):
     for r in rows:
         sub = {"endpoint": r["endpoint"], "keys": {"p256dh": r["p256dh"], "auth": r["auth"]}}
         try:
+            # timeout 必須：無期限だとネットワークが固まったときスレッドが残り続け、
+            # _notify_loop が毎分新しいスレッドで再試行して溜まっていく。
             webpush(sub, data=json.dumps(payload, ensure_ascii=False),
-                    vapid_private_key=keys[1], vapid_claims=claims)
+                    vapid_private_key=keys[1], vapid_claims=claims, timeout=15)
             sent += 1
         except Exception as e:
             status = getattr(getattr(e, "response", None), "status_code", None)

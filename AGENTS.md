@@ -210,7 +210,8 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
     代码懒 import 它，缺了只是通知不可用、服务照常起。秘密鍵は raw の base64url で存える（PEM 形式だと pywebpush の
     `from_string` が受け付けない、2026-12 实测）。キーを換えると既存の購読は全部失効するので気軽に初期化しない。
     iOS ではホーム画面に追加した PWA（16.4+）からしか通知できないため、設定ページで standalone でない iOS には
-    その旨を出した上で許可ボタンを無効化する。送信側は常駐プロセスの `_notify_loop` が1分ごとに自查し、
+    その旨を出した上でスイッチを無効化する（設定の通知はスイッチが本体で、時刻欄はオンのときだけ出す。
+    テスト通知ボタンは debug 時のみ表示）。送信側は常駐プロセスの `_notify_loop` が1分ごとに自查し、
     `notify_last_sent`（庫内、前端には返さない）で学習日ごとの二重送信を防ぐ。
 19. **轮询 VPS 构建别用 `pgrep -f 'merge_pending|build_dict|…'` 裸模式**：`-f` 匹配完整命令行，远程
    shell 自己的 cmdline 里就含 `merge_pending` 子串（正则第一个替代项），pgrep 只排除自身、不排除
