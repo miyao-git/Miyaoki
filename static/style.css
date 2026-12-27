@@ -188,19 +188,24 @@ a { color: var(--accent); }
   margin-top: 12px; font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums;
 }
 .startcard .progress-line span { white-space: nowrap; }
-.nav { display: flex; flex-direction: column; margin: 0 0 12px; }
-.nav button {
-  display: flex; align-items: center; gap: 11px; min-height: 54px; padding: 9px 4px;
-  border: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  border-radius: 0; background: transparent; color: var(--fg);
-  font-size: 14px; font-weight: 500; text-align: left;
-}
-.nav button:last-child { border-bottom: 0; }
-.nav button span { flex: 1; }
-.nav button .ic { width: 19px; height: 19px; color: var(--dim); vertical-align: middle; }
-.nav button .ic:last-child { width: 16px; height: 16px; color: var(--dim); transform: rotate(180deg); }
-.nav button:active { background: var(--card); transform: none; }
-@media (hover: hover) { .nav button:hover { background: var(--card); } }
+/* 首页头部：タイトル左＋設定の歯車ボタン右 */
+.home-head { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 14px; }
+.home-head h1 { margin: 0; }
+.gear-btn { display: flex; align-items: center; justify-content: center; flex: none; width: 42px; height: 42px; border-radius: 50%; background: transparent; border: 0; color: var(--dim); }
+.gear-btn .ic { width: 22px; height: 22px; }
+.gear-btn:active { background: var(--card2); transform: none; }
+/* 学習完了表示（今日の分が済んだときだけ、数字表示と差し替え） */
+.done-box { text-align: center; margin-bottom: 16px; }
+.done-line { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 20px; font-weight: 650; color: var(--fg); line-height: 1.4; }
+.done-line .ic { width: 23px; height: 23px; color: var(--accent); flex: none; }
+.done-sub { margin-top: 7px; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* 首页下の入口カード2枚（単語一覧／補充待ち） */
+.entry-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.entry-card { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 74px; padding: 14px 16px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+.entry-card:active { background: var(--card2); transform: none; }
+@media (hover: hover) { .entry-card:hover { background: var(--card2); } }
+.entry-title { font-size: 15px; font-weight: 600; color: var(--fg); line-height: 1.35; }
+.entry-sub { font-size: 12px; color: var(--dim); line-height: 1.45; font-variant-numeric: tabular-nums; }
 
 /* 首页热力图：GitHub 式，26 周 × 7 天，深浅 = 当天学过的单词数 */
 /* 熱力図の外枠は下の入口ボタンと同じ面・同じ弱い枠でそろえる */
