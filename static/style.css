@@ -161,13 +161,14 @@ a { color: var(--accent); }
   font-size: 19px; font-weight: 650;
 }
 .startcard .progress-line { margin-top: 12px; text-align: center; line-height: 1.7; font-variant-numeric: tabular-nums; }
-.nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 4px; }
+.nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 2px; }
 .nav button {
-  width: 100%; height: 100%; min-height: 64px; padding: 10px 4px; font-size: 13px; font-weight: 500;
-  border: 0; background: transparent; color: var(--fg); border-radius: 12px;
+  width: 100%; height: 100%; min-height: 62px; padding: 10px 4px; font-size: 13px; font-weight: 500;
+  border: 1px solid color-mix(in srgb, var(--line) 65%, transparent); background: var(--card); color: var(--fg); border-radius: 14px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
 }
 .nav button:active { background: var(--card2); transform: none; }
+@media (hover: hover) { .nav button:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); } }
 .nav button b { font-size: 17px; line-height: 1.3; }
 
 /* 首页热力图：GitHub 式，26 周 × 7 天，深浅 = 当天学过的单词数 */
@@ -284,12 +285,12 @@ a { color: var(--accent); }
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 /* 層の見出しは小さく弱く。本文との距離で層を分ける */
 .layer h2 { font-size: 13px; font-weight: 600; letter-spacing: .08em; color: var(--dim); margin: 0 0 10px; }
-.layer button[data-play] { width: 38px; height: 38px; min-height: 38px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); vertical-align: middle; }
+.layer button[data-play] { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); vertical-align: middle; margin-left: 2px; }
 .layer button[data-play]:active { background: var(--card2); transform: none; }
 .layer button[data-play] .ic { vertical-align: middle; }
 .wordline { font-size: 34px; line-height: 1.5; text-align: center; font-weight: 650; }
 .wordline rt { font-size: 15px; color: var(--dim); font-weight: 400; }
-.reading { text-align: center; font-size: 18px; color: var(--dim); margin-top: 2px; }
+.reading { display: flex; align-items: center; justify-content: center; gap: 2px; text-align: center; font-size: 18px; color: var(--dim); margin-top: 2px; line-height: 1.5; }
 .qhint { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent);
          font-size: 14px; line-height: 1.65; color: var(--fg); text-align: left; }
 .example { font-size: 19px; line-height: 1.9; }
@@ -304,7 +305,14 @@ mark { background: none; color: var(--mark); font-weight: 600; }
 .sense .pos { color: var(--dim); font-size: 13px; margin-right: 6px; }
 .sense .note { color: var(--warn); font-size: 13px; }
 details { border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent); margin-top: 14px; padding-top: 10px; }
-.done-count { font-size: 20px; font-weight: 650; }
+.done-count { font-size: 26px; font-weight: 650; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.done-summary { padding: 8px 2px 4px; }
+.done-rest { margin-top: 6px; }
+.done-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
+.done-again { width: 100%; height: 54px; border-radius: 14px; font-size: 15px; font-weight: 600; background: var(--card); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.done-home { width: 100%; height: 58px; border-radius: 14px; border-color: transparent; font-size: 17px; font-weight: 650; }
+.done-back { align-self: center; height: 46px; padding: 6px 16px; border: 0; background: transparent; color: var(--dim); font-size: 14px; font-weight: 500; border-radius: 12px; margin-top: 2px; }
+.done-back:active { background: var(--card2); transform: none; }
 summary { cursor: pointer; color: var(--dim); }
 .extra { margin-top: 10px; font-size: 14px; line-height: 1.8; }
 .extra .k { color: var(--dim); }
@@ -353,7 +361,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .wl .hl { font-size: 17px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .wl .rd { font-size: 13px; color: var(--dim); margin-top: 1px; }
 .wl .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-.wl button[data-play], .item button[data-play] { flex: none; width: 38px; height: 38px; min-height: 38px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); }
+.wl button[data-play], .item button[data-play] { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 38px; height: 38px; min-height: 38px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); }
 .wl button[data-play]:active, .item button[data-play]:active { background: var(--card2); transform: none; }
 .wl button[data-play] .ic, .item button[data-play] .ic { vertical-align: middle; }
 .chip.rated { color: var(--fg); }

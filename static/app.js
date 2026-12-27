@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v97';
+const APP_VERSION = 'v98';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -789,12 +789,14 @@ function viewDone() {
   const news = S.cards.filter(c => c.is_new).length;
   app.innerHTML = `
     <h1>セット完了</h1>
-    <div class="card">
+    <div class="done-summary">
       <div class="done-count">全 ${S.cards.length} 枚（新規 ${news} 枚）</div>
-      <div class="dim small" style="margin-top:6px">残り ${S.dueLeft} 枚が復習待ち</div>
-      ${S.done.length ? '<button id="last" style="width:100%;margin-top:14px">‹ 直前の語に戻る</button>' : ''}
-      <button id="again" style="width:100%;margin-top:${S.done.length ? 10 : 14}px">もう 1 セット</button>
-      <button class="primary" id="home" style="width:100%;margin-top:10px;min-height:64px;font-size:18px">ホーム</button>
+      <div class="dim small done-rest">残り ${S.dueLeft} 枚が復習待ち</div>
+    </div>
+    <div class="done-actions">
+      <button id="again" class="done-again">もう 1 セット</button>
+      <button class="primary done-home" id="home">ホーム</button>
+      ${S.done.length ? '<button id="last" class="done-back">‹ 直前の語に戻る</button>' : ''}
     </div>`;
   $('#home').onclick = () => viewHome();
   $('#again').onclick = () => startSession();
