@@ -195,7 +195,7 @@ a { color: var(--accent); }
 /* 首页头部：タイトル左＋設定の歯車ボタン右 */
 .home-head { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 20px; }
 .home-head h1 { margin: 0; }
-.gear-btn { display: flex; align-items: center; justify-content: center; flex: none; width: 42px; height: 42px; border-radius: 50%; background: transparent; border: 0; color: var(--dim); }
+.gear-btn { display: flex; align-items: center; justify-content: center; flex: none; width: 42px; height: 42px; min-height: 42px; padding: 0; border-radius: 50%; background: transparent; border: 0; color: var(--dim); }   /* min-height/padding は汎用ボタンの48px下限・余白を上書きし、正方形を保つ（でないと楕円になる） */
 .gear-btn .ic { width: 22px; height: 22px; }
 .gear-btn:active { background: var(--card2); transform: none; }
 /* 学習完了表示（今日の分が済んだときだけ、数字表示と差し替え） */
