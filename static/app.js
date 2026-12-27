@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v107';
+const APP_VERSION = 'v108';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -57,11 +57,13 @@ function busy() {}
 function pageLoading(on) {
   clearTimeout(pageTimer);
   clearTimeout(pageSafety);
-  const old = document.querySelector('.pageload');
+  // 只删自己插入的那个：単語一覧底部的 sentinel 也用 .pageload 样式，
+  // 按 .pageload 泛删会在首次渲染末尾把 sentinel 删掉，自动加载永远不触发。
+  const old = document.querySelector('.page-loading');
   if (old) old.remove();
   if (!on) return;
   pageTimer = setTimeout(() => {
-    app.insertAdjacentHTML('beforeend', '<div class="pageload"><i class="spin"></i></div>');
+    app.insertAdjacentHTML('beforeend', '<div class="pageload page-loading"><i class="spin"></i></div>');
     pageSafety = setTimeout(() => pageLoading(false), 10000);   // 请求挂住也不会一直转
   }, 150);
 }
