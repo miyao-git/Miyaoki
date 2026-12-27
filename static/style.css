@@ -392,7 +392,7 @@ details { border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent)
 .done-rest { margin-top: 6px; }
 .done-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
 .done-again { width: 100%; height: 54px; border-radius: 14px; font-size: 15px; font-weight: 600; background: var(--card); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
-.done-home { width: 100%; height: 58px; border-radius: 14px; border-color: transparent; font-size: 17px; font-weight: 650; margin-top: 16px; }   /* 与下方小ボタンの間隔（gap10＋margin-top2）と視覚的に揃える */
+.done-home { width: 100%; height: 58px; border-radius: 14px; border-color: transparent; font-size: 17px; font-weight: 650; margin-top: 12px; }   /* 与下方小ボタンの間隔（gap10＋margin-top2）と視覚的に揃える */
 .done-back { align-self: center; height: 46px; padding: 6px 16px; border: 0; background: transparent; color: var(--dim); font-size: 14px; font-weight: 500; border-radius: 12px; margin-top: 2px; }
 .done-back:active { background: var(--card2); transform: none; }
 summary { cursor: pointer; color: var(--dim); }

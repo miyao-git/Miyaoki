@@ -1,4 +1,4 @@
-const VERSION = 'v135';
+const VERSION = 'v136';
 const CACHE = 'monokakido-' + VERSION;
 const ASSETS = ['/', '/static/app.js?' + VERSION, '/static/style.css?' + VERSION,
                 '/static/manifest.json', '/static/icon-180.png', '/static/icon-512.png'];
