@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v144';
+const APP_VERSION = 'v146';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1449,11 +1449,12 @@ async function viewPending(kind, append, preset) {
   if (S.view !== 'pending') return;   // 加载中に戻った場合は描き直さない
   S.pendItems = append ? S.pendItems.concat(r.items) : r.items;
   app.innerHTML = `
-    ${subTopbar('補充待ち')}
+    <div class="wl-fixed">${subTopbar('補充待ち')}
     <div class="wl-head">
     <div class="tabs filter-tabs has-ind">
       <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}" aria-pressed="${kind === 'no_dict'}">辞書なし</button>
       <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}" aria-pressed="${kind === 'no_example'}">例文なし</button>
+    </div>
     </div>
     </div>
     <div class="pager"><div class="pager-strip" id="pager-strip">
@@ -1554,11 +1555,12 @@ async function viewWords(append, preset) {
   if (!append && S.view !== 'words') return;   // 初回加载中に戻った場合は描き直さない（追加読み込みは現ビュー前提）
   S.witems = append ? S.witems.concat(r.items) : r.items;
   app.innerHTML = `
-    ${subTopbar('単語一覧')}
+    <div class="wl-fixed">${subTopbar('単語一覧')}
     <div class="wl-head has-search">
     <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
     <div class="wtabs filter-tabs has-ind">${W_TABS.map(([k, label]) =>
       `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}">${label}<span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
+    </div>
     </div>
     <div class="pager"><div class="pager-strip" id="pager-strip">
       <div class="pager-page" id="pager-cur">${wordPageHTML(S.witems, r.total)}</div>
@@ -2253,44 +2255,38 @@ function filterTarget(step) {
   const idx = order.indexOf(cur);
   return idx >= 0 ? (order[idx + step] || null) : null;
 }
-function paintTabFills(p, curKind, tgtKind, dimRGB) {
-  const WHITE = [255, 255, 255];
-  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
-  const css = rgb => `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+function paintTabFills(p, curKind, tgtKind) {
+  // 着色は各ボタンの元の色のまま移る：旧ボタンは右端だけ残して退色、新ボタンは左端から着色（間は涂らない）
+  const fillOf = () => S.view === 'words'
+    ? 'color-mix(in srgb, var(--wc) 20%, var(--card))'
+    : 'color-mix(in srgb, var(--accent) 16%, var(--card))';
   document.querySelectorAll('.filter-tabs.has-ind button[data-kind]').forEach(b => {
     const k = b.dataset.kind;
     if (k === curKind) {
-      const pct = Math.max(0, Math.min(100, (1 - p) * 100));
-      b.style.background = `linear-gradient(to right, transparent ${pct}%, var(--accent) ${pct}%)`;
-      if (dimRGB) b.style.color = css(mix(WHITE, dimRGB, p));
+      const pct = Math.max(0, Math.min(100, p * 100));
+      b.style.background = `linear-gradient(to right, transparent ${pct}%, ${fillOf()} ${pct}%)`;
+      b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 78%, var(--fg))';
     } else if (k === tgtKind) {
       const pct = Math.max(0, Math.min(100, p * 100));
-      b.style.background = `linear-gradient(to right, var(--accent) ${pct}%, transparent ${pct}%)`;
-      if (dimRGB) b.style.color = css(mix(dimRGB, WHITE, p));
+      b.style.background = `linear-gradient(to right, ${fillOf()} ${pct}%, transparent ${pct}%)`;
+      b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
     } else { b.style.background = ''; b.style.color = ''; }
   });
 }
 function updateTabPaint() {
   if (!sw) return;
-  const tabs = $('.filter-tabs.has-ind'); if (!tabs) return;
   const cur = S.view === 'words' ? S.wkind : S.pendingKind;
-  const tgt = sw.peekKind;
-  if (!sw.dimRGB) {
-    const b = tgt && tabs.querySelector(`button[data-kind="${tgt}"]`);
-    const cs = b && getComputedStyle(b).color.match(/\d+/g);
-    sw.dimRGB = cs ? cs.slice(0, 3).map(Number) : [128, 128, 128];
-  }
   const strip = $('#pager-strip');
   const p = Math.min(1, Math.abs(sw.dx) / Math.max(1, strip ? strip.clientWidth : innerWidth));
-  paintTabFills(p, cur, tgt, sw.dimRGB);
+  paintTabFills(p, cur, sw.peekKind);
 }
-function tweenTabPaint(curKind, tgtKind, fromP, toP, dimRGB) {
+function tweenTabPaint(curKind, tgtKind, fromP, toP) {
   return new Promise(res => {
     const t0 = performance.now();
     const stepFn = now => {
       const t = Math.min(1, (now - t0) / 380);
       const e = 1 - Math.pow(1 - t, 3);
-      paintTabFills(fromP + (toP - fromP) * e, curKind, tgtKind, dimRGB);
+      paintTabFills(fromP + (toP - fromP) * e, curKind, tgtKind);
       if (t < 1) requestAnimationFrame(stepFn); else res();
     };
     requestAnimationFrame(stepFn);
@@ -2333,7 +2329,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
   if (data) renderPeek(data, step);
   const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
   const t0 = performance.now();
-  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1, touch ? touch.dimRGB : null);
+  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1);
   const strip = $('#pager-strip');
   if (strip) {
     strip.style.transition = 'transform .38s cubic-bezier(.34,1.45,.64,1)';
@@ -2539,7 +2535,7 @@ function snapFollowBack(touch) {
   if (tgtKind && tgtKind !== curKind) {
     const stripW = strip ? strip.clientWidth : innerWidth;
     const p0 = touch ? Math.min(1, Math.abs(touch.dx) / Math.max(1, stripW)) : 0;
-    tweenTabPaint(curKind, tgtKind, p0, 0, touch ? touch.dimRGB : null).then(clearTabPaint);
+    tweenTabPaint(curKind, tgtKind, p0, 0).then(clearTabPaint);
   }
 }
 function swipeBackHome() {
