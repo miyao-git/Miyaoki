@@ -434,6 +434,25 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .msg a { color: var(--accent); }
 .msg-user a { color: inherit; }
 .msg hr { border: none; border-top: 1px solid var(--line); margin: .65em 0; }
+.msg-ai:has(.md-table-wrap) { max-width: 100%; }
+.msg .md-table-wrap {
+  max-width: 100%; margin: .45em 0 .65em; overflow-x: auto;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.msg .md-table-wrap:last-child { margin-bottom: 0; }
+.msg table {
+  width: max-content; min-width: 100%; border-collapse: collapse;
+  font-size: 13px; line-height: 1.55; white-space: normal;
+}
+.msg th, .msg td {
+  min-width: 6em; max-width: 20em; padding: 7px 9px;
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  vertical-align: top; text-align: left; word-break: break-word;
+}
+.msg th { background: var(--card2); font-weight: 650; white-space: nowrap; }
+.msg tr > :last-child { border-right: 0; }
+.msg tbody tr:last-child td { border-bottom: 0; }
 .msg-typing { display: inline-flex; gap: 5px; align-items: center; min-height: 44px; min-width: 58px; }
 .msg-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); animation: typing 1.2s ease-in-out infinite; }
 .msg-typing i:nth-child(2) { animation-delay: .2s; }

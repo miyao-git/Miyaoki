@@ -39,6 +39,16 @@ check('转义后仍可渲染粗体', xss.includes('<strong>太字</strong>'), xs
 check('未闭合粗体保持原文', mdHTML('**まだ閉じてない').includes('**まだ閉じてない'), mdHTML('**まだ閉じてない'));
 check('未闭合代码保持原文', mdHTML('`abc').includes('`abc'), mdHTML('`abc'));
 
+// GFM 表格：截图里模型会直接输出管道表格，不能整段原样露出来
+const table = mdHTML('| 詞 | 側重点 | 典型搭配 |\n| --- | :---: | ---: |\n| 徹底 | **徹する** | `徹底的` |\n| 完全 | 結果状態 | [例](https://example.com) |');
+check('表格结构', table.includes('<table><thead><tr><th>詞</th><th style="text-align:center">側重点</th><th style="text-align:right">典型搭配</th></tr></thead><tbody>'), table);
+check('表格单元格内联 Markdown', table.includes('<td style="text-align:center"><strong>徹する</strong></td>') && table.includes('<code>徹底的</code>') && table.includes('<a href="https://example.com"'), table);
+check('表格前后段落', mdHTML('前文\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n后文').startsWith('<p>前文</p><div class="md-table-wrap">') && mdHTML('前文\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n后文').endsWith('<p>后文</p>'));
+check('缺少数组单元格自动补齐', (mdHTML('| A | B |\n| --- | --- |\n| 1 |').match(/<td/g) || []).length === 2);
+check('表头未到齐时不渲染', !mdHTML('| A | B |').includes('<table>'));
+check('普通分隔线不误判表格', mdHTML('---') === '<hr>');
+check('表格 HTML 转义', !mdHTML('| A |\n| --- |\n| <img src=x onerror=alert(1)> |').includes('<img'));
+
 // 普通文本里的星号（乘号等）不该被误渲染成斜体
 check('乘号不误伤', !mdHTML('2*3=6').includes('<em>'), mdHTML('2*3=6'));
 

@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v92';
+const APP_VERSION = 'v93';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1028,14 +1028,48 @@ function mdInline(s) {          // s 已转义；code 和链接先摘出来防�
     s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => stash[+i]);
   return s;
 }
+function mdTableCells(line) {
+  let t = line.trim();
+  if (t.startsWith('|')) t = t.slice(1);
+  if (t.endsWith('|')) t = t.slice(0, -1);
+  return t.split('|').map(c => c.trim());
+}
+function mdTableAligns(line) {
+  if (!line.includes('|')) return null;
+  const cells = mdTableCells(line);
+  if (!cells.every(c => /^:?-{3,}:?$/.test(c))) return null;
+  return cells.map(c => c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : '');
+}
+function mdTableHTML(headers, aligns, rows) {
+  const cell = (tag, text, i) => `<${tag}${aligns[i] ? ` style="text-align:${aligns[i]}"` : ''}>${mdInline(text)}</${tag}>`;
+  let html = '<div class="md-table-wrap"><table><thead><tr>' + headers.map((h, i) => cell('th', h, i)).join('') + '</tr></thead><tbody>';
+  for (const row of rows) {
+    while (row.length < headers.length) row.push('');
+    html += '<tr>' + row.slice(0, headers.length).map((c, i) => cell('td', c, i)).join('') + '</tr>';
+  }
+  return html + '</tbody></table></div>';
+}
 function mdHTML(text) {
   let html = '', para = [], list = null;
   const flushPara = () => { if (para.length) { html += '<p>' + para.map(mdInline).join('<br>') + '</p>'; para = []; } };
   const closeList = () => { if (list) { html += '</' + list + '>'; list = null; } };
-  for (const raw of esc(text).split('\n')) {
-    const t = raw.trim();
+  const lines = esc(text).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
     let m;
     if (!t) { flushPara(); closeList(); continue; }
+    // 表头 + 分隔行都到齐才认表格；流式只收到表头时仍按原文段落显示。
+    const aligns = t.includes('|') && i + 1 < lines.length ? mdTableAligns(lines[i + 1].trim()) : null;
+    const headers = aligns && mdTableCells(t);
+    if (headers && headers.length === aligns.length) {
+      flushPara(); closeList();
+      const rows = [];
+      let j = i + 2;
+      while (j < lines.length && lines[j].trim().includes('|')) rows.push(mdTableCells(lines[j++]));
+      html += mdTableHTML(headers, aligns, rows);
+      i = j - 1;
+      continue;
+    }
     if (/^(-{3,}|\*{3,})$/.test(t)) { flushPara(); closeList(); html += '<hr>'; continue; }
     if (m = t.match(/^#{1,6}\s+(.*)$/)) { flushPara(); closeList(); html += '<div class="md-h">' + mdInline(m[1]) + '</div>'; continue; }
     if (m = t.match(/^&gt;\s?(.*)$/)) { flushPara(); closeList(); html += '<blockquote>' + mdInline(m[1]) + '</blockquote>'; continue; }
@@ -1807,12 +1841,17 @@ document.addEventListener('touchstart', e => {
   const sc = card && e.target.closest && e.target.closest('.ask-log, .ask-histlist');
   if (!card || (sc ? sc.scrollTop > 0 : card.scrollTop > 0)) return;
   if (e.target.closest('input, textarea, select')) return;   // 入力中はカードを動かさない（タップでのカーソル位置決めがずれるため。入力欄内のスクロールもブラウザに任せる）
-  sheetDrag = { y: e.changedTouches[0].clientY, dy: 0, card, sheet: card.parentElement };
+  sheetDrag = { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY, dy: 0, axis: null, card, sheet: card.parentElement };
 }, { passive: true });
 document.addEventListener('touchmove', e => {
   if (!sheetDrag) return;
-  sheetDrag.dy = e.changedTouches[0].clientY - sheetDrag.y;
-  if (sheetDrag.dy > 0) {
+  const t = e.changedTouches[0];
+  const dx = t.clientX - sheetDrag.x;
+  sheetDrag.dy = t.clientY - sheetDrag.y;
+  // 表格等内部横向滚动不触发下拉关闭；先判方向，再决定是否接管手势。
+  if (!sheetDrag.axis && Math.hypot(dx, sheetDrag.dy) > 7) sheetDrag.axis = Math.abs(dx) > Math.abs(sheetDrag.dy) ? 'x' : 'y';
+  if (sheetDrag.axis === 'x') { sheetDrag = null; return; }
+  if (sheetDrag.dy > 0 && sheetDrag.axis === 'y') {
     e.preventDefault();   // 接管下拉关闭时拦掉消息区原生滚动/橡皮筋，两个手势只走一个
     sheetDrag.card.style.transition = 'none';
     sheetDrag.card.style.transform = `translateY(${sheetDrag.dy}px)`;
