@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v125';
+const APP_VERSION = 'v126';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1881,11 +1881,13 @@ async function viewSettings() {
   S.view = 'settings';
   setMode(false);
   pageLoading(true);
-  const [home, models, pushCfg] = await Promise.all([
+  const [home, pushCfg] = await Promise.all([
     api('/api/home'),
-    api('/api/llm/models', { method: 'POST', body: {} }).catch(() => ({ models: [] })),
     api('/api/push/config').catch(() => ({ available: false, public_key: '' })),
   ]);
+  // モデル一覧は表示をブロックしない：保存済みモデルだけで先に描画し、裏で取得して差し替える
+  // （端点が落ちているとサーバー側で最大8秒待たされ、設定を開くたびに待たされていた）
+  const fetchModels = body => api('/api/llm/models', { method: 'POST', body }).catch(() => ({ models: [] }));
   const s = home.settings;
   const THEMES = [['', '#3b5bdb', '藍'], ['violet', '#7c3aed', '紫'], ['green', '#059669', '緑'], ['rose', '#e11d48', '赤'], ['orange', '#ea580c', '橙'], ['cyan', '#0891b2', '青']];
   let pendingTheme = s.theme || '';
@@ -1934,7 +1936,7 @@ async function viewSettings() {
       <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
       <label>モデル</label>
       <div class="row">
-        <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts(models.models, s.llm_model || '')}</select>
+        <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts([], s.llm_model || '')}</select>
         <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2">更新</button>
       </div>
       <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
@@ -2116,6 +2118,11 @@ async function viewSettings() {
     persist({ notify_time: v }, () => { e.target.value = saved.notify_time; }).then(r => { if (r) refreshNotifyUI(); });
   });
   refreshNotifyUI();
+  fetchModels({}).then(r => {
+    if (!r.models || !r.models.length) return;
+    const sel = $('#s-llm-model');
+    if (sel) sel.innerHTML = modelOpts(r.models, sel.value || saved.llm_model || '');
+  });
   pageLoading(false);
   playEnter('fwd');
 }
