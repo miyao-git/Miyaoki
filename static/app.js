@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v81';
+const APP_VERSION = 'v82';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -189,11 +189,11 @@ function wordAudioSeq(c) {
   return [c.audio, ...(c.alt_readings || []).map(a => a.audio)].map(a => a && '/' + a);
 }
 
-// 预取当前卡的音频（单词 + 第一条例句），揭示时不用等网络。
+// 预取当前卡的音频（单词 + 例句），揭示时不用等网络。
 // 留几个引用在数组里，否则元素被回收会掐掉预取。
 const preloaded = [];
 function preloadAudio(c) {
-  [c.audio, ...(c.alt_readings || []).map(a => a.audio), c.examples[0] && c.examples[0].audio].forEach(a => {
+  [c.audio, ...(c.alt_readings || []).map(a => a.audio), ...(c.examples || []).map(e => e.audio)].forEach(a => {
     if (!a) return;
     const el = new Audio();
     el.preload = 'auto';
@@ -558,7 +558,7 @@ function questionHTML(c) {
   // 同音/同字撞车时后端给一句例句提示（目标词换成读音，不露汉字）
   const hint = c.hint ? `<div class="qhint">${ic('hint')} ${esc(c.hint)}</div>` : '';
   if (c.mode === 'audio') {
-    return `<div class="big">${ic('speaker')}</div><div class="sub">発音を聞いて答える</div>
+    return `<div class="big audio">${ic('speaker')}</div><div class="sub">発音を聞いて答える</div>
             <button class="small ghost" data-play="/${c.audio}">もう一度</button>${hint}`;
   }
   if (c.mode === 'kanji') return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>${hint}`;
@@ -686,7 +686,7 @@ function nextLayer() {
     el.scrollIntoView({ block: 'nearest' });
   }
   if (key === 'word') playSequence(wordAudioSeq(c));
-  if (key === 'examples' && c.examples[0] && c.examples[0].audio) play('/' + c.examples[0].audio);
+  if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio));
   if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();
   saveSession();
 }

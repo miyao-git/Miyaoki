@@ -251,8 +251,9 @@ a { color: var(--accent); }
 .rates .r4 { border-color: var(--accent); }
 
 /* 卡片内容 */
-.question { text-align: center; padding: 34px 8px 26px; }
+.question { text-align: center; padding: 22px 8px 18px; }
 .question .big { font-size: 44px; line-height: 1.35; font-weight: 600; }
+.question .big.audio { line-height: 1; }
 .question .big.sentence { font-size: 24px; line-height: 1.8; }
 .question .sub { color: var(--dim); margin-top: 10px; }
 .question .sub + button { margin-top: 16px; }
