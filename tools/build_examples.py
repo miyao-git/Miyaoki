@@ -16,6 +16,7 @@ tomoshi.db 变了整表失效）、复核 verify_cache.json（按句子+span+词
 import argparse
 import bz2
 import collections
+import difflib
 import hashlib
 import json
 import os
@@ -27,7 +28,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import BOOKMARKS, BUILD, KANA_RE, KANJI_RE, TATOEBAS, TOMOSHI_DB, norm_headline, pos_class
-from llm_judge import judge
+from llm_judge import judge, load_cache
 
 K = r"\u3400-\u4dbf\u4e00-\u9fff\u3005"
 KA = r"\u3041-\u309f\u30a1-\u30ff\u30fc"
@@ -217,6 +218,12 @@ def verify_job(job):
     return False                                                      # 4
 
 
+def too_similar(text, kept_texts):
+    """近似重复句（如只差「とても」）不再选第二条：与已选例句相似度过高就跳过，
+    选它后面的候选（Tatoeba 里同一句的微改版很多，不去重时一组例句几乎没区别）。"""
+    return any(difflib.SequenceMatcher(None, text, kt).ratio() > 0.85 for kt in kept_texts)
+
+
 def score(text, exact, has_zh, has_en):
     s = 0.0
     if has_zh:
@@ -331,9 +338,24 @@ def compute_ranked(words, bookmarks, dictinfo, jpn, zh_ids, en_ids, max_keep, ma
             sc = score(text, exact, sid in zh_ids, sid in en_ids)
             if sc > pools[secondary].get(uid, (-99,))[0]:
                 pools[secondary][uid] = (sc, span, matched, text, sid)
-        primary = sorted(pools[False].items(), key=lambda kv: -kv[1][0])[: max_keep + margin]
-        fill = [kv for kv in sorted(pools[True].items(), key=lambda kv: -kv[1][0])[: max_keep + margin]
-                if kv[0] not in pools[False]]
+        # 同一匹配文本（如误混进 entry_forms 的假名短形「せる」命中满屏使役形）
+        # 最多占 per_text 个名额，余下的按分数顺序递补，避免把真表记的命中挤出名单
+        def capped(sorted_items, limit, per_text=3):
+            picked, skipped, counts = [], [], collections.Counter()
+            for kv in sorted_items:
+                if len(picked) < limit and counts[kv[1][2]] < per_text:
+                    picked.append(kv); counts[kv[1][2]] += 1
+                else:
+                    skipped.append(kv)
+            for kv in skipped:
+                if len(picked) >= limit:
+                    break
+                picked.append(kv)
+            return picked
+
+        primary = capped(sorted(pools[False].items(), key=lambda kv: -kv[1][0]), max_keep + margin)
+        fill = capped([kv for kv in sorted(pools[True].items(), key=lambda kv: -kv[1][0])
+                       if kv[0] not in pools[False]], max_keep + margin)
         ranked = (primary + fill)[: max_keep + 2 * margin]
         ranked_all.append((w, ranked))
     return ranked_all, checked
@@ -377,7 +399,7 @@ def main():
 
     def word_sig(b):
         d = dictinfo.get(b["identifier"]) or {}
-        return hashlib.sha256(json.dumps(["v1", b["headline"], d.get("entry_forms"), d.get("pos_class")], ensure_ascii=False).encode("utf-8")).hexdigest()
+        return hashlib.sha256(json.dumps(["v2", b["headline"], d.get("entry_forms"), d.get("pos_class")], ensure_ascii=False).encode("utf-8")).hexdigest()
 
     rcache_path = os.path.join(BUILD, "ranked_cache.json")
     csig, tstat = corpus_sig()
@@ -477,14 +499,24 @@ def main():
         n_reject = n_kana = n_both = 0
         if not args.no_llm:
             tasks = []
+            quota_w, auto_ok, asked_w = None, 0, 0   # index 按词分组连续排列
             for (w, uid, sc, span, matched, text, sid), ok in zip(index, oks):
+                if w != quota_w:
+                    quota_w, auto_ok, asked_w = w, 0, 0
                 surface = text[span[0]:span[1]]
                 rd = readings[w]
                 # 匹配片段全是假名就算可疑（含活用形：しめす → しめして；
                 # 只看 surface == reading 会漏掉这种）
                 kana_hit = not KANJI_RE.search(surface)
                 if ok and not kana_hit:
+                    auto_ok += 1
                     continue                    # 规则已经确定，不浪费调用
+                # 每词的判定次数设上限（自动通过数 + 已问数够兜底就停）：模型有全局
+                # 0.5s 间隔硬限（llm_judge），多问一条就多等一条，排在被选名额外
+                # 的候选问了也不会被用上
+                if auto_ok + asked_w >= args.max + 2:
+                    continue
+                asked_w += 1
                 if not ok and kana_hit:
                     n_both += 1
                 elif not ok:
@@ -501,17 +533,21 @@ def main():
                 len(index), n_reject, n_kana, n_both, asked), file=sys.stderr, flush=True)
             verdicts = judge(tasks, recheck_stale=args.recheck_stale)
 
+        # 配额跳过没问的候选不能丢已缓存的模型判定：judge 只返回本轮问到的任务，
+        # 缓存文件里旧的纠正（如「せる」是使役助动词非目标词）仍要在选句时生效
+        cached_v = load_cache()
         got = collections.defaultdict(list)
         by_llm = 0
         for (w, uid, sc, span, matched, text, sid), ok in zip(index, oks):
-            v = verdicts.get("ex:v1:%s:%s" % (bookmarks[w]["identifier"], uid))
+            vkey = "ex:v1:%s:%s" % (bookmarks[w]["identifier"], uid)
+            v = verdicts.get(vkey) or cached_v.get(vkey)
             if v is not None and bool(v.get("match")) != ok:
                 ok = bool(v.get("match"))       # 模型和规则不一致时以模型为准
                 by_llm += 1
             if not ok:
                 dropped += 1
                 continue
-            if len(got[w]) < args.max:
+            if len(got[w]) < args.max and not too_similar(text, [t for _, (_, _, _, t, _) in got[w]]):
                 got[w].append((uid, (sc, span, matched, text, sid)))
         keep = dict(got)
         print(f"  可疑例句问模型 {asked} 条，模型改判 {by_llm} 条", file=sys.stderr, flush=True)

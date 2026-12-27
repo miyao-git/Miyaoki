@@ -267,6 +267,33 @@ def test_overrides(tmp):
           and row[1] == 1 and json.loads(row[2]) == man, (r.returncode, row[0], row[1]))
 
 
+def test_examples_pool_diversity():
+    """词典表记里混进假名短形（如迫る条目的「せる」）时，其动词词干匹配器会把满语料
+    的使役形高分命中进候选池，把真表记的例句挤出 top 名单（实测迫る因此零例句）。
+    同一匹配文本在池中限额后，真命中应能进入榜单。"""
+    spec = importlib.util.spec_from_file_location(
+        "mk_examples_under_test", os.path.join(ROOT, "tools", "build_examples.py"))
+    be = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(be)
+    jpn = {}
+    for i, s in enumerate(["彼女は私を行かせた。", "彼にそれを行かせるな。", "私を泣かせるのはやめなさい。",
+                           "彼を行かせるべきだ。", "彼女は私を驚かせる。", "俺を行かせろよ。",
+                           "人を怒らせるな。", "私を行かせるつもりか。"]):
+        jpn[str(9000 + i)] = s
+    for i, s in enumerate(["約束の日が迫っている。", "試験が目前に迫った。"]):
+        jpn[str(8000 + i)] = s
+    bookmarks = [{"identifier": "test-semaru", "headline": "せまる【迫る・逼る】"}]
+    dictinfo = {"test-semaru": {"entry_forms": ["迫る", "逼る", "せまる", "せる"], "pos_class": "verb_godan"}}
+    ranked, _ = be.compute_ranked([0], bookmarks, dictinfo, jpn, set(jpn), set(), 2, 4)
+    texts = [t for _, (_, _, _, t, _) in ranked[0][1]] if ranked else []
+    check("examples池多样性: 假名短形扎堆时真例句仍进榜单",
+          any("迫っ" in t for t in texts), texts)
+    # 近似重复句（只差「とても」）应被选句去重跳过，明显不同的句子则放行
+    check("too_similar: 只差一个副詞的重复句拦截、不同例句放行",
+          be.too_similar("私たちはとても活発な討論をした。", ["私たちは活発な討論をした。"])
+          and not be.too_similar("父は活発な人です。", ["私たちは活発な討論をした。"]))
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="mk-test-") as tmp:
         test_sync_detach()
@@ -275,6 +302,7 @@ def main():
         test_common_and_build_db(tmp)
         test_build_examples_cache(tmp)
         test_overrides(tmp)
+        test_examples_pool_diversity()
     print("\n" + (f"{len(fails)} FAILURES: {fails}" if fails else "ALL PASS"))
     sys.exit(1 if fails else 0)
 
