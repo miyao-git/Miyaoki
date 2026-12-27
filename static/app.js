@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v87';
+const APP_VERSION = 'v88';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -831,7 +831,8 @@ function positionSheets(predictedVvh) {
   // 可视视口的物理顶边始终在状态栏下沿（sat），物理底边 = sat+height（键盘开时停在键盘上沿，关时=956 屏底）。
   const sat = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0;
   // 键盘开时只有最上层弹层缩到键盘上方（下层词卡保持原位不动，否则它会被顶上去）：
-  // 底边多放 48px 余量盖住与键盘之间的背景缝（实测画出来的底边比 client 目标高约 50pt），
+  // 底边多放 260px 余量沉到键盘后面——盖住与键盘之间的背景缝，也盖住键盘收起动画期间
+  // visualViewport 追赶不及的那几帧（点空白处收键盘时靠这点余量，不然会露一下下面的词卡）；
   // 同时加大卡片底部内边距把输入框托高余量+附件栏高度，免得贴到键盘上方的系统附件栏（↑↓✓ 那条）。
   const fullH = sheetFullHeight();
   const realKb = vv.height < fullH - sat - 80;
@@ -842,7 +843,7 @@ function positionSheets(predictedVvh) {
   const effVvh = usePred ? predictedVvh : vv.height;
   sheets.forEach((el, idx) => {
     const effKb = kbOpen && idx === sheets.length - 1;
-    const targetH = effKb ? effVvh + 48 : fullH - sat;
+    const targetH = effKb ? effVvh + 260 : fullH - sat;
     // 对话区收起/展开以「可见区域下边界」为基准：记下当前视口底部那行内容的位置，
     // 缩层后让它仍贴在输入框上方（内容超过一屏时输入框上方还是原来那几句，
     // 内容不足一屏时就是最后一条消息的底边）；展开时同理还原，不跳到底也不留在半空。
@@ -857,7 +858,7 @@ function positionSheets(predictedVvh) {
     el.style.height = (targetH + sat) + 'px';   // 往上多伸一个状态栏高盖满到屏顶（遮罩盖住状态栏区），底边不变
     el.style.top = window.scrollY + 'px';
     if (el.firstElementChild) {
-      el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 68px)' : '';
+      el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 280px)' : '';
       // 聊天卡高度上限用像素实设（百分比 max-height 在 iOS 上对 flex 容器不生效，内容长了会把标题顶出屏）
       el.firstElementChild.style.maxHeight = el.firstElementChild.classList.contains('chat-sheet') ? (targetH + sat) + 'px' : '';
     }
