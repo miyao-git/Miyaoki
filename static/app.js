@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v106';
+const APP_VERSION = 'v107';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -2032,8 +2032,8 @@ async function viewSettings() {
    背词页：縦スクロールと誤爆しないよう、横移動が 60px 以上かつ縦の 1.5 倍以上だけ拾う。
    ボタン・リンク・入力欄から始まった操作は対象外（単語行・見出しのような div の onclick は
    S.swiped で切る）。子ページから子ページへの履歴はないので、戻り先は常にホーム。
-   子页面：跟手拖拽——页面随手指右移（#app の touch-action: pan-y 保证横向交给 JS、
-   纵向交给浏览器滚动）。方向锁定：位移超过 18px 时按当时方向定性，横向占优（dx ≥ |dy|×1.4）
+   子页面：跟手拖拽——页面随手指右移（非筛选区域的 touch-action: pan-y 保证横向交给 JS、
+   纵向交给浏览器滚动；filter-tabs 自己处理原生横滑，不触发返回）。方向锁定：位移超过 18px 时按当时方向定性，横向占优（dx ≥ |dy|×1.4）
    才进入拖拽，定为纵向后这一次触摸不再拖（上划轨迹弯成横向也不触发）；松手时还要满足
    dx≥72px / 屏宽 35% / 36px 以上且 220ms 内甩出且 dx≥|dy| 才返回，否则回弹。从按钮上
    起手也算，只有输入框不算，免得误触编辑。拖过一段距离松手时把随后的 click 吞掉
@@ -2044,7 +2044,7 @@ app.addEventListener('touchstart', e => {
   if (S.view !== 'study' && S.view !== 'done' && !SUB_VIEWS.includes(S.view)) return void (sw = null);
   const t = e.changedTouches[0];
   sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, dir: null,
-         allowDrag: !e.target.closest('input, textarea, select') };
+         allowDrag: !e.target.closest('input, textarea, select, .filter-tabs') };
 }, { passive: true });
 app.addEventListener('touchmove', e => {
   if (!sw) return;

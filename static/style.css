@@ -99,9 +99,12 @@ button:disabled { opacity: .5; }
 [data-open] { cursor: pointer; }
 
 /* 加载指示：页面转圈 / 按钮忙（顶部细条已去掉） */
-/* 子页面右滑返回：横向手势交给 JS 做跟手拖拽，纵向滚动仍归浏览器（见 swipeBackHome）。
-   背词页用外壳内滚动、且自有滑动判定，不受此条影响。首页进场动画保留。 */
-#app:not(.study) { touch-action: pan-y; }
+/* 子页面右滑返回：非筛选区域的横向手势交给 JS，纵向滚动归浏览器；
+   filter-tabs 自己原生横滑。背词页自有滑动判定，不受此条影响。 */
+#app:not(.study) { touch-action: auto; }
+/* 子ページの本文は引き続き横方向を JS の戻るジェスチャーに任せる。
+   ただし filter-tabs 自体はスクロール要素なので、その領域だけネイティブ横スクロールを許可する。 */
+#app:not(.study) > :not(.filter-tabs) { touch-action: pan-y; }
 /* 前進（ホーム→子ページ）は右から、戻る（子ページ→ホーム）は左から入ってくる。260ms 前後で収まる。 */
 #app.view-fwd { animation: viewFwd .26s cubic-bezier(.2,.8,.25,1); }
 #app.view-back { animation: viewBack .26s cubic-bezier(.2,.8,.25,1); }
@@ -137,15 +140,15 @@ button.busy::after {
 .grow { flex: 1; }
 /* カードは背景色の差で分かる程度にし、境界線は薄くする（面は連続させ、区切りは間隔で表す） */
 .card { background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
-.today { display: flex; gap: 10px; margin-bottom: 16px; }
-.today > div { flex: 1; text-align: center; }
-.today b { display: block; font-size: 30px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
-.today span { color: var(--dim); font-size: 12px; letter-spacing: .04em; }
+.startcard .today { display: flex; gap: 10px; margin-bottom: 16px; }
+.startcard .today > div { flex: 1; text-align: center; }
+.startcard .today b { display: block; font-size: 30px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.startcard .today span { color: var(--dim); font-size: 12px; letter-spacing: .04em; }
 /* 絞り込みは同じ高さのチップを一列に並べ、選択色だけを accent にする。
    画面からはみ出す分はチップ列自体が横スクロールし、ページは動かない。 */
 .filter-tabs {
   display: flex; flex-wrap: nowrap; gap: 8px; margin: 0 -14px 14px; padding: 2px 14px 4px;
-  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  overflow-x: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; scrollbar-width: none;
 }
 .filter-tabs::-webkit-scrollbar { display: none; }
 .filter-tabs button {
@@ -201,7 +204,7 @@ a { color: var(--accent); }
 
 /* 首页热力图：GitHub 式，26 周 × 7 天，深浅 = 当天学过的单词数 */
 /* 熱力図の外枠は下の入口ボタンと同じ面・同じ弱い枠でそろえる */
-.heat-card.card { background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-radius: 14px; padding: 18px 18px 14px; margin-bottom: 18px; }
+.heat-card.card { background: var(--card); border: 0; border-radius: 14px; padding: 18px 18px 14px; margin-bottom: 18px; }
 .heat-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-weight: 600; font-size: 15px; }
 /* 流式宽度：26 周均分卡片内宽（上限 520px，桌面也不拉得太夸张），格子靠 aspect-ratio 保持正方形，
    不写死像素——写死的话在宽屏手机上只占中间一小块。 */
