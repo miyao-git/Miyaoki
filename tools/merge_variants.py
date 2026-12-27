@@ -31,7 +31,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import APP_DB, ensure_column, jdump, jload  # noqa: E402
+from common import APP_DB, KANJI_RE, ensure_column, jdump, jload  # noqa: E402
 from llm_judge import judge  # noqa: E402
 
 # 本地模型判：这些读音是不是同一个词的异读、主卡用哪个读音（模型优先，规则兜底）
@@ -117,7 +117,8 @@ def merge_group(con, rows, apply, prefer=None):
     alt = jload(primary["alt_readings"], []) or []
     have = {a.get("r") for a in alt}
     for r in todo:
-        if r["reading"] and r["reading"] not in have:
+        # reading が漢字表記そのもの（例:「決議」）のは発音ではなく相手側の表記なので異読に入れない
+        if r["reading"] and not KANJI_RE.search(r["reading"]) and r["reading"] not in have:
             alt.append({"r": r["reading"], "audio": r["audio"], "accent": r["accent"]})
             have.add(r["reading"])
     extras["merged_from"] = sorted(already | {r["identifier"] for r in todo})

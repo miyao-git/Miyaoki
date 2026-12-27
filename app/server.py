@@ -181,6 +181,8 @@ def card_payload(row, mode, last_mode=None, hint=False):
     jpn_defs = manual.get("jpn_defs") or jload(row["jpn_defs"], [])
     examples = manual.get("examples") or jload(row["examples"], [])
     alt = jload(row["alt_readings"], []) if "alt_readings" in row.keys() else []
+    # 漢字表記の「読み」は発音ではない（合并時に混入したケースの防御）：下発前に落とす
+    alt = [a for a in (alt or []) if a.get("r") and not re.search(r"[\u3400-\u9fff]", a["r"])]
     forms = jload(row["forms"], []) if "forms" in row.keys() else []   # 同読みの異表記一覧（查词の軽量クエリでは取らない）
 
     return {
