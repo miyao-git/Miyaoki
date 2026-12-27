@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v139';
+const APP_VERSION = 'v141';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -2221,15 +2221,13 @@ async function viewSettings() {
   });
 }
 
-/* ---------- スワイプ：右で前の語、左で次の語。子ページでは右スワイプでホームへ戻る ----------
-   背词页：縦スクロールと誤爆しないよう、横移動が 60px 以上かつ縦の 1.5 倍以上だけ拾う。
-   ボタン・リンク・入力欄から始まった操作は対象外（単語行・見出しのような div の onclick は
-   S.swiped で切る）。子ページから子ページへの履歴はないので、戻り先は常にホーム。
-   子页面：跟手拖拽——页面随手指右移（非筛选区域的 touch-action: pan-y 保证横向交给 JS、
-   纵向交给浏览器滚动；filter-tabs 自己处理原生横滑，不触发返回）。方向锁定：位移超过 18px 时按当时方向定性，横向占优（dx ≥ |dy|×1.4）
-   才进入拖拽，定为纵向后这一次触摸不再拖（上划轨迹弯成横向也不触发）；松手时还要满足
-   dx≥72px / 屏宽 35% / 36px 以上且 220ms 内甩出且 dx≥|dy| 才返回，否则回弹。从按钮上
-   起手也算，只有输入框不算，免得误触编辑。拖过一段距离松手时把随后的 click 吞掉
+/* ---------- スワイプ：通常の横滑りと画面左縁の戻るジェスチャーを分ける ----------
+   背词页：通常の右滑り＝前の語に巻き戻す（横移動60px以上かつ縦の1.5倍以上だけ拾う）。
+   単語一覧・補充待ち：通常の左右滑りで筛选タブを切り替え（入力欄・タブ列上は除く）。
+   画面左縁（28px以内）からの右滑りだけが「ホームへ戻る」として扱われる（一覧・設定・記録・学習中すべて共通）。
+   子页面の跟手拖拽は左縁起手のときだけ（filter-tabs 自己处理原生横滑，不触发返回）。方向锁定：位移超过 18px 时按当时方向定性，横向占优（dx ≥ |dy|×1.4）
+   才进入拖拽，定为纵向后这一次触摸不再拖；松手时还要满足
+   dx≥72px / 屏宽 35% / 36px 以上且 220ms 内甩出且 dx≥|dy| 才返回，否则回弹。拖过一段距离松手时把随后的 click 吞掉
    （suppressNextClick），防止按钮/行被顺带点中。 */
 const SUB_VIEWS = ['pending', 'words', 'settings', 'activity'];
 let sw = null;
@@ -2237,6 +2235,7 @@ app.addEventListener('touchstart', e => {
   if (S.view !== 'study' && S.view !== 'done' && !SUB_VIEWS.includes(S.view)) return void (sw = null);
   const t = e.changedTouches[0];
   sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, dir: null,
+         edge: t.clientX <= 28,
          allowDrag: !e.target.closest('input, textarea, select, .filter-tabs') };
 }, { passive: true });
 app.addEventListener('touchmove', e => {
@@ -2246,10 +2245,10 @@ app.addEventListener('touchmove', e => {
   sw.dy = t.clientY - sw.y;
   if (!SUB_VIEWS.includes(S.view) || !sw.allowDrag || swipingBack) return;
   if (!sw.dir && Math.hypot(sw.dx, sw.dy) > 18) {
-    sw.dir = (sw.dx > 0 && sw.dx >= Math.abs(sw.dy) * 1.4) ? 'h' : 'v';
+    sw.dir = (Math.abs(sw.dx) >= Math.abs(sw.dy) * 1.4) ? 'h' : 'v';   // 方向判定は両方向（筛选の左滑りも横として拾う。戻るは dx>0 側だけ別途絞る）
   }
   if (sw.dir !== 'h') return;
-  if (sw.dx > 0 && sw.dx > Math.abs(sw.dy)) {
+  if (sw.edge && sw.dx > 0 && sw.dx > Math.abs(sw.dy)) {
     const w = app.clientWidth || innerWidth;
     dragStyles(Math.min(sw.dx, w), w);
     sw.dragging = true;
@@ -2263,14 +2262,14 @@ app.addEventListener('touchcancel', () => {
 });
 app.addEventListener('touchend', e => {
   if (!sw) return;
-  const { dx, dy, t, dragging, dir } = sw;
+  const { dx, dy, t, dragging, dir, edge } = sw;
   sw = null;
   if (SUB_VIEWS.includes(S.view)) {
     const w = app.clientWidth || innerWidth;
     const commit = dir === 'h' && dx > 0 && dx >= Math.abs(dy)
       && !e.target.closest('input, textarea, select')
       && (dx >= 72 || dx > w * 0.35 || (dx >= 36 && Date.now() - t <= 220 && dx >= Math.abs(dy) * 1.5));
-    if (commit) {
+    if (edge && commit) {
       S.swiped = true;
       setTimeout(() => { S.swiped = false; }, 400);
       suppressNextClick();
@@ -2278,8 +2277,33 @@ app.addEventListener('touchend', e => {
     } else if (dragging) {
       if (dx > 12) suppressNextClick();
       resetAppDrag();
+    } else if (!edge && (S.view === 'words' || S.view === 'pending')
+        && dir === 'h' && Math.abs(dx) >= 60 && Math.abs(dx) >= Math.abs(dy) * 1.5
+        && !e.target.closest('input, textarea, select, .filter-tabs')) {
+      // 通常の左右滑り＝筛选切换（右＝前、左＝次、端では止まる）
+      const order = S.view === 'words' ? W_TABS.map(([k]) => k) : ['no_dict', 'no_example'];
+      const cur = S.view === 'words' ? S.wkind : S.pendingKind;
+      const next = order[Math.min(order.length - 1, Math.max(0, order.indexOf(cur) + (dx > 0 ? -1 : 1)))];
+      if (next && next !== cur && order.includes(cur)) {
+        S.swiped = true;
+        setTimeout(() => { S.swiped = false; }, 400);
+        suppressNextClick();
+        if (S.view === 'words') { S.wkind = next; viewWords(); }
+        else viewPending(next);
+      }
     }
     return;
+  }
+  // 左縁からの右滑りはカードを巻き戻さずホームへ（戻るボタン上の起手でも拾う。tap は従来通り）
+  if (edge && dx > 0 && dx >= Math.abs(dy)) {
+    const w = app.clientWidth || innerWidth;
+    if (dx >= 72 || dx > w * 0.35 || (dx >= 36 && Date.now() - t <= 220 && dx >= Math.abs(dy) * 1.5)) {
+      S.swiped = true;
+      setTimeout(() => { S.swiped = false; }, 400);
+      suppressNextClick();
+      swipeBackHome();
+      return;
+    }
   }
   if (Date.now() - t > 700) return;
   if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
@@ -2371,6 +2395,7 @@ function resetAppDrag() {
 function swipeBackHome() {
   if (swipingBack) return;
   swipingBack = true;
+  showHomeBehind();   // 学習中からの縁スワイプでは下層がまだ無いためここで用意する（子ページでは拖拽時に作成済み）
   const w = app.clientWidth || innerWidth;
   app.style.transition = 'transform .22s ease-out, opacity .22s ease-out, box-shadow .22s';
   void app.offsetWidth;
