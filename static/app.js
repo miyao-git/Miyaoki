@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v149';
+const APP_VERSION = 'v150';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -2337,22 +2337,26 @@ function startPeekPrefetch() {
   })();
 }
 async function finishFilterSwipe(next, step, touch, p0) {
-  if (touch && touch.peekPromise) { try { await touch.peekPromise; } catch {} }
+  // 松手即开始收尾：着色 tween 与纸片滑出立刻启动，邻页数据并行等待（不等数据再动，避免中途冻结后又播一次）
   if (S.view !== 'words' && S.view !== 'pending') return;
-  const data = touch && touch.peekKind === next ? touch.peekData : null;
-  if (data) renderPeek(data, step);
   const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
   const t0 = performance.now();
-  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1);
+  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1, step);
   const strip = $('#pager-strip');
   if (strip) {
-    strip.style.transition = 'transform .38s cubic-bezier(.34,1.45,.64,1)';
+    strip.style.transition = 'transform .38s cubic-bezier(.22,.61,.36,1)';
     strip.style.transform = `translate3d(${step > 0 ? -100 : 100}%,0,0)`;
   }
-  await paintDone;
+  const peekDone = (async () => {
+    if (touch && touch.peekPromise) { try { await touch.peekPromise; } catch {} }
+    const data = touch && touch.peekKind === next ? touch.peekData : null;
+    if (data) renderPeek(data, step);
+    return data;
+  })();
+  const [data] = await Promise.all([peekDone, paintDone]);
   const remain = 380 - (Date.now() - t0);
   if (remain > 0) await new Promise(res => setTimeout(res, remain));
-  clearTabPaint();
+  // 不先清着色再渲染：旧 DOM 的完成态直接由新 DOM 的选中态接替（清了会闪一下再重着色）
   if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }
   else await viewPending(next, false, data);
 }
