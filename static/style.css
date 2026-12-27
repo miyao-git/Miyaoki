@@ -148,6 +148,33 @@ button.busy::after {
 .tabs button:active { transform: none; background: var(--card2); }
 .tabs button.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--fg); font-weight: 600; }
 .tabs button.on .dim { color: var(--accent); }
+/* 単語一覧の絞り込み：「すべて」は整行の大ボタン、状態別は対応色の薄い面 */
+.wtabs { margin-bottom: 12px; }
+.wtabs button:active { transform: none; }
+.wtab-all {
+  width: 100%; min-height: 56px; padding: 10px 16px; border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); background: var(--card);
+  font-size: 16px; font-weight: 600; color: var(--fg);
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+}
+.wtab-all .dim { font-size: 14px; font-variant-numeric: tabular-nums; }
+.wtab-all.on { background: var(--accent); border-color: transparent; color: #fff; }
+.wtab-all.on .dim { color: rgba(255,255,255,.78); }
+.wtab-all.on:active { background: var(--accent); opacity: .92; }
+.wtab-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.wtab-grid button {
+  min-height: 54px; padding: 8px 4px; font-size: 13px; line-height: 1.5; font-weight: 500; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--wc) 38%, transparent);
+  background: color-mix(in srgb, var(--wc) 8%, transparent);
+  color: color-mix(in srgb, var(--wc) 82%, var(--fg));
+}
+.wtab-grid button .dim { font-variant-numeric: tabular-nums; color: inherit; opacity: .75; }
+.wtab-grid button.on { background: color-mix(in srgb, var(--wc) 20%, transparent); border-color: color-mix(in srgb, var(--wc) 62%, transparent); font-weight: 650; }
+.wt-new, .wt-archived { --wc: var(--dim); }
+.wt-r1 { --wc: var(--bad); }
+.wt-r2 { --wc: var(--warn); }
+.wt-r3 { --wc: var(--good); }
+.wt-r4 { --wc: var(--accent); }
 .chip { display: inline-block; font-size: 12px; line-height: 1.5; color: var(--dim); background: color-mix(in srgb, var(--card2) 65%, transparent); border: 1px solid transparent; border-radius: 999px; padding: 2px 9px; }
 .chip.mode { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: transparent; }
 .dim { color: var(--dim); }

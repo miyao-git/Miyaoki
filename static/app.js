@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v99';
+const APP_VERSION = 'v100';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1449,8 +1449,11 @@ async function viewWords(append) {
   app.innerHTML = `
     ${subTopbar('単語一覧')}
     <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
-    <div class="tabs">${W_TABS.map(([k, label]) =>
-      `<button data-kind="${k}" class="${k === S.wkind ? 'on' : ''}">${label}<br><span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
+    <div class="wtabs">
+      <button data-kind="all" class="wtab-all${S.wkind === 'all' ? ' on' : ''}">すべて<span class="dim">${r.counts.all}</span></button>
+      <div class="wtab-grid">${W_TABS.slice(1).map(([k, label]) =>
+        `<button data-kind="${k}" class="wt-${k}${k === S.wkind ? ' on' : ''}">${label}<br><span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
+    </div>
     <div class="dim small" style="margin-bottom:8px">${r.total} 件</div>
     <div class="list">${S.witems.map(it => `
       <div class="wl" data-id="${it.identifier}">
@@ -1928,7 +1931,7 @@ async function viewSettings() {
       </div>
       <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
     </section>
-    <div class="s-status" id="s-status" aria-live="polite">変更は自動で保存されます</div>
+    <div class="s-status" id="s-status" aria-live="polite"></div>
     <div class="dim small" style="text-align:center;margin-top:14px;line-height:1.7">Miyaoki<br>build ${APP_VERSION}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
@@ -1948,6 +1951,7 @@ async function viewSettings() {
   const statusEl = $('#s-status');
   const saved = { ...s };   // 最後に保存できた値。失敗時は入力をこの値へ戻す
   let saveChain = Promise.resolve();
+  let statusTimer;
   const setStatus = m => { if (statusEl) statusEl.textContent = m; };
   function persist(patch, revert) {
     setStatus('保存中…');
@@ -1956,6 +1960,8 @@ async function viewSettings() {
         const r = await api('/api/settings', { method: 'POST', body: patch });
         Object.assign(saved, r.settings || {});
         setStatus('保存しました');
+        clearTimeout(statusTimer);
+        statusTimer = setTimeout(() => setStatus(''), 2500);   // 成功表示は短く残して自動で消す（常駐文案は置かない）
         return r;
       } catch (e) {
         setStatus('保存に失敗しました');
