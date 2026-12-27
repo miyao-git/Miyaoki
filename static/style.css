@@ -174,9 +174,8 @@ button.busy::after {
 /* 筛选条：强调色胶囊在标签间变形移动（has-ind のページのみ。ボタンの面は透明にして下の胶囊を見せる） */
 .filter-tabs.has-ind { position: relative; }
 .filter-tabs.has-ind button { position: relative; z-index: 1; background: transparent; border-color: transparent; color: var(--dim); }
-.filter-tabs.has-ind button.on { background: transparent; color: #fff; }
+.filter-tabs.has-ind button.on { background: var(--accent); color: #fff; }
 .filter-tabs.has-ind button.on .dim { color: inherit; }
-.tab-ind { position: absolute; top: 50%; transform: translateY(-50%); height: 38px; border-radius: 999px; background: var(--accent); z-index: 0; transition: left .38s cubic-bezier(.34,1.45,.64,1), width .38s cubic-bezier(.34,1.45,.64,1); }
 /* 一覧の分页：当前页と邻页を横に並べて跟手させる外枠 */
 .pager { position: relative; overflow: hidden; }
 .pager-strip { position: relative; will-change: transform; }
@@ -448,6 +447,10 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .search { margin-bottom: 10px; }
 .search input { margin-top: 0; height: 48px; border-radius: 999px; padding: 10px 18px; border-color: color-mix(in srgb, var(--line) 70%, transparent); }
 .search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+/* 一覧系の固定ヘッダー（検索＋筛选胶囊）：顶栏の下に貼り付き、背景は顶栏と同じグラデーション＋模糊 */
+.wl-head { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 78px); z-index: 9; padding-top: 6px; }
+.wl-head.has-search { margin-top: -16px; }
+.wl-head::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to bottom, var(--bg) 0, var(--bg) 45%, var(--bg-glass) 72%, transparent 100%); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); -webkit-mask-image: linear-gradient(to bottom, black 0, black 62%, transparent 100%); mask-image: linear-gradient(to bottom, black 0, black 62%, transparent 100%); }
 .wl { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .wl:last-child { border-bottom: none; }
 .wl .main { flex: 1; min-width: 0; }
