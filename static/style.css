@@ -171,6 +171,17 @@ button.busy::after {
   color: color-mix(in srgb, var(--wc) 78%, var(--fg));
 }
 .wtabs.filter-tabs button.on { background: color-mix(in srgb, var(--wc) 20%, var(--card)); color: color-mix(in srgb, var(--wc) 90%, var(--fg)); }
+/* 筛选条：强调色胶囊在标签间变形移动（has-ind のページのみ。ボタンの面は透明にして下の胶囊を見せる） */
+.filter-tabs.has-ind { position: relative; }
+.filter-tabs.has-ind button { position: relative; z-index: 1; background: transparent; border-color: transparent; color: var(--dim); }
+.filter-tabs.has-ind button.on { background: transparent; color: #fff; }
+.filter-tabs.has-ind button.on .dim { color: inherit; }
+.tab-ind { position: absolute; top: 50%; transform: translateY(-50%); height: 38px; border-radius: 999px; background: var(--accent); z-index: 0; transition: left .38s cubic-bezier(.34,1.45,.64,1), width .38s cubic-bezier(.34,1.45,.64,1); }
+/* 一覧の分页：当前页と邻页を横に並べて跟手させる外枠 */
+.pager { position: relative; overflow: hidden; }
+.pager-strip { position: relative; will-change: transform; }
+.pager-page { min-width: 0; }
+.pager-peek { position: absolute; top: 0; width: 100%; }
 .wtabs.filter-tabs .wt-all, .wtabs.filter-tabs .wt-r4 { --wc: var(--accent); }
 .wtabs.filter-tabs .wt-r1 { --wc: var(--bad); }
 .wtabs.filter-tabs .wt-r2 { --wc: var(--warn); }

@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v142';
+const APP_VERSION = 'v143';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1426,22 +1426,7 @@ function openAsk(c, firstMsg) {
 /* ---------- 補充待ち ---------- */
 let pendObserver = null, pendLoading = false;
 
-async function viewPending(kind, append) {
-  S.view = 'pending';
-  setMode(false);
-  S.pendingKind = kind;
-  if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
-  const r = await api(`/api/pending?kind=${kind}&limit=60&offset=${S.pendItems.length}`);
-  if (S.view !== 'pending') return;   // 加载中に戻った場合は描き直さない
-  S.pendItems = append ? S.pendItems.concat(r.items) : r.items;
-  app.innerHTML = `
-    ${subTopbar('補充待ち')}
-    <div class="tabs filter-tabs">
-      <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}" aria-pressed="${kind === 'no_dict'}">辞書なし</button>
-      <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}" aria-pressed="${kind === 'no_example'}">例文なし</button>
-    </div>
-    <div class="dim small" style="margin-bottom:8px">全 ${r.total} 件</div>
-    <div class="list">${S.pendItems.map(it => `
+const pendItemHTML = it => `
       <div class="item">
         <div class="hl" data-open="${it.identifier}">${esc(it.headline)}</div>
         <div class="dim small">${esc(it.reading)}</div>
@@ -1450,8 +1435,29 @@ async function viewPending(kind, append) {
           <a class="btn small" href="${esc(it.monokakido)}">物書堂で調べる</a>
           <button class="small" data-edit="${it.identifier}">内容を追加</button>
         </div>
-      </div>`).join('') || '<div class="empty-state">なし</div>'}
+      </div>`;
+const pendPageHTML = (items, total) => `
+    <div class="dim small" style="margin-bottom:8px">全 ${total} 件</div>
+    <div class="list">${items.map(pendItemHTML).join('') || '<div class="empty-state">なし</div>'}</div>`;
+
+async function viewPending(kind, append, preset) {
+  S.view = 'pending';
+  setMode(false);
+  S.pendingKind = kind;
+  if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
+  const r = preset || await api(`/api/pending?kind=${kind}&limit=60&offset=${S.pendItems.length}`);
+  if (S.view !== 'pending') return;   // 加载中に戻った場合は描き直さない
+  S.pendItems = append ? S.pendItems.concat(r.items) : r.items;
+  app.innerHTML = `
+    ${subTopbar('補充待ち')}
+    <div class="tabs filter-tabs has-ind"><i class="tab-ind" aria-hidden="true"></i>
+      <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}" aria-pressed="${kind === 'no_dict'}">辞書なし</button>
+      <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}" aria-pressed="${kind === 'no_example'}">例文なし</button>
     </div>
+    <div class="pager"><div class="pager-strip" id="pager-strip">
+      <div class="pager-page" id="pager-cur">${pendPageHTML(S.pendItems, r.total)}</div>
+      <div class="pager-page pager-peek" id="pager-peek" hidden></div>
+    </div></div>
     ${S.pendItems.length < r.total ? '<div id="pend-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => viewPending(b.dataset.kind)));
@@ -1465,13 +1471,14 @@ async function viewPending(kind, append) {
   const sentinel = $('#pend-sentinel');
   if (sentinel) {
     pendObserver = new IntersectionObserver(entries => {
-      if (entries[0].isIntersecting && !pendLoading) {
+      if (entries[0].isIntersecting && !pendLoading && !(sw && sw.following)) {
         pendLoading = true;
         viewPending(kind, true).catch(() => {}).finally(() => { pendLoading = false; });
       }
     }, { rootMargin: '800px' });
     pendObserver.observe(sentinel);
   }
+  placeTabInd(kind, false);
   playEnter('fwd');
 }
 
@@ -1514,22 +1521,7 @@ const W_TABS = [['all', 'すべて'], ['new', '未学習'], ['r1', '忘れた'],
 const RATING_LABEL = { 1: '忘れた', 2: 'むずかしい', 3: 'できた', 4: 'かんたん' };
 
 let wlObserver = null, wlLoading = false;
-async function viewWords(append) {
-  S.view = 'words';
-  setMode(false);
-  if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
-  const keepFocus = document.activeElement && document.activeElement.id === 'wq';
-  const offset = append ? S.witems.length : 0;
-  const r = await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
-  if (!append && S.view !== 'words') return;   // 初回加载中に戻った場合は描き直さない（追加読み込みは現ビュー前提）
-  S.witems = append ? S.witems.concat(r.items) : r.items;
-  app.innerHTML = `
-    ${subTopbar('単語一覧')}
-    <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
-    <div class="wtabs filter-tabs">${W_TABS.map(([k, label]) =>
-      `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}">${label}<span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
-    <div class="dim small" style="margin-bottom:8px">${r.total} 件</div>
-    <div class="list">${S.witems.map(it => `
+const wordRowHTML = it => `
       <div class="wl" data-id="${it.identifier}">
         <div class="main">
           <div class="hl">${esc(it.headline)}</div>
@@ -1546,8 +1538,29 @@ async function viewWords(append) {
           </div>
         </div>
         ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">${ic('speaker')}</button>` : ''}
-      </div>`).join('') || '<div class="empty-state">該当なし</div>'}
-    </div>
+      </div>`;
+const wordPageHTML = (items, total) => `
+    <div class="dim small" style="margin-bottom:8px">${total} 件</div>
+    <div class="list">${items.map(wordRowHTML).join('') || '<div class="empty-state">該当なし</div>'}</div>`;
+
+async function viewWords(append, preset) {
+  S.view = 'words';
+  setMode(false);
+  if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
+  const keepFocus = document.activeElement && document.activeElement.id === 'wq';
+  const offset = append ? S.witems.length : 0;
+  const r = preset || await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
+  if (!append && S.view !== 'words') return;   // 初回加载中に戻った場合は描き直さない（追加読み込みは現ビュー前提）
+  S.witems = append ? S.witems.concat(r.items) : r.items;
+  app.innerHTML = `
+    ${subTopbar('単語一覧')}
+    <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
+    <div class="wtabs filter-tabs has-ind"><i class="tab-ind" aria-hidden="true"></i>${W_TABS.map(([k, label]) =>
+      `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}">${label}<span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
+    <div class="pager"><div class="pager-strip" id="pager-strip">
+      <div class="pager-page" id="pager-cur">${wordPageHTML(S.witems, r.total)}</div>
+      <div class="pager-page pager-peek" id="pager-peek" hidden></div>
+    </div></div>
     ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}`;
 
   app.querySelector('[data-go]').onclick = () => viewHome();
@@ -1559,7 +1572,7 @@ async function viewWords(append) {
   const sentinel = $('#wl-sentinel');
   if (sentinel) {
     wlObserver = new IntersectionObserver(entries => {
-      if (entries[0].isIntersecting && !wlLoading) {
+      if (entries[0].isIntersecting && !wlLoading && !(sw && sw.following)) {
         wlLoading = true;
         viewWords(true).catch(() => {}).finally(() => { wlLoading = false; });
       }
@@ -1595,6 +1608,7 @@ async function viewWords(append) {
     if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
     else if (br.left < tr.left + 14) tabs.scrollLeft -= tr.left + 14 - br.left;
   }
+  placeTabInd(S.wkind, false);
   playEnter('fwd');
 }
 
@@ -2230,6 +2244,84 @@ async function viewSettings() {
    才进入拖拽，定为纵向后这一次触摸不再拖；松手时还要满足
    dx≥72px / 屏宽 35% / 36px 以上且 220ms 内甩出且 dx≥|dy| 才返回，否则回弹。拖过一段距离松手时把随后的 click 吞掉
    （suppressNextClick），防止按钮/行被顺带点中。 */
+function filterOrder() { return S.view === 'words' ? W_TABS.map(([k]) => k) : ['no_dict', 'no_example']; }
+function filterTarget(step) {
+  const order = filterOrder();
+  const cur = S.view === 'words' ? S.wkind : S.pendingKind;
+  const idx = order.indexOf(cur);
+  return idx >= 0 ? (order[idx + step] || null) : null;
+}
+function tabIndRect(kind) {
+  const tabs = $('.filter-tabs.has-ind');
+  const b = tabs && kind && tabs.querySelector(`button[data-kind="${kind}"]`);
+  return b ? { left: b.offsetLeft, width: b.offsetWidth } : null;
+}
+function placeTabInd(kind, animate) {
+  const ind = $('.tab-ind'); const r = tabIndRect(kind);
+  if (!ind || !r) return;
+  ind.style.transition = animate ? '' : 'none';
+  ind.style.left = r.left + 'px';
+  ind.style.width = r.width + 'px';
+  if (!animate) requestAnimationFrame(() => { ind.style.transition = ''; });
+}
+function updateTabIndDrag() {
+  const ind = $('.tab-ind'); if (!ind || !sw) return;
+  const ra = tabIndRect(S.view === 'words' ? S.wkind : S.pendingKind);
+  const rb = sw.peekKind && tabIndRect(sw.peekKind);
+  if (!ra || !rb) return;
+  const strip = $('#pager-strip');
+  const p = Math.min(1, Math.abs(sw.dx) / Math.max(1, strip ? strip.clientWidth : innerWidth));
+  const c1 = ra.left + ra.width / 2, c2 = rb.left + rb.width / 2;
+  const center = c1 + (c2 - c1) * p;
+  // 途中では胶囊が痩せるので、ボタン間の空白は涂られない
+  const width = (ra.width + (rb.width - ra.width) * p) * (1 - 0.45 * Math.sin(Math.PI * p));
+  ind.style.transition = 'none';
+  ind.style.left = (center - width / 2) + 'px';
+  ind.style.width = width + 'px';
+}
+function renderPeek(data, step) {
+  const peek = $('#pager-peek'); if (!peek || !data) return;
+  peek.style.left = step > 0 ? '100%' : '-100%';
+  peek.innerHTML = S.view === 'words' ? wordPageHTML(data.items, data.total) : pendPageHTML(data.items, data.total);
+  peek.hidden = false;
+}
+function startPeekPrefetch() {
+  const touch = sw;
+  const step = touch.dx < 0 ? 1 : -1;
+  const target = filterTarget(step);
+  touch.peekKind = target; touch.peekData = null;
+  const peek = $('#pager-peek'); if (peek) peek.hidden = true;
+  if (!target) return;
+  // 目標タブがバー外なら先に入れる（胶囊の終点が画面内にあること）
+  const tabs = $('.filter-tabs.has-ind');
+  const btn = tabs && tabs.querySelector(`button[data-kind="${target}"]`);
+  if (tabs && btn) tabs.scrollLeft = Math.min(Math.max(tabs.scrollLeft, btn.offsetLeft - (tabs.clientWidth - btn.offsetWidth) / 2), tabs.scrollWidth - tabs.clientWidth);
+  touch.peekPromise = (async () => {
+    try {
+      const data = S.view === 'words'
+        ? await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${target}&limit=50&offset=0`)
+        : await api(`/api/pending?kind=${target}&limit=60&offset=0`);
+      touch.peekData = data;
+      if (sw === touch && touch.peekKind === target) renderPeek(data, step);
+    } catch {}
+  })();
+}
+async function finishFilterSwipe(next, step, touch) {
+  if (touch && touch.peekPromise) { try { await touch.peekPromise; } catch {} }
+  if (S.view !== 'words' && S.view !== 'pending') return;
+  const data = touch && touch.peekKind === next ? touch.peekData : null;
+  if (data) renderPeek(data, step);
+  placeTabInd(next, true);
+  const strip = $('#pager-strip');
+  if (strip) {
+    strip.style.transition = 'transform .38s cubic-bezier(.34,1.45,.64,1)';
+    strip.style.transform = `translate3d(${step > 0 ? -100 : 100}%,0,0)`;
+    await new Promise(res => setTimeout(res, 380));
+  }
+  if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }
+  else await viewPending(next, false, data);
+}
+
 const SUB_VIEWS = ['pending', 'words', 'settings', 'activity'];
 let sw = null;
 app.addEventListener('touchstart', e => {
@@ -2250,10 +2342,15 @@ app.addEventListener('touchmove', e => {
   }
   if (sw.dir !== 'h') return;
   if (!sw.edge && (S.view === 'words' || S.view === 'pending')) {
-    // 筛选切换の跟手：手指横移时整页跟随，松手在 touchend 判定切换或回弹
-    app.style.transition = 'none';
-    app.style.transform = `translate3d(${sw.dx}px,0,0)`;
-    sw.following = true;
+    // 筛选分页跟手：列表区横移、邻页在侧边跟随（搜索框以上不动）
+    const strip = $('#pager-strip');
+    if (strip) {
+      if (!sw.peekPromise || sw.peekKind !== filterTarget(sw.dx < 0 ? 1 : -1)) startPeekPrefetch();
+      strip.style.transition = 'none';
+      strip.style.transform = `translate3d(${sw.dx}px,0,0)`;
+      sw.following = true;
+      updateTabIndDrag();
+    }
     return;
   }
   if (sw.edge && sw.dx > 0 && sw.dx > Math.abs(sw.dy)) {
@@ -2271,6 +2368,7 @@ app.addEventListener('touchcancel', () => {
 });
 app.addEventListener('touchend', e => {
   if (!sw) return;
+  const swRef = sw;
   const { dx, dy, t, dragging, following, dir, edge } = sw;
   sw = null;
   if (SUB_VIEWS.includes(S.view)) {
@@ -2286,27 +2384,20 @@ app.addEventListener('touchend', e => {
     } else if (dragging) {
       if (dx > 12) suppressNextClick();
       resetAppDrag();
-    } else if (!edge && (S.view === 'words' || S.view === 'pending')
-        && dir === 'h' && Math.abs(dx) >= 60 && Math.abs(dx) >= Math.abs(dy) * 1.5
-        && !e.target.closest('input, textarea, select, .filter-tabs')) {
-      // 通常の左右滑り＝筛选切换（右＝前、左＝次、端では止まる）
-      const order = S.view === 'words' ? W_TABS.map(([k]) => k) : ['no_dict', 'no_example'];
+    } else if (!edge && (S.view === 'words' || S.view === 'pending') && following) {
+      // 通常の左右滑り＝筛选切换（右＝前、左＝次、端では回弹のみ）
+      const order = filterOrder();
       const cur = S.view === 'words' ? S.wkind : S.pendingKind;
-      const next = order[Math.min(order.length - 1, Math.max(0, order.indexOf(cur) + (dx > 0 ? -1 : 1)))];
-      if (next && next !== cur && order.includes(cur)) {
+      const step = dx < 0 ? 1 : -1;
+      const next = order[order.indexOf(cur) + step];
+      const commitF = dir === 'h' && Math.abs(dx) >= 60 && Math.abs(dx) >= Math.abs(dy) * 1.5
+        && !e.target.closest('input, textarea, select, .filter-tabs');
+      if (commitF && next && next !== cur) {
         S.swiped = true;
         setTimeout(() => { S.swiped = false; }, 400);
         suppressNextClick();
-        let rendered;
-        if (S.view === 'words') { S.wkind = next; rendered = viewWords(); }
-        else rendered = viewPending(next);
-        // 跟手偏移保留到新页渲染完，再过渡归位＝从滑入方向入场
-        Promise.resolve(rendered).then(() => {
-          app.style.transition = 'transform .26s cubic-bezier(.2,.8,.25,1)';
-          app.style.transform = '';
-          setTimeout(() => { app.style.transition = ''; }, 280);
-        });
-      } else if (following) snapFollowBack();
+        finishFilterSwipe(next, step, swRef);
+      } else snapFollowBack();
     } else if (following) snapFollowBack();
     return;
   }
@@ -2406,9 +2497,18 @@ function resetAppDrag() {
   setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; hideHomeBehind(); clearDragCover(); } }, 300);
 }
 function snapFollowBack() {
-  app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1)';
-  app.style.transform = '';
-  setTimeout(() => { app.style.transition = ''; }, 300);
+  // 分页条回弹（过冲）＋胶囊回原位；邻页在动画结束后藏起
+  const strip = $('#pager-strip');
+  if (strip) {
+    strip.style.transition = 'transform .38s cubic-bezier(.34,1.45,.64,1)';
+    strip.style.transform = '';
+    setTimeout(() => {
+      strip.style.transition = '';
+      const pk = $('#pager-peek');
+      if (pk && (!sw || !sw.following)) pk.hidden = true;
+    }, 400);
+  }
+  placeTabInd(S.view === 'words' ? S.wkind : S.pendingKind, true);
 }
 
 /* 子页面右滑返回：从松手位置继续滑出到屏外，请求期间保持不可见（内联 opacity，
