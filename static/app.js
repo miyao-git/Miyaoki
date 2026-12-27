@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v137';
+const APP_VERSION = 'v138';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -2001,14 +2001,8 @@ async function viewSettings() {
   app.innerHTML = `
     ${subTopbar('設定')}
     <section class="set-group">
-      <h2 class="set-title">学習ルール</h2>
-      <label>1 日の新規の上限<input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"></label>
-      <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
-      <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
-      <div class="dim small set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。</div>
-      <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
-      <label>1 日の切り替わり<select id="s-day" class="set-select">${dayOpts}</select></label>
-      <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
+      <h2 class="set-title">テーマカラー</h2>
+      <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<span class="theme-item${(s.theme || '') === v ? ' on' : ''}"><button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>${n}</span>`).join('')}</div>
     </section>
     <section class="set-group">
       <h2 class="set-title">通知</h2>
@@ -2023,10 +2017,6 @@ async function viewSettings() {
       <div class="dim small set-help" id="s-notify-state" style="display:none"></div>
     </section>
     <section class="set-group">
-      <h2 class="set-title">テーマカラー</h2>
-      <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<span class="theme-item${(s.theme || '') === v ? ' on' : ''}"><button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>${n}</span>`).join('')}</div>
-    </section>
-    <section class="set-group">
       <h2 class="set-title">AI（質問・修正）</h2>
       <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
       <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
@@ -2036,6 +2026,16 @@ async function viewSettings() {
         <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2">更新</button>
       </div>
       <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
+    </section>
+    <section class="set-group">
+      <h2 class="set-title">学習ルール</h2>
+      <label>1 日の新規の上限<input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"></label>
+      <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
+      <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
+      <div class="dim small set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。</div>
+      <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
+      <label>1 日の切り替わり<select id="s-day" class="set-select">${dayOpts}</select></label>
+      <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
     <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div>`;
