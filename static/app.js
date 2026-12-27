@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v122';
+const APP_VERSION = 'v123';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -395,12 +395,16 @@ function sessionCounts(h, resumable) {
 
 function fitHeatmap() {
   // 図例のセルを熱力図の実際のセルと同サイズにする（セル幅は画面幅で変わるため描画後に測る）
-  const heatCell = document.querySelector('.heat-card .heat-body i');
-  if (heatCell) {
+  const sync = () => {
+    const heatCell = document.querySelector('.heat-card .heat-body i');
+    if (!heatCell) return;
     const cs = heatCell.getBoundingClientRect().width;
     document.querySelectorAll('.heat-legend i').forEach(el => { el.style.width = `${cs}px`; el.style.height = `${cs}px`; });
-  }
+  };
+  sync();
+  requestAnimationFrame(sync);   // フォント適用で幅が変わる場合に備え、次フレームでもう一度合わせる
 }
+addEventListener('resize', () => { if (S.view === 'home') fitHeatmap(); });
 
 async function viewHome() {
   const prev = S.view;
