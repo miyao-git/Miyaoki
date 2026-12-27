@@ -181,6 +181,7 @@ def card_payload(row, mode, last_mode=None, hint=False):
     jpn_defs = manual.get("jpn_defs") or jload(row["jpn_defs"], [])
     examples = manual.get("examples") or jload(row["examples"], [])
     alt = jload(row["alt_readings"], []) if "alt_readings" in row.keys() else []
+    forms = jload(row["forms"], []) if "forms" in row.keys() else []   # 同読みの異表記一覧（查词の軽量クエリでは取らない）
 
     return {
         "identifier": row["identifier"],
@@ -188,6 +189,7 @@ def card_payload(row, mode, last_mode=None, hint=False):
         "primary_form": row["primary_form"],
         "reading": row["reading"],
         "alt_readings": alt or [],
+        "forms": forms or [],
         "ruby": jload(row["ruby"], []),
         "has_kanji": bool(row["has_kanji"]),
         "audio": row["audio"],

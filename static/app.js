@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v113';
+const APP_VERSION = 'v114';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -583,9 +583,14 @@ function layerHTML(c, key) {
       : esc(c.reading || c.primary_form);
     const alts = (c.alt_readings || []).map(a =>
       `<div class="reading">${esc(a.r)} ${a.audio ? `<button class="small ghost" data-play="/${a.audio}">${ic('speaker')}</button>` : ''}</div>`).join('');
+    // 同じ読みの異表記（雄・牡 の牡など）は主表記とは別に併記する。題干には出さず、揭示後の表記層だけ。
+    const variants = (c.forms || []).filter(f => f && f !== c.primary_form);
+    const variantsHTML = variants.length
+      ? `<div class="dim small" style="text-align:center;margin-top:4px">ほかの表記：${variants.map(f => esc(f)).join('・')}</div>` : '';
     return `<div class="card layer">
       <div class="wordline">${body}</div>
       <div class="reading">${esc(c.reading)} ${c.audio ? `<button class="small ghost" data-play="/${c.audio}">${ic('speaker')}</button>` : ''}</div>
+      ${variantsHTML}
       ${alts}
       <div class="row wrap" style="justify-content:center;margin-top:6px">
         ${c.jlpt ? `<span class="chip">${esc(c.jlpt)}</span>` : ''}
