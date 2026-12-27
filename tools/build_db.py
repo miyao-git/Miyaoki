@@ -2,7 +2,7 @@
 """把书签 + 词典内容 + 例句 + 音频汇总进 data/app.db。
 
 增量：按 identifier upsert，保留复习状态（cards）、复习日志（reviews）、
-反馈（feedback）和人工补的内容（words.manual）。书签里消失的词只标 archived，
+人工补的内容（words.manual）。书签里消失的词只标 archived，
 不删数据。
 """
 import argparse
@@ -82,15 +82,6 @@ CREATE TABLE IF NOT EXISTS reviews (
   state_after  TEXT
 );
 CREATE INDEX IF NOT EXISTS reviews_ident ON reviews(identifier);
-
-CREATE TABLE IF NOT EXISTS feedback (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  identifier TEXT NOT NULL,
-  layer      TEXT,
-  note       TEXT,
-  created_at TEXT NOT NULL,
-  resolved   INTEGER NOT NULL DEFAULT 0
-);
 
 CREATE TABLE IF NOT EXISTS imports (
   id       INTEGER PRIMARY KEY AUTOINCREMENT,

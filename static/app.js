@@ -1,9 +1,9 @@
-/* 単語帳フロント：フレームワークなし、ビューは ホーム / 学習 / 補充待ち / 報告 / 設定 */
+/* 単語帳フロント：フレームワークなし、ビューは ホーム / 学習 / 補充待ち / 設定 */
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v115';
+const APP_VERSION = 'v116';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -17,7 +17,6 @@ const IC = {
   speaker: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19.2 5.8a9 9 0 0 1 0 12.4"/></svg>',
   back: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg>',
   book: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5v-16zM20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5v-16z"/></svg>',
-  flag: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 5h11l-1.5 4L16 13H5"/></svg>',
   sliders: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h8M16 7h4M4 17h3M11 17h9"/><circle cx="14" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
   plus: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   chat: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4v-4H6a2 2 0 0 1-2-2V5z"/><circle cx="8" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="16" cy="9" r="1.2" fill="currentColor" stroke="none"/></svg>',
@@ -437,7 +436,6 @@ async function viewHome() {
     <div class="card heat-card">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
     <nav class="nav" aria-label="その他の画面">
       <button data-go="pending">${ic('plus')}<span>補充待ち</span>${ic('back')}</button>
-      <button data-go="feedback">${ic('flag')}<span>報告</span>${ic('back')}</button>
       <button data-go="words">${ic('book')}<span>単語一覧</span>${ic('back')}</button>
       <button data-go="settings">${ic('sliders')}<span>設定</span>${ic('back')}</button>
     </nav>`;
@@ -542,7 +540,6 @@ async function startSession() {
 function go(view) {
   enterFwd = view !== 'home';   // 子ページへ進むときだけ右からの入場を予約する
   if (view === 'pending') return viewPending(S.pendingKind);
-  if (view === 'feedback') return viewFeedback();
   if (view === 'settings') return viewSettings();
   if (view === 'words') return viewWords();
   viewHome();
@@ -613,7 +610,7 @@ function layerHTML(c, key) {
   return '';
 }
 
-/* 子页面顶栏：返回 + 标题。返回按钮统一 data-go="home"（原先只有報告用它、其余用 id=back）。
+/* 子页面顶栏：返回 + 标题。返回按钮统一 data-go="home"。
    背词页顶栏结构不同（进度/枚数/⋯），仍用 topbarHTML，两者不合并。 */
 function subTopbar(title) {
   return `<div class="topbar"><button class="nav-back" data-go="home">${ic('back')}<span>ホーム</span></button><h1 style="margin:0">${title}</h1></div>`;
@@ -768,7 +765,7 @@ function chatHeaderHTML(c, withArchive) {
   </header>`;
 }
 
-/* ⋯ メニュー：アーカイブ + AI チャット直埋め（報告は AI 経由に一本化したのでボタンは廃止） */
+/* ⋯ メニュー：アーカイブ + AI チャット直埋め */
 function openMore(c) {
   const el = sheet(`${chatHeaderHTML(c, true)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
@@ -814,7 +811,6 @@ function viewDone() {
   if (last) last.onclick = () => back();
 }
 
-/* ---------- 報告 ---------- */
 /* standalone 下弹层走绝对定位 + 文档坐标落位（理由见 style.css 里 .sheet 的注释）。
    先按可视视口粗定位，再实测底边差值闭环修正；非 standalone 交给 CSS fixed inset:0。 */
 function sheetFullHeight() {
@@ -1337,41 +1333,7 @@ function openAsk(c, firstMsg) {
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   const send = wireAsk(el, c);
   if (firstMsg) send(firstMsg);
-  else { positionSheets(kbPredictedHeight()); $('#ask-in', el).focus(); }   // 点 💬 进来就直接弹键盘（同步在点击手势里调，iOS 才放行）；报告页自动发问的路径不聚焦
-}
-
-async function viewFeedback() {
-  S.view = 'feedback';
-  setMode(false);
-  pageLoading(true);
-  const r = await api('/api/feedback?resolved=0');
-  app.innerHTML = `
-    ${subTopbar('報告')}
-    <div class="list">${r.items.length ? r.items.map(it => `
-      <div class="item">
-        <div class="hl" data-word="${esc(it.identifier)}">${esc(it.headline || it.identifier)} ›</div>
-        <div class="dim small">${esc(it.layer || '')} · ${esc((it.created_at || '').slice(0, 16).replace('T', ' '))}</div>
-        ${it.note ? `<div>${esc(it.note)}</div>` : ''}
-        <div class="row" style="margin-top:8px;flex-wrap:wrap">
-          <a class="btn small" href="mkdictionaries:///?text=${encodeURIComponent(it.headline || '')}">物書堂で調べる</a>
-          <button class="small" data-ask="${it.id}">AIに修正</button>
-          <button class="small" data-resolve="${it.id}">解決済み</button>
-        </div>
-      </div>`).join('') : '<div class="empty-state">未処理の報告はありません</div>'}
-    </div>`;
-  app.querySelector('[data-go]').onclick = () => viewHome();
-  // 词条可点开词卡详情（跟単語一覧一样，里面也能 💬 问 AI）
-  app.querySelectorAll('[data-word]').forEach(h => h.onclick = () => openWord(h.dataset.word));
-  app.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => {
-    const it = r.items.find(x => x.id == b.dataset.ask);
-    openAsk(it, `報告 #${it.id}（${it.layer}${it.note ? '：' + it.note : ''}）を確認して、必要なら修正してください。`);
-  });
-  app.querySelectorAll('[data-resolve]').forEach(b => b.onclick = e => act(e.currentTarget, async () => {
-    await api(`/api/feedback/${b.dataset.resolve}/resolve`, { method: 'POST' });
-    viewFeedback();
-  }));
-  pageLoading(false);
-  playEnter('fwd');
+  else { positionSheets(kbPredictedHeight()); $('#ask-in', el).focus(); }   // 点开即弹键盘（同步在点击手势里调，iOS 才放行）
 }
 
 /* ---------- 補充待ち ---------- */
@@ -1391,7 +1353,7 @@ async function viewPending(kind) {
     <div class="list">${r.items.map(it => `
       <div class="item">
         <div class="hl" data-open="${it.identifier}">${esc(it.headline)}</div>
-        <div class="dim small">${esc(it.reading)} ${it.fb ? `· 報告 ${it.fb} 件` : ''}</div>
+        <div class="dim small">${esc(it.reading)}</div>
         <div class="row wrap" style="margin-top:8px">
           ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">${ic('speaker')}</button>` : ''}
           <a class="btn small" href="${esc(it.monokakido)}">物書堂で調べる</a>
@@ -2151,7 +2113,7 @@ async function viewSettings() {
    dx≥72px / 屏宽 35% / 36px 以上且 220ms 内甩出且 dx≥|dy| 才返回，否则回弹。从按钮上
    起手也算，只有输入框不算，免得误触编辑。拖过一段距离松手时把随后的 click 吞掉
    （suppressNextClick），防止按钮/行被顺带点中。 */
-const SUB_VIEWS = ['pending', 'feedback', 'words', 'settings'];
+const SUB_VIEWS = ['pending', 'words', 'settings'];
 let sw = null;
 app.addEventListener('touchstart', e => {
   if (S.view !== 'study' && S.view !== 'done' && !SUB_VIEWS.includes(S.view)) return void (sw = null);

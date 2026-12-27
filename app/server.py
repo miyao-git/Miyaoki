@@ -358,7 +358,6 @@ def home():
     reviews_today = con.execute(
         "select count(*) from reviews where reviewed_at >= ?", (iso(start),)
     ).fetchone()[0]
-    open_fb = con.execute("select count(*) from feedback where resolved=0").fetchone()[0]
     no_dict = con.execute(
         "select count(*) from words where status='no_dict' and archived=0"
     ).fetchone()[0]
@@ -395,7 +394,6 @@ def home():
         "new_left": max(0, s["new_per_day"] - new_today),
         "reviews_today": reviews_today,
         "review_left": max(0, s["review_cap"] - reviews_today),
-        "open_feedback": open_fb,
         "no_dict": no_dict,
         "no_example": no_ex,
         "pending_total": pending_total,
@@ -621,47 +619,6 @@ def add_word(body: AddWordIn):
     return {"ok": True, "exists": False, "identifier": ident}
 
 
-class FeedbackIn(BaseModel):
-    identifier: str
-    layer: str | None = None
-    note: str | None = None
-
-
-@app.post("/api/feedback")
-def add_feedback(body: FeedbackIn):
-    con = db()
-    con.execute(
-        "insert into feedback (identifier, layer, note, created_at) values (?,?,?,?)",
-        (body.identifier, body.layer, body.note, iso(utcnow())),
-    )
-    con.commit()
-    con.close()
-    return {"ok": True}
-
-
-@app.get("/api/feedback")
-def list_feedback(resolved: int = 0, limit: int = 100):
-    con = db()
-    rows = con.execute(
-        """select f.id, f.identifier, f.layer, f.note, f.created_at, f.resolved,
-                  w.headline, w.reading
-           from feedback f left join words w using(identifier)
-           where f.resolved=? order by f.id desc limit ?""",
-        (resolved, limit),
-    ).fetchall()
-    con.close()
-    return {"items": [dict(r) for r in rows]}
-
-
-@app.post("/api/feedback/{fid}/resolve")
-def resolve_feedback(fid: int):
-    con = db()
-    con.execute("update feedback set resolved=1 where id=?", (fid,))
-    con.commit()
-    con.close()
-    return {"ok": True}
-
-
 # ---------- AI 助手：词卡问答 + 修复动作 ----------
 
 class AskIn(BaseModel):
@@ -675,9 +632,6 @@ ASK_PROMPT = """你是日语背词应用的词卡助手。用户正在看下面�
 词卡数据（JSON）：
 {word}
 
-未处理的用户报告：
-{reports}
-
 规则：
 - 问语言问题 / 闲聊：直接回答，用用户消息的语言，简洁。
 - 修正内容：只输出一个 JSON 对象，不要别的文字：
@@ -686,11 +640,10 @@ ASK_PROMPT = """你是日语背词应用的词卡助手。用户正在看下面�
   - {{"do": "set_reading", "reading": "新的主读音（平假名）"}}  改主读音；旧读音会自动保留为异读（带发音），不要再 add_alt_reading
   - {{"do": "add_alt_reading", "reading": "异读（平假名）"}}  补一个异读（带发音）
   - {{"do": "drop_example", "id": "例句id"}}  删有问题的例句（不属于这个词 / 内容有错）
-  - {{"do": "resolve_report", "id": 报告编号}}  报告的问题已解决时
 动作格式示例（键名必须是 do，不是 type 或 name）：
-  {{"actions": [{{"do": "set_reading", "reading": "こっきょう"}}, {{"do": "resolve_report", "id": 4}}], "reply": "已把主读音改为こっきょう"}}
+  {{"actions": [{{"do": "set_reading", "reading": "こっきょう"}}], "reply": "已把主读音改为こっきょう"}}
 修复要谨慎：拿不准就先用文字跟用户确认，不要执行动作。例句内容有错时删除（drop_example），不要自己编新例句。什么都不用改时就普通回答，不要输出 JSON。
-- 音调（accent）类报告：应用界面不显示音调，发音是 edge-tts 神经合成，逐词调音调做不到。先确认读音本身没错；读音没错就向用户解释标准音调（可参照词卡数据里的 accent 标签，"0/3"＝頭高型这类）并 resolve_report。"""
+- 音调（accent）类问题：应用界面不显示音调，发音是 edge-tts 神经合成，逐词调音调做不到。先确认读音本身没错；读音没错就向用户解释标准音调（可参照词卡数据里的 accent 标签，"0/3"＝頭高型这类），不做修正动作。"""
 
 
 def ask_context(con, ident):
@@ -703,12 +656,7 @@ def ask_context(con, ident):
         "jpn_defs": [d.get("text") for d in jload(row["jpn_defs"], [])],
         "senses": jload(row["senses"], []),
     }
-    reports = [
-        {"id": r["id"], "layer": r["layer"], "note": r["note"]}
-        for r in con.execute(
-            "select id, layer, note from feedback where identifier=? and resolved=0 order by id", (ident,))
-    ]
-    return ctx, reports
+    return ctx
 
 
 def spawn_audio_build():
@@ -739,10 +687,6 @@ def run_actions(con, ident, actions):
                 audio_touched = True
             elif do == "drop_example":
                 done.append(overrides.drop_example(con, ident, a["id"], AUDIO))
-            elif do == "resolve_report":
-                cur = con.execute("update feedback set resolved=1 where id=? and resolved=0", (a["id"],))
-                done.append(f"報告 #{a['id']} を解決済みにしました" if cur.rowcount
-                            else f"報告 #{a['id']} が見つかりません（已解决或不存在的编号）")
             else:
                 done.append(f"未知动作 {do}，已忽略")
         except Exception as e:
@@ -766,10 +710,9 @@ def ask(body: AskIn):
     if not con.execute("select 1 from words where identifier=?", (body.identifier,)).fetchone():
         con.close()
         raise HTTPException(404, "no such word")
-    ctx, reports = ask_context(con, body.identifier)
+    ctx = ask_context(con, body.identifier)
     messages = [{"role": "system", "content": ASK_PROMPT.format(
-        word=json.dumps(ctx, ensure_ascii=False),
-        reports=json.dumps(reports, ensure_ascii=False) if reports else "无")}]
+        word=json.dumps(ctx, ensure_ascii=False))}]
     # 上下文只留最近几轮，token 不会越滚越大
     messages += body.history[-10:]
     messages.append({"role": "user", "content": body.message})
@@ -841,8 +784,7 @@ def pending(kind: str = "no_dict", limit: int = 100, offset: int = 0):
         where = "1=1"
     rows = con.execute(
         f"""select w.identifier, w.headline, w.reading, w.primary_form, w.audio,
-                   w.status, w.has_example, w.has_jpn_def, w.manual,
-                   (select count(*) from feedback f where f.identifier=w.identifier and f.resolved=0) as fb
+                   w.status, w.has_example, w.has_jpn_def, w.manual
             from words w where {where} and w.archived=0
             order by (w.freq_rank is null), w.freq_rank asc, w.added_at desc
             limit ? offset ?""",

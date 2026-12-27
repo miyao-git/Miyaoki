@@ -89,7 +89,7 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
 - `app/server.py` — FastAPI + SQLite + FSRS，静态文件挂 `/static`，音频挂 `/audio`；
   `/api/ask` 是 AI 助手（词卡问答 + 修复），流式 NDJSON（`{"t":"d","v":增量}` … `{"t":"end",...}`）：
   普通回答边生成边上屏，动作模式（回复以 `{` 开头）不流原始 JSON，收完解析执行
-  （set_reading / add_alt_reading / drop_example / resolve_report）后在 end 里给 reply + done；
+  （set_reading / add_alt_reading / drop_example）后在 end 里给 reply + done；
   改读音后后台补 edge 音频再 `overrides.py --reapply` 挂回路径
 - `static/` — 无框架 PWA 前端（`app.js` 一个文件，五个视图）
 - `launchd/` — 两个 plist：服务常驻（已停用）+ 每 6 小时导出书签并推送（构建在 VPS）
@@ -133,8 +133,8 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
 - **UI 全日文**，只有「中国語の意味」层里的词性标签是中文（属于该层内容，用户确认保持现状）。
 - **AI 助手入口直埋在卡片 ⋯ 菜单里**（不另开 sheet、无关闭按钮——点遮罩/下拉关闭）：
   输入盒在菜单底部（外框一体型：左输入栏 + 右下圆形发送键），消息流在输入盒上方展开。
-  報告/単語一覧详情从各自按钮开同一套聊天部件（`askChatHTML`/`wireAsk`）。手工报告按钮已去掉，
-  问题一律经 AI 处理；旧报告仍在首页「報告」列表里逐条「AIに修正」，`feedback` 表照旧记录。
+  単語一覧详情从按钮开同一套聊天部件（`askChatHTML`/`wireAsk`）。問題は背詞中・詳細のAIチャットでその場で直す運用に一本化したため、
+  報告機能（ホーム入口・一覧・API・AI の resolve_report）は廃止した（`feedback` 表は既存DBに残るが未使用）。
 
 ## 踩过的坑（别再踩）
 
