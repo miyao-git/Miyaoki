@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v79';
+const APP_VERSION = 'v80';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -11,6 +11,18 @@ let enterFwd = false;      // go() 経由で開いた子ページは右から入
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* SF 风格内联图标（描边 currentColor，跟主题色走；不用 emoji——彩色且各端渲染不一） */
+const IC = {
+  speaker: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19.2 5.8a9 9 0 0 1 0 12.4"/></svg>',
+  chat: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4v-4H6a2 2 0 0 1-2-2V5z"/><circle cx="8" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="16" cy="9" r="1.2" fill="currentColor" stroke="none"/></svg>',
+  archive: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v9.5A1.5 1.5 0 0 0 6.5 19h11A1.5 1.5 0 0 0 19 17.5V8"/><path d="M10 12.5h4"/></svg>',
+  history: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.3 4"/><path d="M5 4v5h5"/><path d="M12 9v3.5l2.5 1.5"/></svg>',
+  newchat: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4v-4H6a2 2 0 0 1-2-2V5z"/><path d="M12 7v5M9.5 9.5h5"/></svg>',
+  hint: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.3.2-.5.6-.5 1.1h-6c0-.5-.2-.9-.5-1.1A6 6 0 0 1 12 3z"/></svg>',
+  x: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+};
+const ic = n => IC[n] || '';
 
 async function api(path, opts) {
   busy(true);
@@ -79,7 +91,7 @@ function exampleHTML(e) {
   html = p >= 0
     ? esc(e.ja.slice(0, p)) + `<mark>${esc(m)}</mark>` + esc(e.ja.slice(p + m.length))
     : esc(e.ja);
-  const btn = e.audio ? `<button class="small ghost" data-play="/${e.audio}">🔊</button>` : '';
+  const btn = e.audio ? `<button class="small ghost" data-play="/${e.audio}">${ic('speaker')}</button>` : '';
   return `<div class="example">${html}${btn}</div>`;
 }
 
@@ -544,9 +556,9 @@ function layersOf(c) {
 
 function questionHTML(c) {
   // 同音/同字撞车时后端给一句例句提示（目标词换成读音，不露汉字）
-  const hint = c.hint ? `<div class="qhint">💡 ${esc(c.hint)}</div>` : '';
+  const hint = c.hint ? `<div class="qhint">${ic('hint')} ${esc(c.hint)}</div>` : '';
   if (c.mode === 'audio') {
-    return `<div class="big">🔊</div><div class="sub">発音を聞いて答える</div>
+    return `<div class="big">${ic('speaker')}</div><div class="sub">発音を聞いて答える</div>
             <button class="small ghost" data-play="/${c.audio}">もう一度</button>${hint}`;
   }
   if (c.mode === 'kanji') return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>${hint}`;
@@ -564,10 +576,10 @@ function layerHTML(c, key) {
       : c.has_kanji ? `<ruby>${esc(c.primary_form)}<rt>${esc(c.reading)}</rt></ruby>`
       : esc(c.reading || c.primary_form);
     const alts = (c.alt_readings || []).map(a =>
-      `<div class="reading">${esc(a.r)} ${a.audio ? `<button class="small ghost" data-play="/${a.audio}">🔊</button>` : ''}</div>`).join('');
+      `<div class="reading">${esc(a.r)} ${a.audio ? `<button class="small ghost" data-play="/${a.audio}">${ic('speaker')}</button>` : ''}</div>`).join('');
     return `<div class="card layer">
       <div class="wordline">${body}</div>
-      <div class="reading">${esc(c.reading)} ${c.audio ? `<button class="small ghost" data-play="/${c.audio}">🔊</button>` : ''}</div>
+      <div class="reading">${esc(c.reading)} ${c.audio ? `<button class="small ghost" data-play="/${c.audio}">${ic('speaker')}</button>` : ''}</div>
       ${alts}
       <div class="row wrap" style="justify-content:center;margin-top:6px">
         ${c.jlpt ? `<span class="chip">${esc(c.jlpt)}</span>` : ''}
@@ -733,7 +745,7 @@ async function back() {
 /* ⋯ メニュー：アーカイブ + AI チャット直埋め（報告は AI 経由に一本化したのでボタンは廃止） */
 function openMore(c) {
   const el = sheet(`
-    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch" aria-label="アーカイブ" title="アーカイブ">📦</button><button class="small ghost" id="ask-close" aria-label="閉じる">✕</button></div>
+    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch" aria-label="アーカイブ" title="アーカイブ">${ic('archive')}</button><button class="small ghost" id="ask-close" aria-label="閉じる">${ic('x')}</button></div>
     ${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   wireAsk(el, c);
@@ -971,7 +983,7 @@ function wireAsk(el, c) {
     try { localStorage.setItem(storeKey, JSON.stringify(state)); } catch {}
   };
   const tools = $('#ask-tools', el);
-  tools.innerHTML = '<button class="small ghost" id="ask-hist" type="button" aria-label="履歴" title="履歴">↺</button><button class="small ghost" id="ask-new" type="button" aria-label="新しい会話" title="新しい会話">＋</button>';
+  tools.innerHTML = '<button class="small ghost" id="ask-hist" type="button" aria-label="履歴" title="履歴">' + ic('history') + '</button><button class="small ghost" id="ask-new" type="button" aria-label="新しい会話" title="新しい会話">' + ic('newchat') + '</button>';
   const histBtn = $('#ask-hist', el), histList = $('#ask-histlist', el);
   const updateTools = () => {
     tools.hidden = !(msgs.length || state.convs.length > 1);
@@ -1084,7 +1096,7 @@ function wireAsk(el, c) {
           ai.innerHTML = mdHTML(full);
         }
         if (end.done.length) {
-          full += '\n✅ ' + end.done.join('\n✅ ');
+          full += '\n✓ ' + end.done.join('\n✓ ');
           ai.innerHTML = mdHTML(full);
           toast('修正しました');
         }
@@ -1121,7 +1133,7 @@ function wireAsk(el, c) {
 
 function openAsk(c, firstMsg) {
   const el = sheet(`
-    <div class="row"><h2 class="grow" style="margin:0">AIに質問</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="ask-close" aria-label="閉じる">✕</button></div>
+    <div class="row"><h2 class="grow" style="margin:0">AIに質問</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="ask-close" aria-label="閉じる">${ic('x')}</button></div>
     <div class="dim small">${esc(c.headline || c.identifier)}${c.reading ? ' ' + esc(c.reading) : ''}</div>
     ${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
@@ -1183,7 +1195,7 @@ async function viewPending(kind) {
         <div class="hl" data-open="${it.identifier}">${esc(it.headline)}</div>
         <div class="dim small">${esc(it.reading)} ${it.fb ? `· 報告 ${it.fb} 件` : ''}</div>
         <div class="row wrap" style="margin-top:8px">
-          ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">🔊</button>` : ''}
+          ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">${ic('speaker')}</button>` : ''}
           <a class="btn small" href="${esc(it.monokakido)}">物書堂で調べる</a>
           <button class="small" data-edit="${it.identifier}">内容を追加</button>
         </div>
@@ -1268,7 +1280,7 @@ async function viewWords(append) {
             ${it.archived ? '<span class="chip">アーカイブ済み</span>' : ''}
           </div>
         </div>
-        ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">🔊</button>` : ''}
+        ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">${ic('speaker')}</button>` : ''}
       </div>`).join('') || '<div class="dim">該当なし</div>'}
     </div>
     ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}`;
@@ -1333,7 +1345,7 @@ async function openWord(identifier) {
   el.firstElementChild.innerHTML = `
     <div class="row" style="margin-bottom:12px">
       <div class="grow"><b>${esc(c.headline)}</b></div>
-      <button class="small ghost" id="w-ask" aria-label="AIに質問">💬</button>
+      <button class="small ghost" id="w-ask" aria-label="AIに質問">${ic('chat')}</button>
     </div>
     ${keys.map(k => layerHTML(c, k)).join('')}
     <div class="row" style="margin-top:6px">
