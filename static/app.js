@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v85';
+const APP_VERSION = 'v86';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -876,9 +876,13 @@ document.addEventListener('touchend', e => {
   if (!inp || document.activeElement === inp) return;
   const t = e.changedTouches && e.changedTouches[0];
   if (!t || !sheetTapXY || Math.hypot(t.clientX - sheetTapXY[0], t.clientY - sheetTapXY[1]) > 10 || Date.now() - sheetTapT > 600) return;
+  // 缩层后手指落点已离开输入框，这次 tap 的尾随 click 会落到遮罩(关掉对话)、
+  // 甚至在关掉后被连点成背词页底部的评分按钮——拦掉默认行为并吞掉这次 click。
+  try { e.preventDefault(); } catch {}
   positionSheets(kbPredictedHeight());
   inp.focus();
-}, { passive: true });
+  suppressNextClick();
+}, { passive: false });
 document.addEventListener('pointercancel', () => { sheetTapInput = null; }, { passive: true });
 // 输入框获得焦点时键盘正在弹起，延一拍等可视视口落定再对齐（轮询也会接着修）
 document.addEventListener('focusin', e => {
@@ -1129,8 +1133,6 @@ function wireAsk(el, c) {
   const askIn = $('#ask-in', el), askBox = askIn.closest('.ask-box');
   const syncSend = () => askBox.classList.toggle('has-text', !!askIn.value);
   askIn.addEventListener('input', syncSend);
-  // 点发送键不要把输入框焦点抢走（发完键盘自动收回、再点输入框又唤不醒）：mousedown 拦掉默认的失焦
-  $('#ask-send', el).addEventListener('mousedown', e => e.preventDefault());
   $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
     const inp = $('#ask-in', el);
     const t = inp.value.trim();
