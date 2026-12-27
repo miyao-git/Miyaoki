@@ -21,6 +21,11 @@ const T = '市の黒人と白人の争いはますますひどくなった。';
 const seg = segmentAt(T, T.indexOf('ますます') + 1);
 check('segmentAt(ますます) 合并', !!seg && seg.segment === 'ますます', seg && seg.segment);
 
+// 振り仮名を除いた本文テキストでは「否む」が一つの単語になる（doLookupAt がブロック単位で繋ぐ前提）
+const T2 = '2. 決議や決定を否むこと。';
+const seg2 = segmentAt(T2, T2.indexOf('否') + 1);
+check('segmentAt(否む)', !!seg2 && seg2.segment === '否む', seg2 && seg2.segment);
+
 // 还原：不该拼出来的假阳性
 for (const inp of ['はます', 'すます', 'ますます', 'はない', 'はた', 'はて']) {
   const got = deinflectForms(inp);

@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v82';
+const APP_VERSION = 'v83';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1525,22 +1525,35 @@ function deinflectForms(s) {
 function doLookupAt(x, y) {
   const range = document.caretRangeFromPoint(x, y);
   if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return;
-  const text = range.startContainer.textContent;
-  let l = range.startOffset, r = range.startOffset;
+  // 振り仮名の <rt> や <mark> でテキストノードが割れていると落点ノード内しか広げられず、
+  // 「否む」の「否」だけを拾う。親ブロックの本文テキスト（<rt>除く）を繋いでから広げる。
+  let text = range.startContainer.textContent, anchor = range.startOffset;
+  const block = range.startContainer.parentElement?.closest('div, h2, p, li');
+  if (block) {
+    let flat = '', pos = -1;
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement?.closest('rt')) continue;
+      if (n === range.startContainer) pos = flat.length + range.startOffset;
+      flat += n.textContent;
+    }
+    if (pos >= 0 && flat) { text = flat; anchor = pos; }
+  }
+  let l = anchor, r = anchor;
   while (l > 0 && WORD_CHAR.test(text[l - 1])) l--;
   while (r < text.length && WORD_CHAR.test(text[r])) r++;
   if (!l && !r) return;
   let run = text.slice(l, r);
-  const fullRun = run, fullPos = range.startOffset - l;
-  let cands = lookupCandidates(run, range.startOffset - l);
+  const fullRun = run, fullPos = anchor - l;
+  let cands = lookupCandidates(run, fullPos);
   // 例句是一整块文本节点，直接扩段会把整句当词：先用分词定位到落点所在的词，
   // 分词结果排最前，扩段候选留作兜底（分词切错时还能搜到）。
-  const seg = segmentAt(text, range.startOffset);
+  const seg = segmentAt(text, anchor);
   let segText = null;
   if (seg && seg.segment.trim() && !/^[。、．，！？「」『』（）()【】・:：;；\s]+$/.test(seg.segment)) {
     segText = seg.segment;
     run = seg.segment;
-    const segCands = lookupCandidates(seg.segment, Math.min(range.startOffset - seg.index, seg.segment.length - 1));
+    const segCands = lookupCandidates(seg.segment, Math.min(anchor - seg.index, seg.segment.length - 1));
     cands = [...segCands, ...cands.filter(c => !segCands.includes(c))].slice(0, 24);
   }
   // 活用形还原排最前：分词常把 恵まれている 切成 恵|まれ|て|いる，落点在假名片段上时
