@@ -407,37 +407,45 @@ def home():
     }
 
 
-@app.get("/api/activity/day")
-def activity_day(date: str):
-    """某学习日的明细（热力图点格子看）：区间与首页热力图同口径，按 day_start_hour 切学习日。"""
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
-        raise HTTPException(422, "日付の形式が不正です")
+@app.get("/api/activity")
+def activity_list(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100)):
+    """学习记录时间线：按学习日倒序分页（offset/limit 以「有记录的天」为单位，前端下滑渐进加载）。
+    切分口径与首页热力图一致（day_start_hour）；new_words 只计入已有复习记录的那天。"""
     con = db()
     s = get_settings(con)
-    y, m, d = (int(x) for x in date.split("-"))
-    try:
-        start_local = dt.datetime.now().astimezone().replace(
-            year=y, month=m, day=d, hour=s["day_start_hour"], minute=0, second=0, microsecond=0)
-    except ValueError:
-        con.close()
-        raise HTTPException(422, "日付が不正です")
-    start_iso = iso(start_local.astimezone(dt.timezone.utc))
-    end_iso = iso((start_local + dt.timedelta(days=1)).astimezone(dt.timezone.utc))
-    where = "reviewed_at>=? and reviewed_at<?"
-    args = (start_iso, end_iso)
-    distinct = con.execute(f"select count(distinct identifier) from reviews where {where}", args).fetchone()[0]
-    total = con.execute(f"select count(*) from reviews where {where}", args).fetchone()[0]
-    introduced = con.execute(
-        "select count(*) from cards where introduced_at>=? and introduced_at<?", args).fetchone()[0]
-    by_rating = {str(r[0]): r[1] for r in con.execute(
-        f"select rating, count(*) from reviews where {where} group by rating", args)}
-    by_mode = {r[0]: r[1] for r in con.execute(
-        f"select mode, count(*) from reviews where {where} group by mode", args)}
-    dur_sum, dur_n = con.execute(
-        f"select coalesce(sum(duration_ms),0), count(duration_ms) from reviews where {where}", args).fetchone()
+    hour = s["day_start_hour"]
+
+    def lday(ts):
+        return (parse_dt(ts).astimezone() - dt.timedelta(hours=hour)).date()
+
+    agg = {}
+
+    def slot(d):
+        return agg.setdefault(d, {"date": d.isoformat(), "ids": set(), "reviews": 0, "new_words": 0,
+                                   "by_rating": {}, "by_mode": {}, "duration_ms": 0, "duration_n": 0})
+
+    for ident, rating, mode, dur, reviewed_at in con.execute(
+            "select identifier, rating, mode, duration_ms, reviewed_at from reviews"):
+        a = slot(lday(reviewed_at))
+        a["ids"].add(ident)
+        a["reviews"] += 1
+        a["by_rating"][str(rating)] = a["by_rating"].get(str(rating), 0) + 1
+        a["by_mode"][mode] = a["by_mode"].get(mode, 0) + 1
+        if dur is not None:
+            a["duration_ms"] += dur
+            a["duration_n"] += 1
+    for (introduced_at,) in con.execute("select introduced_at from cards where introduced_at is not null"):
+        d = lday(introduced_at)
+        if d in agg:
+            agg[d]["new_words"] += 1
+    dates = sorted(agg, reverse=True)
+    out = []
+    for d in dates[offset:offset + limit]:
+        a = agg[d]
+        a["distinct_words"] = len(a.pop("ids"))
+        out.append(a)
     con.close()
-    return {"date": date, "distinct_words": distinct, "reviews": total, "new_words": introduced,
-            "by_rating": by_rating, "by_mode": by_mode, "duration_ms": dur_sum, "duration_n": dur_n}
+    return {"days": out, "total": len(dates), "next_offset": offset + len(out)}
 
 
 @app.get("/api/session")

@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v130';
+const APP_VERSION = 'v132';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -47,30 +47,12 @@ async function api(path, opts) {
   }
 }
 
-/* ---------- 加载指示（统一）----------
-   页面转圈：视图切换超过 150ms 才出现（快网下不闪）。
-   按钮忙：点下去立刻禁用 + 转圈，防连点——公网 500ms 延迟下尤其重要。
-   顶部细条已去掉（用户要求）；busy() 留空实现，api() 的调用点不用动。 */
-let pageTimer, pageSafety;
-
+/* ---------- 加载指示 ----------
+   页面转圈已废止（旧页面下方会出现转圈块）：入口按钮靠 act() 的按钮忙，
+   设置／学习记录用骨架屏，单词详情用弹层内转圈。
+   busy() 留空实现，api() 的调用点不用动。 */
 function busy() {}
 
-function pageLoading(on) {
-  clearTimeout(pageTimer);
-  clearTimeout(pageSafety);
-  // 只删自己插入的那个：単語一覧底部的 sentinel 也用 .pageload 样式，
-  // 按 .pageload 泛删会在首次渲染末尾把 sentinel 删掉，自动加载永远不触发。
-  const old = document.querySelector('.page-loading');
-  if (old) old.remove();
-  if (!on) return;
-  pageTimer = setTimeout(() => {
-    // 学習ページの外殻（flex縦）は子要素を増やすと底部の评分栏がその分せり上がるため、
-    // 外殻配下ではなく .scroller の中に入れる（表示には出ないがレイアウトは乱れない）。
-    const host = app.classList.contains('study') ? (app.querySelector('.scroller') || app) : app;
-    host.insertAdjacentHTML('beforeend', '<div class="pageload page-loading"><i class="spin"></i></div>');
-    pageSafety = setTimeout(() => pageLoading(false), 10000);   // 请求挂住也不会一直转
-  }, 150);
-}
 
 async function act(btn, fn) {
   if (btn) { btn.classList.add('busy'); btn.disabled = true; }
@@ -368,7 +350,7 @@ function heatmapHTML(activity, endStr, activeDays) {
       const n = byDay.get(ds) || 0;
       total += n;
       const lv = n === 0 ? 0 : n < 10 ? 1 : n < 25 ? 2 : n < 45 ? 3 : 4;
-      cells.push(`<i class="l${lv}${ds === endStr ? ' today' : ''}"${n ? ` data-day="${ds}"` : ''} style="grid-column:${w + 2};grid-row:${d + 1}" title="${ds}: ${n}語"></i>`);
+      cells.push(`<i class="l${lv}${ds === endStr ? ' today' : ''}" style="grid-column:${w + 2};grid-row:${d + 1}" title="${ds}: ${n}語"></i>`);
     }
     weeks.push({ cells: cells.join(''), monthLabel });
   }
@@ -382,10 +364,10 @@ function heatmapHTML(activity, endStr, activeDays) {
     prevT = t;
   }
   return `
-    <div class="heat-head"><span>学習記録</span><span class="dim small">直近26週・${total}語</span></div>
+    <div class="heat-head"><span>学習記録</span><span class="dim small">直近26週・${total}語${ic('back')}</span></div>
     <div class="heat-inner">
       <div class="heat-months">${weeks.map(w => `<span>${w.monthLabel}</span>`).join('')}</div>
-      <div class="heat-body" role="group" aria-label="直近26週で${total}語を学習した記録。色の付いた日をタップすると詳細">
+      <div class="heat-body" role="img" aria-label="直近26週で${total}語を学習">
         ${wd.map((d, i) => `<span style="grid-row:${i + 1}">${d}</span>`).join('')}
         ${weeks.map(w => w.cells).join('')}
       </div>
@@ -419,30 +401,76 @@ function fitHeatmap() {
 }
 addEventListener('resize', () => { if (S.view === 'home') fitHeatmap(); });
 
-async function openDay(date) {
-  // 先开弹层转圈、请求回来再填（同单词详情的节奏）
-  const el = sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
+let actObserver = null, actLoading = false;
+
+async function viewActivity() {
+  S.view = 'activity';
+  setMode(false);
+  if (actObserver) { actObserver.disconnect(); actObserver = null; }
+  // 先進骨架ページ（首页下方不再显示转圈），數據回来再填时间线
+  const skel = `<div class="set-skel" aria-hidden="true"><div class="skel"></div><div class="skel short"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div></div><div class="pageload"><i class="spin"></i></div>`;
+  app.innerHTML = `${subTopbar('学習記録')}${skel}`;
+  app.querySelector('[data-go]').onclick = () => viewHome();
+  playEnter('fwd');
   let r;
-  try { r = await api('/api/activity/day?date=' + date); }
-  catch (e) { el.remove(); return toast('読み込みに失敗：' + e.message); }
-  const [y, m, d] = date.split('-').map(Number);
-  const wd = ['日', '月', '火', '水', '木', '金', '土'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-  const knownModes = [['kanji', '漢字'], ['reading', '読み'], ['audio', '聴解']];
-  const modeParts = knownModes.map(([k, label]) => `${label} ${r.by_mode[k] || 0}`);
-  for (const [k, v] of Object.entries(r.by_mode)) if (!knownModes.some(([kk]) => kk === k)) modeParts.push(`${k} ${v}`);   // 旧 cloze 等の履歴タイプも落とさない
-  const modeText = modeParts.join('・');
-  const mins = Math.round((r.duration_ms || 0) / 60000);
-  const durText = r.duration_n ? (mins >= 1 ? `約 ${mins} 分` : '1 分未満') : null;
-  el.firstElementChild.innerHTML = `
-    <div class="day-title">${y}年${m}月${d}日（${wd}）</div>
-    <div class="day-hero"><b>${r.distinct_words}</b><span>語を学習</span></div>
-    <div class="day-row"><span>新しく始めた単語</span><b>${r.new_words} 語</b></div>
-    <div class="day-row"><span>復習回数</span><b>${r.reviews} 回</b></div>
-    <div class="day-row"><span>出題タイプ</span><b>${modeText}</b></div>
-    ${durText ? `<div class="day-row"><span>学習時間の目安</span><b>${durText}</b></div>` : ''}
-    <div class="day-sec">評価の内訳</div>
-    ${[[1, '忘れた', 'r1'], [2, 'むずかしい', 'r2'], [3, 'できた', 'r3'], [4, 'かんたん', 'r4']]
-      .map(([k, label, cls]) => `<div class="day-row"><span><i class="rate-dot ${cls}"></i>${label}</span><b>${r.by_rating[k] || 0} 回</b></div>`).join('')}`;
+  try { r = await api('/api/activity?offset=0&limit=30'); }
+  catch (e) {
+    if (S.view !== 'activity') return;
+    app.innerHTML = `${subTopbar('学習記録')}<div class="empty-state">読み込みに失敗しました</div>`;
+    app.querySelector('[data-go]').onclick = () => viewHome();
+    return;
+  }
+  if (S.view !== 'activity') return;   // 加载中に戻った場合は描き直さない
+  let nextOffset = r.next_offset;
+  const modeLabels = { kanji: '漢字', reading: '読み', audio: '聴解', cloze: '穴埋め' };
+  const modeOrder = ['kanji', 'reading', 'audio', 'cloze'];
+  const itemHTML = d => {
+    const [y, m, dd] = d.date.split('-').map(Number);
+    const wd = ['日', '月', '火', '水', '木', '金', '土'][new Date(Date.UTC(y, m - 1, dd)).getUTCDay()];
+    const mins = Math.round((d.duration_ms || 0) / 60000);
+    const dur = d.duration_n ? (mins >= 1 ? `約 ${mins} 分` : '1 分未満') : null;
+    const modeText = [...modeOrder.filter(k => d.by_mode[k]), ...Object.keys(d.by_mode).filter(k => !modeOrder.includes(k))]
+      .map(k => `${modeLabels[k] || k} ${d.by_mode[k]}`).join('・');
+    const rates = [[1, '忘れた', 'r1'], [2, 'むずかしい', 'r2'], [3, 'できた', 'r3'], [4, 'かんたん', 'r4']]
+      .map(([k, label, cls]) => `<span><i class="rate-dot ${cls}"></i>${label} ${d.by_rating[k] || 0}</span>`).join('');
+    return `<section class="tl-day">
+      <div class="tl-rail"><i class="tl-dot"></i></div>
+      <div class="tl-body">
+        <div class="tl-date">${y}年${m}月${dd}日（${wd}）${d.date === studyDayKey() ? '<span class="tl-today">今日</span>' : ''}</div>
+        <div class="tl-stats">
+          <div class="tl-stat"><b>${d.distinct_words}</b><span>学習した単語</span></div>
+          <div class="tl-stat"><b>${d.new_words}</b><span>新規</span></div>
+          <div class="tl-stat"><b>${d.reviews}</b><span>復習回数</span></div>
+        </div>
+        <div class="tl-sub">${rates}</div>
+        <div class="tl-sub"><span>${modeText}</span>${dur ? `<span>${dur}</span>` : ''}</div>
+      </div>
+    </section>`;
+  };
+  app.innerHTML = `
+    ${subTopbar('学習記録')}
+    <div class="dim small tl-summary">記録のある日 ${r.total} 日</div>
+    ${r.days.length ? `<div class="tl" id="tl-list">${r.days.map(itemHTML).join('')}</div>${nextOffset < r.total ? '<div id="tl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}` : '<div class="empty-state">まだ記録がありません</div>'}`;
+  app.querySelector('[data-go]').onclick = () => viewHome();
+  // 下滑渐进式加载：sentinel 接近视口时拉下一批追加（同単語一覧的节奏）
+  const sentinel = $('#tl-sentinel');
+  if (sentinel) {
+    actObserver = new IntersectionObserver(entries => {
+      if (!entries[0].isIntersecting || actLoading) return;
+      actLoading = true;
+      (async () => {
+        try {
+          const nr = await api(`/api/activity?offset=${nextOffset}&limit=30`);
+          if (S.view !== 'activity') return;
+          nextOffset = nr.next_offset;
+          $('#tl-list').insertAdjacentHTML('beforeend', nr.days.map(itemHTML).join(''));
+          if (nextOffset >= nr.total) { sentinel.remove(); actObserver.disconnect(); }
+        } catch {}
+        finally { actLoading = false; }
+      })();
+    }, { rootMargin: '800px' });
+    actObserver.observe(sentinel);
+  }
 }
 
 async function viewHome() {
@@ -451,7 +479,6 @@ async function viewHome() {
   S.view = 'home';
   S.wq = ''; S.wkind = 'all'; S.witems = []; S.wsel = null;   // 离开单词一覧时清掉搜索与筛选
   app.onclick = null;   // 外壳的类名要等渲染首页时才拆（见下方 setMode）：先拆的话，接口返回前学习页会塌成半屏状态闪一下
-  pageLoading(true);
   const h = await api('/api/home');
   S.sessionSize = h.settings.session_size;
   S.dayStartHour = h.settings.day_start_hour;
@@ -485,7 +512,7 @@ async function viewHome() {
       ${resumable ? '<button class="ghost" id="start-fresh" style="width:100%;margin-top:8px">新しいセットを始める</button>' : ''}
       ${nothing ? '' : `<div class="dim progress-line"><span>新規 ${h.new_today} / ${h.settings.new_per_day}</span><span>復習 ${h.reviews_today} / ${h.settings.review_cap}</span><span>未学習 ${h.new_total} 語</span></div>`}
     </section>
-    <div class="card heat-card">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
+    <div class="card heat-card" role="button" tabindex="0" aria-label="学習記録を開く">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
     <div class="entry-cards">
       <button class="entry-card" data-go="words">
         <span class="entry-title">単語一覧</span>
@@ -502,8 +529,10 @@ async function viewHome() {
     localStorage.removeItem(SESSION_KEY);
     await startSession();
   });
-  app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-  app.querySelectorAll('.heat-body i[data-day]').forEach(el => el.onclick = () => openDay(el.dataset.day));
+  app.querySelectorAll('[data-go]').forEach(b => b.onclick = e => act(e.currentTarget, () => go(b.dataset.go)));
+  const heatCard = $('.heat-card');
+  heatCard.onclick = () => go('activity');
+  heatCard.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go('activity'); } };
   fitHeatmap();
   // 右滑返回の背景用にここで複製する（図例・曜日列の実寸調整が済んだ状態をキャッシュしないと、
   // 落地時に新ホームへ替わった瞬間だけ図例が大きくなったり曜日が動いたりする）
@@ -524,7 +553,6 @@ async function viewHome() {
       toast(on ? 'デバッグ表示 OFF' : 'デバッグ表示 ON');
     }
   };
-  pageLoading(false);
   if (swipingBack) { swipingBack = false; app.style.opacity = ''; }   // 右滑返回の待ち時間中は不可見だった分を戻す
   if (popLayer) popOut(popLayer); else if (back && !hadBg) playEnter('back');   // 下に旧ホームが見えていた帰りは、新ホームが同じ位置に置き換わるだけ
 }
@@ -597,6 +625,7 @@ async function startSession() {
 function go(view) {
   enterFwd = view !== 'home';   // 子ページへ進むときだけ右からの入場を予約する
   if (view === 'pending') return viewPending(S.pendingKind);
+  if (view === 'activity') return viewActivity();
   if (view === 'settings') return viewSettings();
   if (view === 'words') return viewWords();
   viewHome();
@@ -1394,12 +1423,16 @@ function openAsk(c, firstMsg) {
 }
 
 /* ---------- 補充待ち ---------- */
-async function viewPending(kind) {
+let pendObserver = null, pendLoading = false;
+
+async function viewPending(kind, append) {
   S.view = 'pending';
   setMode(false);
   S.pendingKind = kind;
-  pageLoading(true);
-  const r = await api(`/api/pending?kind=${kind}&limit=60`);
+  if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
+  const r = await api(`/api/pending?kind=${kind}&limit=60&offset=${S.pendItems.length}`);
+  if (S.view !== 'pending') return;   // 加载中に戻った場合は描き直さない
+  S.pendItems = append ? S.pendItems.concat(r.items) : r.items;
   app.innerHTML = `
     ${subTopbar('補充待ち')}
     <div class="tabs filter-tabs">
@@ -1407,7 +1440,7 @@ async function viewPending(kind) {
       <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}" aria-pressed="${kind === 'no_example'}">例文なし</button>
     </div>
     <div class="dim small" style="margin-bottom:8px">全 ${r.total} 件</div>
-    <div class="list">${r.items.map(it => `
+    <div class="list">${S.pendItems.map(it => `
       <div class="item">
         <div class="hl" data-open="${it.identifier}">${esc(it.headline)}</div>
         <div class="dim small">${esc(it.reading)}</div>
@@ -1417,15 +1450,27 @@ async function viewPending(kind) {
           <button class="small" data-edit="${it.identifier}">内容を追加</button>
         </div>
       </div>`).join('') || '<div class="empty-state">なし</div>'}
-    </div>`;
+    </div>
+    ${S.pendItems.length < r.total ? '<div id="pend-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}`;
   app.querySelector('[data-go]').onclick = () => viewHome();
-  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => viewPending(b.dataset.kind));
+  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => viewPending(b.dataset.kind)));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
   app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (S.swiped) return; openWord(b.dataset.open); });
   app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
-    openManual(r.items.find(x => x.identifier === b.dataset.edit));
+    openManual(S.pendItems.find(x => x.identifier === b.dataset.edit));
   });
-  pageLoading(false);
+  // 下滑渐进式加载（同単語一覧）：sentinel 接近视口时拉下一页重绘
+  if (pendObserver) pendObserver.disconnect();
+  const sentinel = $('#pend-sentinel');
+  if (sentinel) {
+    pendObserver = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting && !pendLoading) {
+        pendLoading = true;
+        viewPending(kind, true).catch(() => {}).finally(() => { pendLoading = false; });
+      }
+    }, { rootMargin: '800px' });
+    pendObserver.observe(sentinel);
+  }
   playEnter('fwd');
 }
 
@@ -1472,8 +1517,8 @@ async function viewWords(append) {
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
   const keepFocus = document.activeElement && document.activeElement.id === 'wq';
   const offset = append ? S.witems.length : 0;
-  if (!append) pageLoading(true);   // 追加加载不弹页面转圈（底部 sentinel 自带转圈）
   const r = await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
+  if (!append && S.view !== 'words') return;   // 初回加载中に戻った場合は描き直さない（追加読み込みは現ビュー前提）
   S.witems = append ? S.witems.concat(r.items) : r.items;
   app.innerHTML = `
     ${subTopbar('単語一覧')}
@@ -1547,7 +1592,6 @@ async function viewWords(append) {
     if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
     else if (br.left < tr.left + 14) tabs.scrollLeft -= tr.left + 14 - br.left;
   }
-  if (!append) pageLoading(false);
   playEnter('fwd');
 }
 
@@ -2185,7 +2229,7 @@ async function viewSettings() {
    dx≥72px / 屏宽 35% / 36px 以上且 220ms 内甩出且 dx≥|dy| 才返回，否则回弹。从按钮上
    起手也算，只有输入框不算，免得误触编辑。拖过一段距离松手时把随后的 click 吞掉
    （suppressNextClick），防止按钮/行被顺带点中。 */
-const SUB_VIEWS = ['pending', 'words', 'settings'];
+const SUB_VIEWS = ['pending', 'words', 'settings', 'activity'];
 let sw = null;
 app.addEventListener('touchstart', e => {
   if (S.view !== 'study' && S.view !== 'done' && !SUB_VIEWS.includes(S.view)) return void (sw = null);

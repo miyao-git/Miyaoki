@@ -240,16 +240,25 @@ a { color: var(--accent); }
 .heat-subrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
 .heat-legend { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--dim); }
 .heat-legend i { width: 10px; height: 10px; flex: none; }   /* flex 縮小で図例が小さくならないよう固定し、実寸は fitHeatmap が合わせる */
-.heat-card i[data-day] { cursor: pointer; }
-/* 学習記録：日タップの詳細シート */
-.day-title { font-size: 17px; font-weight: 650; margin-bottom: 2px; }
-.day-hero { display: flex; align-items: baseline; justify-content: center; gap: 7px; padding: 16px 0 20px; }
-.day-hero b { font-size: 36px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.day-hero span { color: var(--dim); font-size: 13px; }
-.day-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 11px 2px; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); font-size: 14px; color: var(--dim); }
-.day-row b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.day-sec { margin: 20px 0 4px; font-size: 12px; font-weight: 600; color: var(--dim); letter-spacing: .04em; }
-.rate-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 0; }
+.heat-card { cursor: pointer; }
+.heat-head .ic { width: 13px; height: 13px; transform: rotate(180deg); vertical-align: -2px; margin-left: 2px; }
+/* 学習記録タイムライン */
+.tl-summary { margin: 2px 2px 16px; }
+.tl-day { display: flex; gap: 14px; }
+.tl-rail { flex: none; width: 11px; display: flex; flex-direction: column; align-items: center; }
+.tl-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--accent); margin-top: 6px; flex: none; box-shadow: 0 0 0 4px var(--bg); }
+.tl-rail::after { content: ''; flex: 1; width: 1px; background: color-mix(in srgb, var(--line) 70%, transparent); margin-top: 6px; }
+.tl-day:last-child .tl-rail::after { display: none; }
+.tl-body { flex: 1; min-width: 0; padding-bottom: 26px; }
+.tl-date { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; line-height: 1.4; }
+.tl-today { font-size: 11px; font-weight: 600; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; padding: 2px 8px; line-height: 1.4; }
+.tl-stats { display: flex; gap: 24px; margin-top: 10px; }
+.tl-stat { display: flex; flex-direction: column; gap: 1px; }
+.tl-stat b { font-size: 20px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.tl-stat span { font-size: 11px; color: var(--dim); }
+.tl-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 9px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.tl-sub > span { display: inline-flex; align-items: center; }
+.rate-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; flex: none; }
 .rate-dot.r1 { background: var(--bad); } .rate-dot.r2 { background: var(--warn); }
 .rate-dot.r3 { background: var(--good); } .rate-dot.r4 { background: var(--accent); }
 /* 設定ページの骨架（データ取得中） */
