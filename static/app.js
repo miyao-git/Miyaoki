@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v75';
+const APP_VERSION = 'v76';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -194,6 +194,13 @@ function preloadAudio(c) {
 /* ---------- 调试：?debug=1 或在首页连点标题 5 次开启（PWA 里没有地址栏） ---------- */
 const debugOn = () => new URLSearchParams(location.search).has('debug')
   || localStorage.getItem('monokakido_debug') === '1';
+/* 主题色：空=默认蓝（跟随系统深浅），其余值对应 style.css 里的 :root[data-theme=...] 两套配色。
+   localStorage 镜像只为首屏先套上（设置以服务端为准，首页加载后覆盖镜像）。 */
+function applyTheme(v, mirror) {
+  if (v) document.documentElement.dataset.theme = v;
+  else document.documentElement.removeAttribute('data-theme');
+  if (mirror) { try { localStorage.setItem('mk_theme', v || ''); } catch {} }
+}
 function debugPanel() {
   if (!debugOn()) return '';
   ensureDbgOverlay();
@@ -389,6 +396,7 @@ async function viewHome() {
   const h = await api('/api/home');
   S.sessionSize = h.settings.session_size;
   S.dayStartHour = h.settings.day_start_hour;
+  applyTheme(h.settings.theme || '', true);
   S.activityEnd = h.activity_end;   // 服务端按 day_start_hour 切好的学习日，续学有效期以它为准（不用客户端自然日）
   const resumable = loadSessionSnapshot();
   const { nothing, nextN } = sessionCounts(h, resumable);
@@ -725,10 +733,10 @@ async function back() {
 /* ⋯ メニュー：アーカイブ + AI チャット直埋め（報告は AI 経由に一本化したのでボタンは廃止） */
 function openMore(c) {
   const el = sheet(`
-    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch">アーカイブ</button></div>
+    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch">アーカイブ</button><button class="small ghost" id="ask-close" aria-label="閉じる">✕</button></div>
     <div class="dim small">${esc(c.reading)}</div>
     ${askChatHTML()}`);
-  el.firstElementChild.classList.add('chat-sheet');
+  el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   wireAsk(el, c);
   positionSheets(kbPredictedHeight());
   $('#ask-in', el).focus();   // 背词页 ⋯ 点开即问，键盘直接弹出来（同步在点击手势里调，iOS 才放行）
@@ -793,6 +801,11 @@ function kbPredictedHeight() {
   if (cached > 200 && cached < window.innerHeight) return cached;
   return window.innerWidth < window.innerHeight && window.screen ? Math.round(window.screen.height * 0.52) : null;
 }
+/* 对话区渐进模糊按边切换：上/下哪侧内容被切断就糊哪侧，滚到顶/底不糊首尾 */
+function updLogFade(lg) {
+  lg.classList.toggle('f-top', lg.scrollTop > 4);
+  lg.classList.toggle('f-bot', lg.scrollTop + lg.clientHeight < lg.scrollHeight - 4);
+}
 function positionSheets(predictedVvh) {
   if (!document.documentElement.classList.contains('standalone')) return;
   const sheets = document.querySelectorAll('.sheet');
@@ -830,7 +843,7 @@ function positionSheets(predictedVvh) {
     const delta = sat + targetH - el.getBoundingClientRect().bottom;
     if (Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
     const lg = el.querySelector('.ask-log');
-    if (lg) lg.classList.toggle('has-overflow', lg.scrollHeight > lg.clientHeight + 4);   // 溢出时才给对话区上下加渐进模糊
+    if (lg) updLogFade(lg);
   });
 }
 // 弹层开着时冻住页面滚动位：键盘弹起时 iOS 会平移文档（scrollY 跳变），后面的列表/词卡会跟着动——
@@ -982,6 +995,7 @@ function wireAsk(el, c) {
       else bubble('ai', '').innerHTML = mdHTML(m.content);
     }
     log.scrollTop = log.scrollHeight;
+    updLogFade(log);
   };
   const fmtDate = ts => new Date(ts).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const renderHistList = () => {
@@ -1095,14 +1109,21 @@ function wireAsk(el, c) {
       msgs.push({ role: 'ai', content: ai ? full : '失敗しました：' + msg }); saveConv(); updateTools();
     }
   };
+  log.addEventListener('scroll', () => updLogFade(log), { passive: true });
+  const askClose = $('#ask-close', el);
+  if (askClose) askClose.onclick = () => el.remove();   // 全屏没有遮罩可点，靠它和下拉关闭
+  const askIn = $('#ask-in', el), askBox = askIn.closest('.ask-box');
+  const syncSend = () => askBox.classList.toggle('has-text', !!askIn.value);
+  askIn.addEventListener('input', syncSend);
   $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
     const inp = $('#ask-in', el);
     const t = inp.value.trim();
     if (!t) return;
     inp.value = '';
+    syncSend();
     await send(t);
   });
-  $('#ask-in', el).addEventListener('keydown', e => {
+  askIn.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); $('#ask-send', el).click(); }
   });
   return send;
@@ -1110,10 +1131,10 @@ function wireAsk(el, c) {
 
 function openAsk(c, firstMsg) {
   const el = sheet(`
-    <div class="row"><h2 class="grow" style="margin:0">AIに質問</h2><div class="row ask-tools" id="ask-tools" hidden></div></div>
+    <div class="row"><h2 class="grow" style="margin:0">AIに質問</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="ask-close" aria-label="閉じる">✕</button></div>
     <div class="dim small">${esc(c.headline || c.identifier)}${c.reading ? ' ' + esc(c.reading) : ''}</div>
     ${askChatHTML()}`);
-  el.firstElementChild.classList.add('chat-sheet');
+  el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   const send = wireAsk(el, c);
   if (firstMsg) send(firstMsg);
   else { positionSheets(kbPredictedHeight()); $('#ask-in', el).focus(); }   // 点 💬 进来就直接弹键盘（同步在点击手势里调，iOS 才放行）；报告页自动发问的路径不聚焦
@@ -1604,7 +1625,9 @@ document.addEventListener('click', e => {
 let sheetDrag = null;
 document.addEventListener('touchstart', e => {
   const card = e.target.closest && e.target.closest('.sheet > div');
-  if (!card || card.scrollTop > 0) return;
+  // 全屏对话页里滚动的是消息区而不是卡片本身：消息区不在顶部时下拉交给它原生滚，不接管关闭手势
+  const sc = card && e.target.closest && e.target.closest('.ask-log, .ask-histlist');
+  if (!card || (sc ? sc.scrollTop > 0 : card.scrollTop > 0)) return;
   if (e.target.closest('input, textarea, select')) return;   // 入力中はカードを動かさない（タップでのカーソル位置決めがずれるため。入力欄内のスクロールもブラウザに任せる）
   sheetDrag = { y: e.changedTouches[0].clientY, dy: 0, card, sheet: card.parentElement };
 }, { passive: true });
@@ -1612,10 +1635,11 @@ document.addEventListener('touchmove', e => {
   if (!sheetDrag) return;
   sheetDrag.dy = e.changedTouches[0].clientY - sheetDrag.y;
   if (sheetDrag.dy > 0) {
+    e.preventDefault();   // 接管下拉关闭时拦掉消息区原生滚动/橡皮筋，两个手势只走一个
     sheetDrag.card.style.transition = 'none';
     sheetDrag.card.style.transform = `translateY(${sheetDrag.dy}px)`;
-  }
-}, { passive: true });
+  } else if (sheetDrag.card.style.transform) sheetDrag.card.style.transform = '';
+}, { passive: false });
 function sheetDragEnd(commit) {
   if (!sheetDrag) return;
   const { card, sheet, dy } = sheetDrag;
@@ -1647,6 +1671,8 @@ async function viewSettings() {
     api('/api/llm/models', { method: 'POST', body: {} }).catch(() => ({ models: [] })),
   ]);
   const s = home.settings;
+  const THEMES = [['', '#3b5bdb', '藍'], ['violet', '#7c3aed', '紫'], ['green', '#059669', '緑'], ['rose', '#e11d48', '赤'], ['orange', '#ea580c', '橙'], ['cyan', '#0891b2', '青']];
+  let pendingTheme = s.theme || '';
   // 模型做成下拉：已存的模型不在拉回来的列表里（端点没通 / 自定义模型名）时也保留为一个选项，
   // 保存不会把它弄丢；还没选过（空）时放占位项，保存仍是空 = 用服务端默认模型。
   const modelOpts = (list, cur) => {
@@ -1666,6 +1692,10 @@ async function viewSettings() {
       <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
       <label>1 日の切り替わり（0–23 時）<input id="s-day" type="number" min="0" max="23" value="${s.day_start_hour}"></label>
       <div class="dim small">この時間より前に学習した分は前日扱いになります。</div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <label>テーマカラー</label>
+      <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>`).join('')}</div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>AI（質問・修正）</h2>
@@ -1693,6 +1723,11 @@ async function viewSettings() {
     if (!r.models || !r.models.length) toast('モデル一覧を取得できませんでした');
     else toast(`モデル ${r.models.length} 件を取得しました`);
   });
+  app.querySelectorAll('.theme-sw').forEach(b => b.onclick = () => {
+    pendingTheme = b.dataset.themeVal;
+    applyTheme(pendingTheme);   // 先预览，保存后才落库（本地镜像在 viewHome 加载设置时更新）
+    app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x === b));
+  });
   $('#save').onclick = e => act(e.currentTarget, async () => {
     const body = {
       new_per_day: +$('#s-new').value,
@@ -1702,6 +1737,7 @@ async function viewSettings() {
       day_start_hour: +$('#s-day').value,
       llm_url: $('#s-llm-url').value.trim(),
       llm_model: $('#s-llm-model').value.trim(),
+      theme: pendingTheme,
     };
     const key = $('#s-llm-key').value.trim();
     if (key) body.llm_key = key;   // 空欄 = 保持现状，不会把已存的 key 抹掉
@@ -1893,6 +1929,7 @@ if (navigator.standalone === true
     || new URLSearchParams(location.search).has('standalone')) {
   document.documentElement.classList.add('standalone');
 }
+applyTheme(localStorage.getItem('mk_theme') || '');
 if ('serviceWorker' in navigator) {
   // scope 必须显式给 '/'：脚本在 /static/ 下，默认作用域只有 /static/，首页不受控
   navigator.serviceWorker.register('/static/sw.js?v=' + APP_VERSION, { scope: '/' }).catch(() => {});

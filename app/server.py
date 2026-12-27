@@ -37,6 +37,7 @@ DEFAULTS = {
     "session_size": 15,
     "desired_retention": 0.9,
     "day_start_hour": 4,
+    "theme": "",   # 主题色（空=默认蓝；其余值对应前端 style.css 的 data-theme 预设，保存时校验）
     # LLM 端点（設置页里改；空 = 用 llm_client 的回退链：magpie.json / 本机默认）
     "llm_url": "",
     "llm_key": "",
@@ -902,6 +903,7 @@ class SettingsIn(BaseModel):
     session_size: int | None = Field(None, ge=1, le=100)
     desired_retention: float | None = Field(None, ge=0.7, le=0.98)
     day_start_hour: int | None = Field(None, ge=0, le=23)
+    theme: str | None = None
     llm_url: str | None = None
     llm_key: str | None = None     # 空字符串 = 保持现状（前端只在真输入时才传）
     llm_model: str | None = None
@@ -913,6 +915,9 @@ def save_settings(body: SettingsIn):
     for k, v in body.model_dump().items():
         if v is None or (k == "llm_key" and not v):
             continue
+        if k == "theme" and v not in ("", "violet", "green", "rose", "orange", "cyan"):
+            con.close()
+            raise HTTPException(422, "未知のテーマです")
         con.execute(
             "insert into settings (key, value) values (?,?) on conflict(key) do update set value=excluded.value",
             (k, json.dumps(v)),

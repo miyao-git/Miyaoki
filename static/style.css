@@ -30,6 +30,19 @@
     --fg: #1a1d24; --dim: #6b7280; --accent: #3b5bdb; --mark: #e6b800;
   }
 }
+/* 主题色（设置页选，空=默认蓝）：只换 accent 与同色热力图，深浅两套值各配好；data-theme 由 applyTheme 写到 <html> */
+:root[data-theme="violet"] { --accent: #a78bfa; --heat1: rgba(167,139,250,.28); --heat2: rgba(167,139,250,.52); --heat3: rgba(167,139,250,.78); --heat4: #a78bfa; }
+:root[data-theme="green"] { --accent: #6ee7b7; --heat1: rgba(110,231,183,.28); --heat2: rgba(110,231,183,.52); --heat3: rgba(110,231,183,.78); --heat4: #6ee7b7; }
+:root[data-theme="rose"] { --accent: #fb7185; --heat1: rgba(251,113,133,.28); --heat2: rgba(251,113,133,.52); --heat3: rgba(251,113,133,.78); --heat4: #fb7185; }
+:root[data-theme="orange"] { --accent: #fb923c; --heat1: rgba(251,146,60,.28); --heat2: rgba(251,146,60,.52); --heat3: rgba(251,146,60,.78); --heat4: #fb923c; }
+:root[data-theme="cyan"] { --accent: #22d3ee; --heat1: rgba(34,211,238,.28); --heat2: rgba(34,211,238,.52); --heat3: rgba(34,211,238,.78); --heat4: #22d3ee; }
+@media (prefers-color-scheme: light) {
+  :root[data-theme="violet"] { --accent: #7c3aed; --heat1: rgba(124,58,237,.28); --heat2: rgba(124,58,237,.52); --heat3: rgba(124,58,237,.78); --heat4: #7c3aed; }
+  :root[data-theme="green"] { --accent: #059669; --heat1: rgba(5,150,105,.28); --heat2: rgba(5,150,105,.52); --heat3: rgba(5,150,105,.78); --heat4: #059669; }
+  :root[data-theme="rose"] { --accent: #e11d48; --heat1: rgba(225,29,72,.28); --heat2: rgba(225,29,72,.52); --heat3: rgba(225,29,72,.78); --heat4: #e11d48; }
+  :root[data-theme="orange"] { --accent: #ea580c; --heat1: rgba(234,88,12,.28); --heat2: rgba(234,88,12,.52); --heat3: rgba(234,88,12,.78); --heat4: #ea580c; }
+  :root[data-theme="cyan"] { --accent: #0891b2; --heat1: rgba(8,145,178,.28); --heat2: rgba(8,145,178,.52); --heat3: rgba(8,145,178,.78); --heat4: #0891b2; }
+}
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
 body {
@@ -333,13 +346,17 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 /* 聊天卡片满宽：横向内边距归各子元素，日志滚动条才能贴到卡片右沿（=屏幕边缘）；
    高度不超过弹层容器：键盘弹起容器变矮时卡片跟着缩（日志内部滚），标题/工具行不被顶出屏外。 */
 .sheet > .chat-sheet { padding-left: 0; padding-right: 0; max-height: 100%; }
+/* 全屏对话页（不再是底部卡片）：占满弹层容器，键盘问题只剩容器高度一个变量 */
+.sheet > .chat-full { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; padding-top: calc(16px + var(--sat)); }
 .chat-sheet { display: flex; flex-direction: column; }
 .chat-sheet > *:not(.ask-box) { padding-inline: 14px; }
 .chat-sheet .ask-box { margin-inline: 14px; }
 .ask-log { max-height: 46vh; overflow: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
 .chat-sheet .ask-log { flex: 1 1 auto; min-height: 0; }
-/* 对话内容溢出时上下渐进模糊（has-overflow 由 positionSheets 按 scrollHeight 切换，没溢出不糊首尾） */
-.ask-log.has-overflow { -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - 28px), transparent 100%); }
+/* 对话内容在某侧被切断时才在那侧渐进模糊（f-top/f-bot 由 updLogFade 按滚动位置切换，滚到顶/底不糊首尾） */
+.ask-log.f-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 28px, black 100%); mask-image: linear-gradient(to bottom, transparent 0, black 28px, black 100%); }
+.ask-log.f-bot { -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, black 0, black calc(100% - 28px), transparent 100%); }
+.ask-log.f-top.f-bot { -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, black 28px, black calc(100% - 28px), transparent 100%); }
 .msg { padding: 8px 12px; border-radius: 14px; font-size: 15px; line-height: 1.6;
   white-space: pre-wrap; word-break: break-word; max-width: 88%; -webkit-user-select: text; user-select: text; }
 .msg-user { align-self: flex-end; background: #2a3550; color: #fff; }
@@ -364,11 +381,15 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 @keyframes typing { 0%, 60%, 100% { opacity: .25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
 .ask-box { display: flex; align-items: center; gap: 8px; background: var(--card2);
   border: 1px solid var(--line); border-radius: 22px; padding: 6px 6px 6px 14px; margin-top: 12px; }
-.ask-box input { flex: 1; min-width: 0; margin-top: 0; background: transparent; border: none; }
+.ask-box input { flex: 1; min-width: 0; margin-top: 0; background: transparent; border: none; color: var(--fg); }
+.ask-box input::placeholder { color: var(--dim); }
 .ask-box input:focus { outline: none; }
 .ask-send { flex: none; width: 38px; height: 38px; min-height: 38px; padding: 0; border: none;
-  border-radius: 50%; background: var(--good); border-color: var(--good); color: #fff;
+  border-radius: 50%; background: var(--line); border-color: transparent; color: var(--dim);
+  background: color-mix(in srgb, var(--accent) 30%, var(--card2)); color: color-mix(in srgb, var(--accent) 55%, var(--card2));
   font-size: 19px; line-height: 1; display: flex; align-items: center; justify-content: center; }
+/* 输入框有字才切主题色实心（没字是浅色主题色，明示不可发送） */
+.ask-box.has-text .ask-send { background: var(--accent); color: #fff; }
 /* 圆按钮 busy 时只留转圈（默认的 ::after 会排在 ↑ 后面挤成两个） */
 .ask-send.busy { font-size: 0; }
 .ask-send.busy::after { margin-left: 0; width: 14px; height: 14px; border-width: 2px; }
@@ -380,3 +401,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .ask-histitem:last-child { border-bottom: none; }
 .ask-histitem [data-resume] { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ask-histitem [data-resume].cur { color: var(--accent); border-color: var(--accent); }
+/* 主题色色板（设置页） */
+.theme-swatches { display: flex; gap: 12px; margin-top: 10px; }
+.theme-sw { width: 40px; height: 40px; min-height: 40px; border-radius: 50%; padding: 0; border: 2px solid var(--line); flex: none; }
+.theme-sw.on { border-color: var(--fg); box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
