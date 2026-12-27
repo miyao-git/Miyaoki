@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v104';
+const APP_VERSION = 'v106';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -15,6 +15,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
 /* SF 风格内联图标（描边 currentColor，跟主题色走；不用 emoji——彩色且各端渲染不一） */
 const IC = {
   speaker: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19.2 5.8a9 9 0 0 1 0 12.4"/></svg>',
+  back: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg>',
+  book: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5v-16zM20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5v-16z"/></svg>',
+  flag: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 5h11l-1.5 4L16 13H5"/></svg>',
+  sliders: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h8M16 7h4M4 17h3M11 17h9"/><circle cx="14" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
+  plus: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   chat: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4v-4H6a2 2 0 0 1-2-2V5z"/><circle cx="8" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="16" cy="9" r="1.2" fill="currentColor" stroke="none"/></svg>',
   archive: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v9.5A1.5 1.5 0 0 0 6.5 19h11A1.5 1.5 0 0 0 19 17.5V8"/><path d="M10 12.5h4"/></svg>',
   history: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 8.5V12l2.3 1.6"/></svg>',
@@ -343,11 +348,11 @@ function heatmapHTML(activity, endStr, activeDays) {
         if (m !== prevMonth && w - lastLabelW >= 3) { monthLabel = `${m + 1}月`; lastLabelW = w; }
         prevMonth = m;
       }
-      if (date > end) { cells.push('<i class="fut"></i>'); continue; }
+      if (date > end) { cells.push(`<i class="fut" style="grid-column:${w + 2};grid-row:${d + 1}"></i>`); continue; }
       const n = byDay.get(ds) || 0;
       total += n;
       const lv = n === 0 ? 0 : n < 10 ? 1 : n < 25 ? 2 : n < 45 ? 3 : 4;
-      cells.push(`<i class="l${lv}${ds === endStr ? ' today' : ''}" title="${ds}: ${n}語"></i>`);
+      cells.push(`<i class="l${lv}${ds === endStr ? ' today' : ''}" style="grid-column:${w + 2};grid-row:${d + 1}" title="${ds}: ${n}語"></i>`);
     }
     weeks.push({ cells: cells.join(''), monthLabel });
   }
@@ -365,8 +370,8 @@ function heatmapHTML(activity, endStr, activeDays) {
     <div class="heat-inner">
       <div class="heat-months">${weeks.map(w => `<span>${w.monthLabel}</span>`).join('')}</div>
       <div class="heat-body" role="img" aria-label="直近26週で${total}語を学習">
-        <div class="heat-wd">${wd.map(d => `<span>${d}</span>`).join('')}</div>
-        ${weeks.map(w => `<div class="heat-week">${w.cells}</div>`).join('')}
+        ${wd.map((d, i) => `<span style="grid-row:${i + 1}">${d}</span>`).join('')}
+        ${weeks.map(w => w.cells).join('')}
       </div>
     </div>
     <div class="heat-subrow">
@@ -387,16 +392,10 @@ function sessionCounts(h, resumable) {
 
 function fitHeatmap() {
   // 図例のセルを熱力図の実際のセルと同サイズにする（セル幅は画面幅で変わるため描画後に測る）
-  const heatCell = document.querySelector('.heat-card .heat-week i');
+  const heatCell = document.querySelector('.heat-card .heat-body i');
   if (heatCell) {
     const cs = heatCell.getBoundingClientRect().width;
     document.querySelectorAll('.heat-legend i').forEach(el => { el.style.width = `${cs}px`; el.style.height = `${cs}px`; });
-  }
-  // 曜日ラベル列の高さを格子7行分に钉死する（不定高の grid はブラウザ差で伸び、行がずれる）
-  const firstCol = document.querySelector('.heat-card .heat-week')?.children;
-  const heatWd = document.querySelector('.heat-wd');
-  if (firstCol?.length === 7 && heatWd) {
-    heatWd.style.height = `${firstCol[6].offsetTop + firstCol[6].offsetHeight - firstCol[0].offsetTop}px`;
   }
 }
 
@@ -421,7 +420,7 @@ async function viewHome() {
   const popLayer = back && !swipingBack && SUB_VIEWS.includes(prev) ? snapshotLayer() : null;
   app.innerHTML = `
     <h1>単語帳</h1>
-    <div class="card startcard">
+    <section class="startcard">
       <div class="today">
         <div><b>${h.due}</b><span>復習待ち</span></div>
         <div><b>${h.new_left}</b><span>新規の残り</span></div>
@@ -431,15 +430,15 @@ async function viewHome() {
                     : nothing ? '上限を無視してもう 1 セット' : `スタート（${nextN} 枚）`}
       </button>
       ${resumable ? '<button class="ghost" id="start-fresh" style="width:100%;margin-top:8px">新しいセットを始める</button>' : ''}
-      <div class="dim small progress-line">新規 ${h.new_today} / ${h.settings.new_per_day}　・　復習 ${h.reviews_today} / ${h.settings.review_cap}　・　未学習 ${h.new_total} 語</div>
-    </div>
+      <div class="dim progress-line"><span>新規 ${h.new_today} / ${h.settings.new_per_day}</span><span>復習 ${h.reviews_today} / ${h.settings.review_cap}</span><span>未学習 ${h.new_total} 語</span></div>
+    </section>
     <div class="card heat-card">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
-    <div class="nav">
-      <button data-go="pending">補充待ち</button>
-      <button data-go="feedback">報告</button>
-      <button data-go="words">単語一覧</button>
-      <button data-go="settings">設定</button>
-    </div>`;
+    <nav class="nav" aria-label="その他の画面">
+      <button data-go="pending">${ic('plus')}<span>補充待ち</span>${ic('back')}</button>
+      <button data-go="feedback">${ic('flag')}<span>報告</span>${ic('back')}</button>
+      <button data-go="words">${ic('book')}<span>単語一覧</span>${ic('back')}</button>
+      <button data-go="settings">${ic('sliders')}<span>設定</span>${ic('back')}</button>
+    </nav>`;
   $('#start').onclick = e => act(e.currentTarget, () => resumable ? resumeSession(resumable) : startSession());
   const freshBtn = $('#start-fresh');
   if (freshBtn) freshBtn.onclick = e => act(e.currentTarget, async () => {
@@ -606,14 +605,14 @@ function layerHTML(c, key) {
 /* 子页面顶栏：返回 + 标题。返回按钮统一 data-go="home"（原先只有報告用它、其余用 id=back）。
    背词页顶栏结构不同（进度/枚数/⋯），仍用 topbarHTML，两者不合并。 */
 function subTopbar(title) {
-  return `<div class="topbar"><button class="small ghost" data-go="home">‹ ホーム</button><h1 style="margin:0">${title}</h1></div>`;
+  return `<div class="topbar"><button class="nav-back" data-go="home">${ic('back')}<span>ホーム</span></button><h1 style="margin:0">${title}</h1></div>`;
 }
 
 /* 顶栏：学習中と見直し中で表示する位置だけ違う */
 function topbarHTML(c, idx, total, pct, modeLabel) {
   return `
     <div class="topbar">
-      <button class="small ghost" id="quit">‹ ホーム</button>
+      <button class="nav-back" id="quit">${ic('back')}<span>ホーム</span></button>
       <div class="progress"><i style="width:${pct}%"></i></div>
       <span class="dim small">${idx + 1}/${total}</span>
       <span class="chip mode">${modeLabel}</span>
@@ -1373,9 +1372,9 @@ async function viewPending(kind) {
   const r = await api(`/api/pending?kind=${kind}&limit=60`);
   app.innerHTML = `
     ${subTopbar('補充待ち')}
-    <div class="tabs">
-      <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}">辞書なし</button>
-      <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}">例文なし</button>
+    <div class="tabs filter-tabs">
+      <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}" aria-pressed="${kind === 'no_dict'}">辞書なし</button>
+      <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}" aria-pressed="${kind === 'no_example'}">例文なし</button>
     </div>
     <div class="dim small" style="margin-bottom:8px">全 ${r.total} 件</div>
     <div class="list">${r.items.map(it => `
@@ -1449,11 +1448,8 @@ async function viewWords(append) {
   app.innerHTML = `
     ${subTopbar('単語一覧')}
     <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
-    <div class="wtabs">
-      <button data-kind="all" class="wtab-all${S.wkind === 'all' ? ' on' : ''}">すべて<span class="dim">${r.counts.all}</span></button>
-      <div class="wtab-grid">${W_TABS.slice(1).map(([k, label]) =>
-        `<button data-kind="${k}" class="wt-${k}${k === S.wkind ? ' on' : ''}">${label}<br><span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
-    </div>
+    <div class="wtabs filter-tabs">${W_TABS.map(([k, label]) =>
+      `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}">${label}<span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
     <div class="dim small" style="margin-bottom:8px">${r.total} 件</div>
     <div class="list">${S.witems.map(it => `
       <div class="wl" data-id="${it.identifier}">
@@ -1513,6 +1509,13 @@ async function viewWords(append) {
     const [a, b] = S.wsel || [input.value.length, input.value.length];
     try { input.setSelectionRange(a, b); } catch { input.setSelectionRange(input.value.length, input.value.length); }
     S.wsel = null;
+  }
+  // 筛选重绘后保持选中项可见；只滚 chip 列，不带动页面或垂直位置。
+  const tabs = $('.filter-tabs', app), selected = $('.filter-tabs button.on', app);
+  if (tabs && selected) {
+    const tr = tabs.getBoundingClientRect(), br = selected.getBoundingClientRect();
+    if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
+    else if (br.left < tr.left + 14) tabs.scrollLeft -= tr.left + 14 - br.left;
   }
   if (!append) pageLoading(false);
   playEnter('fwd');
