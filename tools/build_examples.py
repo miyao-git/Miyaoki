@@ -83,16 +83,21 @@ def load_links(name):
     return s
 
 
-def boundaries(form, allow_kana_after):
+def boundaries(form, allow_kana_after, allow_teki=False):
     """左边界：前面不能是同类文字；右边界：后面要么不是假名，要么是助词。
 
     allow_kana_after=True 用于动词/形容词（后面跟着活用词尾）和纯汉字名词。
     假名表记的边界要放行助词：名词前面几乎总是助词（を／の／は…），
     而助词本身就是假名，若一律拒绝等于把大多数句子都排除掉。
+    allow_teki=True（名词专用）时右边界额外放行紧跟的「的」：「的」算汉字，
+    若按普通右边界挡住，積極的／消極的 這类派生形容詞用法整批漏匹配。
     """
     if KANJI_RE.search(form):
         left = rf"(?<![{K}])"
-        right = rf"(?![{K}])" if allow_kana_after else rf"(?:(?![{KA}])|(?=[{PARTICLES}]))"
+        if allow_kana_after:
+            right = rf"(?:(?![{K}])|(?=的))" if allow_teki else rf"(?![{K}])"
+        else:
+            right = rf"(?:(?![{KA}])|(?=[{PARTICLES}]))"
     else:
         # 假名表记：前面不能是汉字或假名，除非是助词。
         # （不能只挡假名：名词前面几乎总是助词，而助词本身就是假名；
@@ -129,7 +134,7 @@ def make_matcher(form, cls):
                 rf"{left}{re.escape(form)}(?:[{ADJ_NA}][{KA}]{{0,3}})?{right}",
                 rf"{left}{re.escape(form)}{NA_TAIL}{right}")
     ends_kana = bool(KANA_RE.match(form[-1]))
-    left, right = boundaries(form, not ends_kana)
+    left, right = boundaries(form, not ends_kana, allow_teki=not ends_kana)
     return form, rf"{left}{re.escape(form)}{right}", rf"{left}{re.escape(form)}{right}"
 
 
@@ -399,7 +404,7 @@ def main():
 
     def word_sig(b):
         d = dictinfo.get(b["identifier"]) or {}
-        return hashlib.sha256(json.dumps(["v2", b["headline"], d.get("entry_forms"), d.get("pos_class")], ensure_ascii=False).encode("utf-8")).hexdigest()
+        return hashlib.sha256(json.dumps(["v3", b["headline"], d.get("entry_forms"), d.get("pos_class")], ensure_ascii=False).encode("utf-8")).hexdigest()
 
     rcache_path = os.path.join(BUILD, "ranked_cache.json")
     csig, tstat = corpus_sig()

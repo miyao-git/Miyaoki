@@ -10,6 +10,7 @@
 import importlib.util
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -289,6 +290,11 @@ def test_examples_pool_diversity():
     check("examples池多样性: 假名短形扎堆时真例句仍进榜单",
           any("迫っ" in t for t in texts), texts)
     # 近似重复句（只差「とても」）应被选句去重跳过，明显不同的句子则放行
+    # 名詞＋「的」派生形（積極的…）：右边界放行「的」一种汉字后缀，其它汉字仍挡
+    _, det_teki, _ = be.make_matcher("積極", "noun")
+    check("noun matcher: 積極的… 放行、積極＋其它汉字仍挡",
+          bool(re.search(det_teki, "中国がより積極的な役割を発揮していくものと信じる。"))
+          and not re.search(det_teki, "積極分子が集まった。"))
     check("too_similar: 只差一个副詞的重复句拦截、不同例句放行",
           be.too_similar("私たちはとても活発な討論をした。", ["私たちは活発な討論をした。"])
           and not be.too_similar("父は活発な人です。", ["私たちは活発な討論をした。"]))
