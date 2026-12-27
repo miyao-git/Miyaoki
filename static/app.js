@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v112';
+const APP_VERSION = 'v113';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -575,7 +575,10 @@ function layerHTML(c, key) {
     // open_jtalk 对纯假名的 TTS 文本不给振假名，这时退回「汉字 + 读音」，
     // 否则表记层会只显示假名（くにざかい 而不是 国境）
     const rb = c.ruby || [];
-    const body = rb.some(s => s.r) ? rubyHTML(rb)
+    // ruby は TTS 用に選ばれた表記（variant）の trace のこともある（例: 雄 は単独だと ゆう と読まれるため牡 が選ばれる）。
+    // そのまま使うと表記層が primary_form と食い違うので、拼合が primary_form と一致するときだけ ruby を使う。
+    const useRuby = rb.some(s => s.r) && rb.map(s => s.t).join('') === c.primary_form;
+    const body = useRuby ? rubyHTML(rb)
       : c.has_kanji ? `<ruby>${esc(c.primary_form)}<rt>${esc(c.reading)}</rt></ruby>`
       : esc(c.reading || c.primary_form);
     const alts = (c.alt_readings || []).map(a =>
