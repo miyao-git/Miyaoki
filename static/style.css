@@ -204,7 +204,7 @@ a { color: var(--accent); }
 
 /* 首页热力图：GitHub 式，26 周 × 7 天，深浅 = 当天学过的单词数 */
 /* 熱力図の外枠は下の入口ボタンと同じ面・同じ弱い枠でそろえる */
-.heat-card.card { background: var(--card); border: 0; border-radius: 14px; padding: 18px 18px 14px; margin-bottom: 18px; }
+.heat-card.card { background: transparent; border: 0; border-radius: 14px; padding: 18px 18px 14px; margin-bottom: 18px; }
 .heat-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-weight: 600; font-size: 15px; }
 /* 流式宽度：26 周均分卡片内宽（上限 520px，桌面也不拉得太夸张），格子靠 aspect-ratio 保持正方形，
    不写死像素——写死的话在宽屏手机上只占中间一小块。 */
