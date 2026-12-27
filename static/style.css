@@ -7,8 +7,8 @@
   --bg-soft: rgba(18, 20, 26, .45);
   --bg-glass: rgba(18, 20, 26, .8);
   /* 首页热力图深浅（accent 同色） */
-  --heat1: rgba(124, 156, 255, .28); --heat2: rgba(124, 156, 255, .52);
-  --heat3: rgba(124, 156, 255, .78); --heat4: #7c9cff;
+  --heat1: rgba(124, 156, 255, .22); --heat2: rgba(124, 156, 255, .45);
+  --heat3: rgba(124, 156, 255, .68); --heat4: #7c9cff;
   --card: #1b1e26;
   --card2: #232733;
   --line: #2e3340;
@@ -24,24 +24,24 @@
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #f5f6f8; --bg-wisp: rgba(245, 246, 248, .15); --bg-soft: rgba(245, 246, 248, .45); --bg-glass: rgba(245, 246, 248, .8);
-    --heat1: rgba(59, 91, 219, .28); --heat2: rgba(59, 91, 219, .52);
-    --heat3: rgba(59, 91, 219, .78); --heat4: #3b5bdb;
+    --heat1: rgba(59, 91, 219, .22); --heat2: rgba(59, 91, 219, .45);
+    --heat3: rgba(59, 91, 219, .68); --heat4: #3b5bdb;
     --card: #ffffff; --card2: #f0f2f6; --line: #dfe3ea;
     --fg: #1a1d24; --dim: #6b7280; --accent: #3b5bdb; --mark: #e6b800;
   }
 }
 /* 主题色（设置页选，空=默认蓝）：只换 accent 与同色热力图，深浅两套值各配好；data-theme 由 applyTheme 写到 <html> */
-:root[data-theme="violet"] { --accent: #a78bfa; --heat1: rgba(167,139,250,.28); --heat2: rgba(167,139,250,.52); --heat3: rgba(167,139,250,.78); --heat4: #a78bfa; }
-:root[data-theme="green"] { --accent: #6ee7b7; --heat1: rgba(110,231,183,.28); --heat2: rgba(110,231,183,.52); --heat3: rgba(110,231,183,.78); --heat4: #6ee7b7; }
-:root[data-theme="rose"] { --accent: #fb7185; --heat1: rgba(251,113,133,.28); --heat2: rgba(251,113,133,.52); --heat3: rgba(251,113,133,.78); --heat4: #fb7185; }
-:root[data-theme="orange"] { --accent: #fb923c; --heat1: rgba(251,146,60,.28); --heat2: rgba(251,146,60,.52); --heat3: rgba(251,146,60,.78); --heat4: #fb923c; }
-:root[data-theme="cyan"] { --accent: #22d3ee; --heat1: rgba(34,211,238,.28); --heat2: rgba(34,211,238,.52); --heat3: rgba(34,211,238,.78); --heat4: #22d3ee; }
+:root[data-theme="violet"] { --accent: #a78bfa; --heat1: rgba(167,139,250,.22); --heat2: rgba(167,139,250,.45); --heat3: rgba(167,139,250,.68); --heat4: #a78bfa; }
+:root[data-theme="green"] { --accent: #6ee7b7; --heat1: rgba(110,231,183,.22); --heat2: rgba(110,231,183,.45); --heat3: rgba(110,231,183,.68); --heat4: #6ee7b7; }
+:root[data-theme="rose"] { --accent: #fb7185; --heat1: rgba(251,113,133,.22); --heat2: rgba(251,113,133,.45); --heat3: rgba(251,113,133,.68); --heat4: #fb7185; }
+:root[data-theme="orange"] { --accent: #fb923c; --heat1: rgba(251,146,60,.22); --heat2: rgba(251,146,60,.45); --heat3: rgba(251,146,60,.68); --heat4: #fb923c; }
+:root[data-theme="cyan"] { --accent: #22d3ee; --heat1: rgba(34,211,238,.22); --heat2: rgba(34,211,238,.45); --heat3: rgba(34,211,238,.68); --heat4: #22d3ee; }
 @media (prefers-color-scheme: light) {
-  :root[data-theme="violet"] { --accent: #7c3aed; --heat1: rgba(124,58,237,.28); --heat2: rgba(124,58,237,.52); --heat3: rgba(124,58,237,.78); --heat4: #7c3aed; }
-  :root[data-theme="green"] { --accent: #059669; --heat1: rgba(5,150,105,.28); --heat2: rgba(5,150,105,.52); --heat3: rgba(5,150,105,.78); --heat4: #059669; }
-  :root[data-theme="rose"] { --accent: #e11d48; --heat1: rgba(225,29,72,.28); --heat2: rgba(225,29,72,.52); --heat3: rgba(225,29,72,.78); --heat4: #e11d48; }
-  :root[data-theme="orange"] { --accent: #ea580c; --heat1: rgba(234,88,12,.28); --heat2: rgba(234,88,12,.52); --heat3: rgba(234,88,12,.78); --heat4: #ea580c; }
-  :root[data-theme="cyan"] { --accent: #0891b2; --heat1: rgba(8,145,178,.28); --heat2: rgba(8,145,178,.52); --heat3: rgba(8,145,178,.78); --heat4: #0891b2; }
+  :root[data-theme="violet"] { --accent: #7c3aed; --heat1: rgba(124,58,237,.22); --heat2: rgba(124,58,237,.45); --heat3: rgba(124,58,237,.68); --heat4: #7c3aed; }
+  :root[data-theme="green"] { --accent: #059669; --heat1: rgba(5,150,105,.22); --heat2: rgba(5,150,105,.45); --heat3: rgba(5,150,105,.68); --heat4: #059669; }
+  :root[data-theme="rose"] { --accent: #e11d48; --heat1: rgba(225,29,72,.22); --heat2: rgba(225,29,72,.45); --heat3: rgba(225,29,72,.68); --heat4: #e11d48; }
+  :root[data-theme="orange"] { --accent: #ea580c; --heat1: rgba(234,88,12,.22); --heat2: rgba(234,88,12,.45); --heat3: rgba(234,88,12,.68); --heat4: #ea580c; }
+  :root[data-theme="cyan"] { --accent: #0891b2; --heat1: rgba(8,145,178,.22); --heat2: rgba(8,145,178,.45); --heat3: rgba(8,145,178,.68); --heat4: #0891b2; }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
@@ -199,29 +199,28 @@ a { color: var(--accent); }
 .nav button b { font-size: 17px; line-height: 1.3; }
 
 /* 首页热力图：GitHub 式，26 周 × 7 天，深浅 = 当天学过的单词数 */
-/* 熱力図はカードに包まず、本文の続きとして置く */
-.heat-card.card { background: transparent; border: 0; padding: 12px 2px 6px; margin-bottom: 18px; }
-.heat-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-weight: 600; }
+/* 熱力図の外枠は下の入口ボタンと同じ面・同じ弱い枠でそろえる */
+.heat-card.card { background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-radius: 14px; padding: 18px 18px 14px; margin-bottom: 18px; }
+.heat-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-weight: 600; font-size: 15px; }
 /* 流式宽度：26 周均分卡片内宽（上限 520px，桌面也不拉得太夸张），格子靠 aspect-ratio 保持正方形，
    不写死像素——写死的话在宽屏手机上只占中间一小块。 */
-.heat-inner { width: 100%; max-width: 520px; margin: 0 auto; }
-.heat-months { display: flex; gap: 3px; margin-left: 19px; margin-bottom: 4px; height: 12px; }
-.heat-months span { flex: 1; min-width: 0; font-size: 9px; line-height: 12px; color: var(--dim); white-space: nowrap; }
+.heat-inner { width: 100%; max-width: 460px; margin: 0 auto; }
+.heat-months { display: flex; gap: 3px; margin-left: 19px; margin-bottom: 5px; height: 14px; }
+.heat-months span { flex: 1; min-width: 0; font-size: 10px; line-height: 14px; color: var(--dim); white-space: nowrap; }
 .heat-body { display: flex; gap: 3px; }
 /* 曜日ラベルは格子行と同寸均分にしないと、文字の最小高さ（行高）に引っ張られてずれるため grid で固定 */
 .heat-wd { flex: none; width: 16px; display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 3px; }
-.heat-wd span { display: flex; align-items: center; justify-content: flex-end; min-height: 0; font-size: 8px; line-height: 1; color: var(--dim); }
+.heat-wd span { display: flex; align-items: center; justify-content: flex-end; min-height: 0; font-size: 9px; line-height: 1; color: var(--dim); }
 .heat-week { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.heat-card i { display: block; width: 100%; aspect-ratio: 1; border-radius: 2px; background: var(--card2); }
+.heat-card i { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; background: var(--card2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 32%, transparent); }
 .heat-card i.l1 { background: var(--heat1); }
 .heat-card i.l2 { background: var(--heat2); }
 .heat-card i.l3 { background: var(--heat3); }
 .heat-card i.l4 { background: var(--heat4); }
 .heat-card i.fut { background: transparent; }
-.heat-card i.today { box-shadow: inset 0 0 0 1px var(--fg); }
 /* 天数（左）と色図例（右）を同一行に左右対で置く */
-.heat-subrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
-.heat-legend { display: flex; align-items: center; gap: 3px; font-size: 13px; color: var(--dim); }   /* 左の天数テキストと同サイズ */
+.heat-subrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
+.heat-legend { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--dim); }
 .heat-legend i { width: 8px; height: 8px; }
 
 /* 顶部：常驻置顶，不随页面滚动。与底栏同款渐变模糊、方向相反：背景与模糊画在 ::before 上，
