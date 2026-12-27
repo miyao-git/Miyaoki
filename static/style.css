@@ -188,19 +188,24 @@ a { color: var(--accent); }
   margin-top: 12px; font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums;
 }
 .startcard .progress-line span { white-space: nowrap; }
-.nav { display: flex; flex-direction: column; margin: 0 0 12px; }
-.nav button {
-  display: flex; align-items: center; gap: 11px; min-height: 54px; padding: 9px 4px;
-  border: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  border-radius: 0; background: transparent; color: var(--fg);
-  font-size: 14px; font-weight: 500; text-align: left;
+/* 首页入口：画面下に浮くバー（内容幅に揃えて中央寄せ）。ページ末尾の .home-spacer が隠れ防止の留白。
+   スワイプ帰りの下層スナップショット内でも .pop-bg（will-change: transform）が包含ブロックになるため同じ位置に出る。 */
+.nav {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 20;
+  display: flex; gap: 4px; width: min(692px, calc(100vw - 28px)); padding: 6px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .18);
 }
-.nav button:last-child { border-bottom: 0; }
-.nav button span { flex: 1; }
-.nav button .ic { width: 19px; height: 19px; color: var(--dim); vertical-align: middle; }
-.nav button .ic:last-child { width: 16px; height: 16px; color: var(--dim); transform: rotate(180deg); }
-.nav button:active { background: var(--card); transform: none; }
-@media (hover: hover) { .nav button:hover { background: var(--card); } }
+.nav button {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; min-height: 52px; padding: 6px 2px; border: 0; border-radius: 13px;
+  background: transparent; color: var(--fg); font-size: 11px; font-weight: 500;
+}
+.nav button .ic { width: 20px; height: 20px; color: var(--dim); }
+.nav button:active { background: var(--card2); transform: none; }
+@media (hover: hover) { .nav button:hover { background: var(--card2); } }
+.home-spacer { height: calc(84px + env(safe-area-inset-bottom)); }
 
 /* 首页热力图：GitHub 式，26 周 × 7 天，深浅 = 当天学过的单词数 */
 /* 熱力図の外枠は下の入口ボタンと同じ面・同じ弱い枠でそろえる */
