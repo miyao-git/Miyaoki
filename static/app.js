@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v146';
+const APP_VERSION = 'v147';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1452,8 +1452,8 @@ async function viewPending(kind, append, preset) {
     <div class="wl-fixed">${subTopbar('補充待ち')}
     <div class="wl-head">
     <div class="tabs filter-tabs has-ind">
-      <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}" aria-pressed="${kind === 'no_dict'}">辞書なし</button>
-      <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}" aria-pressed="${kind === 'no_example'}">例文なし</button>
+      <button data-kind="no_dict" class="${kind === 'no_dict' ? 'on' : ''}" aria-pressed="${kind === 'no_dict'}"><span class="ht-fill" aria-hidden="true"></span><span class="ht-label">辞書なし</span></button>
+      <button data-kind="no_example" class="${kind === 'no_example' ? 'on' : ''}" aria-pressed="${kind === 'no_example'}"><span class="ht-fill" aria-hidden="true"></span><span class="ht-label">例文なし</span></button>
     </div>
     </div>
     </div>
@@ -1559,7 +1559,7 @@ async function viewWords(append, preset) {
     <div class="wl-head has-search">
     <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
     <div class="wtabs filter-tabs has-ind">${W_TABS.map(([k, label]) =>
-      `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}">${label}<span class="dim">${r.counts[k]}</span></button>`).join('')}</div>
+      `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}"><span class="ht-fill" aria-hidden="true"></span><span class="ht-label">${label}<span class="dim">${r.counts[k]}</span></span></button>`).join('')}</div>
     </div>
     </div>
     <div class="pager"><div class="pager-strip" id="pager-strip">
@@ -2256,21 +2256,20 @@ function filterTarget(step) {
   return idx >= 0 ? (order[idx + step] || null) : null;
 }
 function paintTabFills(p, curKind, tgtKind) {
-  // 着色は各ボタンの元の色のまま移る：旧ボタンは右端だけ残して退色、新ボタンは左端から着色（間は涂らない）
-  const fillOf = () => S.view === 'words'
+  // 着色は各ボタンの元の色のまま移る：旧ボタンは右端の胶囊半円を残して退色、新ボタンは左端の胶囊半円から着色（間は涂らない）
+  const fillBg = S.view === 'words'
     ? 'color-mix(in srgb, var(--wc) 20%, var(--card))'
     : 'color-mix(in srgb, var(--accent) 16%, var(--card))';
   document.querySelectorAll('.filter-tabs.has-ind button[data-kind]').forEach(b => {
     const k = b.dataset.kind;
+    const f = b.querySelector('.ht-fill');
     if (k === curKind) {
-      const pct = Math.max(0, Math.min(100, p * 100));
-      b.style.background = `linear-gradient(to right, transparent ${pct}%, ${fillOf()} ${pct}%)`;
+      if (f) { f.style.left = 'auto'; f.style.right = '0'; f.style.width = ((1 - p) * 100) + '%'; f.style.borderRadius = '999px 0 0 999px'; f.style.background = fillBg; }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 78%, var(--fg))';
     } else if (k === tgtKind) {
-      const pct = Math.max(0, Math.min(100, p * 100));
-      b.style.background = `linear-gradient(to right, ${fillOf()} ${pct}%, transparent ${pct}%)`;
+      if (f) { f.style.right = 'auto'; f.style.left = '0'; f.style.width = (p * 100) + '%'; f.style.borderRadius = '0 999px 999px 0'; f.style.background = fillBg; }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
-    } else { b.style.background = ''; b.style.color = ''; }
+    } else if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; b.style.color = ''; }
   });
 }
 function updateTabPaint() {
@@ -2293,7 +2292,11 @@ function tweenTabPaint(curKind, tgtKind, fromP, toP) {
   });
 }
 function clearTabPaint() {
-  document.querySelectorAll('.filter-tabs.has-ind button[data-kind]').forEach(b => { b.style.background = ''; b.style.color = ''; });
+  document.querySelectorAll('.filter-tabs.has-ind button[data-kind]').forEach(b => {
+    b.style.background = ''; b.style.color = '';
+    const f = b.querySelector('.ht-fill');
+    if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; }
+  });
 }
 function renderPeek(data, step) {
   const peek = $('#pager-peek'); if (!peek || !data) return;

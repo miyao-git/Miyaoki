@@ -173,6 +173,9 @@ button.busy::after {
 .wtabs.filter-tabs button.on { background: color-mix(in srgb, var(--wc) 20%, var(--card)); color: color-mix(in srgb, var(--wc) 90%, var(--fg)); }
 /* 筛选条：着色は各ボタンの元の色のまま隣接辺から退色/着色する（has-ind のページのみ） */
 .filter-tabs.has-ind { position: relative; --wc: var(--accent); }   /* 默认色放容器继承，ボタン自身の --wc（wtabs の各色）が優先される */
+.filter-tabs.has-ind button { position: relative; overflow: hidden; }
+.ht-fill { position: absolute; top: 0; bottom: 0; width: 0; z-index: 0; }
+.ht-label { position: relative; z-index: 1; }
 /* 一覧の分页：当前页と邻页を横に並べて跟手させる外枠 */
 .pager { position: relative; overflow: hidden; }
 .pager-strip { position: relative; will-change: transform; }
