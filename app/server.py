@@ -124,6 +124,13 @@ def day_start_utc(hour=4):
     return learning_day_start(dt.datetime.now().astimezone(), hour).astimezone(dt.timezone.utc)
 
 
+def day_end_utc(hour=4):
+    """当前学习日的结束时刻（下一学习日起点）。到期按天切分：due 落在本学习日内即算今天到期，
+    学习日一开始整批可用，不再按 FSRS 的具体时刻陆续冒出（学完后又多几张即源于此）。"""
+    start = learning_day_start(dt.datetime.now().astimezone(), hour)
+    return (start + dt.timedelta(days=1)).astimezone(dt.timezone.utc)
+
+
 def get_settings(con):
     s = dict(DEFAULTS)
     for k, v in con.execute("select key, value from settings"):
@@ -262,12 +269,13 @@ def last_mode(con, identifier):
     return r["mode"] if r else None
 
 
-def due_query(con, now, limit):
+def due_query(con, until, limit):
+    # until = 当前学习日结束时刻（见 day_end_utc）：整批取出本学习日到期的卡
     return con.execute(
         """select * from words w join cards c using(identifier)
-           where c.state != 0 and c.suspended=0 and w.archived=0 and c.due <= ?
+           where c.state != 0 and c.suspended=0 and w.archived=0 and c.due < ?
            order by c.due asc limit ?""",
-        (iso(now), limit),
+        (iso(until), limit),
     ).fetchall()
 
 
@@ -347,8 +355,8 @@ def home():
     now, start = utcnow(), day_start_utc(s["day_start_hour"])
     due = con.execute(
         "select count(*) from words w join cards c using(identifier) "
-        "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<=?",
-        (iso(now),),
+        "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<?",
+        (iso(day_end_utc(s["day_start_hour"])),),
     ).fetchone()[0]
     new_total = con.execute(
         "select count(*) from words w join cards c using(identifier) "
@@ -470,12 +478,13 @@ def session(n: int = Query(0, ge=0, le=100), extra: bool = False):
     rev_quota = 10**9 if extra else max(0, s["review_cap"] - reviews_today)
 
     rng = random.Random()
+    due_end = day_end_utc(s["day_start_hour"])
     due_total = con.execute(
         "select count(*) from words w join cards c using(identifier) "
-        "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<=?",
-        (iso(now),),
+        "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<?",
+        (iso(due_end),),
     ).fetchone()[0]
-    rows = list(due_query(con, now, min(n, rev_quota)))
+    rows = list(due_query(con, due_end, min(n, rev_quota)))
     due_left = max(0, due_total - len(rows))
     if len(rows) < n and new_quota > 0:
         # 同一行开头的词一组里最多 1/8（15 张 → 2 个）；已经排进来的复习卡也算数
@@ -1278,8 +1287,8 @@ def due_reminder_check(now_local=None):
             return False
         due = con.execute(
             "select count(*) from words w join cards c using(identifier) "
-            "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<=?",
-            (iso(now_local.astimezone(dt.timezone.utc)),),
+            "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<?",
+            (iso((start_local + dt.timedelta(days=1)).astimezone(dt.timezone.utc)),),
         ).fetchone()[0]
         new_today = con.execute(
             "select count(*) from cards where introduced_at >= ?",
