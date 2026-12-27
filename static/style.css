@@ -450,8 +450,8 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 /* 一覧系の固定ヘッダー：顶栏＋検索＋筛选を一体で sticky（top は env のみ＝真機でも確実に貼り付く）。
    wl-head はその内側で32px上拉し、検索周りの帯を実色で覆う（透明帯から一覧が透けないように）。 */
 .wl-fixed { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; }
-.wl-head { position: relative; margin-top: -32px; padding-top: 6px; }
-.wl-head::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to bottom, var(--bg) 0, var(--bg) 45%, var(--bg-glass) 72%, transparent 100%); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); -webkit-mask-image: linear-gradient(to bottom, black 0, black 62%, transparent 100%); mask-image: linear-gradient(to bottom, black 0, black 62%, transparent 100%); }
+.wl-head { position: relative; margin-top: -16px; padding-top: 6px; }
+.wl-head::before { content: ''; position: absolute; inset: -32px 0 0; z-index: -1; background: linear-gradient(to bottom, var(--bg) 0, var(--bg) 62%, var(--bg-glass) 86%, transparent 100%); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); -webkit-mask-image: linear-gradient(to bottom, black 0, black 84%, transparent 100%); mask-image: linear-gradient(to bottom, black 0, black 84%, transparent 100%); }   /* 上方32pxは顶栏渐变帯の被せ、模糊は筛选条の中下から */
 .wl { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .wl:last-child { border-bottom: none; }
 .wl .main { flex: 1; min-width: 0; }

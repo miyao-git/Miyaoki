@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v147';
+const APP_VERSION = 'v148';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -2255,8 +2255,8 @@ function filterTarget(step) {
   const idx = order.indexOf(cur);
   return idx >= 0 ? (order[idx + step] || null) : null;
 }
-function paintTabFills(p, curKind, tgtKind) {
-  // 着色は各ボタンの元の色のまま移る：旧ボタンは右端の胶囊半円を残して退色、新ボタンは左端の胶囊半円から着色（間は涂らない）
+function paintTabFills(p, curKind, tgtKind, step) {
+  // 着色は相邻辺に锚く：旧ボタンはその辺を残して退色、新ボタンはその辺から着色（間は涂らない）
   const fillBg = S.view === 'words'
     ? 'color-mix(in srgb, var(--wc) 20%, var(--card))'
     : 'color-mix(in srgb, var(--accent) 16%, var(--card))';
@@ -2264,10 +2264,20 @@ function paintTabFills(p, curKind, tgtKind) {
     const k = b.dataset.kind;
     const f = b.querySelector('.ht-fill');
     if (k === curKind) {
-      if (f) { f.style.left = 'auto'; f.style.right = '0'; f.style.width = ((1 - p) * 100) + '%'; f.style.borderRadius = '999px 0 0 999px'; f.style.background = fillBg; }
+      b.style.background = 'transparent';   // 本来の面を消さないと退色が見えない
+      if (f) {
+        f.style.background = fillBg;
+        if (step > 0) { f.style.left = 'auto'; f.style.right = '0'; f.style.width = ((1 - p) * 100) + '%'; f.style.borderRadius = '999px 0 0 999px'; }
+        else { f.style.right = 'auto'; f.style.left = '0'; f.style.width = ((1 - p) * 100) + '%'; f.style.borderRadius = '0 999px 999px 0'; }
+      }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 78%, var(--fg))';
     } else if (k === tgtKind) {
-      if (f) { f.style.right = 'auto'; f.style.left = '0'; f.style.width = (p * 100) + '%'; f.style.borderRadius = '0 999px 999px 0'; f.style.background = fillBg; }
+      b.style.background = 'transparent';
+      if (f) {
+        f.style.background = fillBg;
+        if (step > 0) { f.style.right = 'auto'; f.style.left = '0'; f.style.width = (p * 100) + '%'; f.style.borderRadius = '0 999px 999px 0'; }
+        else { f.style.left = 'auto'; f.style.right = '0'; f.style.width = (p * 100) + '%'; f.style.borderRadius = '999px 0 0 999px'; }
+      }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
     } else if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; b.style.color = ''; }
   });
@@ -2277,15 +2287,15 @@ function updateTabPaint() {
   const cur = S.view === 'words' ? S.wkind : S.pendingKind;
   const strip = $('#pager-strip');
   const p = Math.min(1, Math.abs(sw.dx) / Math.max(1, strip ? strip.clientWidth : innerWidth));
-  paintTabFills(p, cur, sw.peekKind);
+  paintTabFills(p, cur, sw.peekKind, sw.dx < 0 ? 1 : -1);
 }
-function tweenTabPaint(curKind, tgtKind, fromP, toP) {
+function tweenTabPaint(curKind, tgtKind, fromP, toP, step) {
   return new Promise(res => {
     const t0 = performance.now();
     const stepFn = now => {
       const t = Math.min(1, (now - t0) / 380);
       const e = 1 - Math.pow(1 - t, 3);
-      paintTabFills(fromP + (toP - fromP) * e, curKind, tgtKind);
+      paintTabFills(fromP + (toP - fromP) * e, curKind, tgtKind, step);
       if (t < 1) requestAnimationFrame(stepFn); else res();
     };
     requestAnimationFrame(stepFn);
