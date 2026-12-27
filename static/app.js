@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v78';
+const APP_VERSION = 'v79';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -733,7 +733,7 @@ async function back() {
 /* ⋯ メニュー：アーカイブ + AI チャット直埋め（報告は AI 経由に一本化したのでボタンは廃止） */
 function openMore(c) {
   const el = sheet(`
-    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch">アーカイブ</button><button class="small ghost" id="ask-close" aria-label="閉じる">✕</button></div>
+    <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch" aria-label="アーカイブ" title="アーカイブ">📦</button><button class="small ghost" id="ask-close" aria-label="閉じる">✕</button></div>
     ${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   wireAsk(el, c);
@@ -830,11 +830,11 @@ function positionSheets(predictedVvh) {
   const effVvh = usePred ? predictedVvh : vv.height;
   sheets.forEach((el, idx) => {
     const effKb = kbOpen && idx === sheets.length - 1;
-    const targetH = effKb ? effVvh : fullH - sat;
+    const targetH = effKb ? effVvh + 48 : fullH - sat;
     el.style.height = (targetH + sat) + 'px';   // 往上多伸一个状态栏高盖满到屏顶（遮罩盖住状态栏区），底边不变
     el.style.top = window.scrollY + 'px';
     if (el.firstElementChild) {
-      el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 20px)' : '';
+      el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 68px)' : '';
       // 聊天卡高度上限用像素实设（百分比 max-height 在 iOS 上对 flex 容器不生效，内容长了会把标题顶出屏）
       el.firstElementChild.style.maxHeight = el.firstElementChild.classList.contains('chat-sheet') ? (targetH + sat) + 'px' : '';
     }
@@ -971,7 +971,7 @@ function wireAsk(el, c) {
     try { localStorage.setItem(storeKey, JSON.stringify(state)); } catch {}
   };
   const tools = $('#ask-tools', el);
-  tools.innerHTML = '<button class="small ghost" id="ask-hist" type="button">履歴</button><button class="small ghost" id="ask-new" type="button">新しい会話</button>';
+  tools.innerHTML = '<button class="small ghost" id="ask-hist" type="button" aria-label="履歴" title="履歴">↺</button><button class="small ghost" id="ask-new" type="button" aria-label="新しい会話" title="新しい会話">＋</button>';
   const histBtn = $('#ask-hist', el), histList = $('#ask-histlist', el);
   const updateTools = () => {
     tools.hidden = !(msgs.length || state.convs.length > 1);
