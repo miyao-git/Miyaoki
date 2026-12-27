@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v127';
+const APP_VERSION = 'v128';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -64,7 +64,10 @@ function pageLoading(on) {
   if (old) old.remove();
   if (!on) return;
   pageTimer = setTimeout(() => {
-    app.insertAdjacentHTML('beforeend', '<div class="pageload page-loading"><i class="spin"></i></div>');
+    // 学習ページの外殻（flex縦）は子要素を増やすと底部の评分栏がその分せり上がるため、
+    // 外殻配下ではなく .scroller の中に入れる（表示には出ないがレイアウトは乱れない）。
+    const host = app.classList.contains('study') ? (app.querySelector('.scroller') || app) : app;
+    host.insertAdjacentHTML('beforeend', '<div class="pageload page-loading"><i class="spin"></i></div>');
     pageSafety = setTimeout(() => pageLoading(false), 10000);   // 请求挂住也不会一直转
   }, 150);
 }
