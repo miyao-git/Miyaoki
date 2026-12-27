@@ -356,8 +356,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .chat-header {
   flex: none; display: flex; align-items: center; gap: 12px;
   min-height: calc(70px + var(--sat)); padding: calc(10px + var(--sat)) 10px 10px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
-  background: color-mix(in srgb, var(--bg) 94%, var(--card));
+  background: var(--bg);
 }
 .chat-heading { flex: 1; min-width: 0; }
 .chat-eyebrow {
@@ -365,11 +364,9 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
   line-height: 1.4; letter-spacing: .09em;
 }
 .chat-heading h2 {
-  display: flex; align-items: baseline; gap: 8px; margin: 0;
-  color: var(--fg); font-size: 20px; font-weight: 650; line-height: 1.35;
+  margin: 0; color: var(--fg); font-size: 20px; font-weight: 650; line-height: 1.35;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.chat-heading h2 span { flex: none; color: var(--dim); font-size: 12px; font-weight: 400; }
 .chat-actions, .ask-tools { display: flex; align-items: center; gap: 2px; flex: none; }
 .chat-icon {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
