@@ -3,6 +3,7 @@
 
   .venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
 """
+import asyncio
 import datetime as dt
 import importlib.util
 import json
@@ -42,11 +43,26 @@ DEFAULTS = {
     "llm_url": "",
     "llm_key": "",
     "llm_model": "",
+    # 每日未清提醒（Web Push）：notify_time 到点时还有没学完的词才推一条（見 due_reminder_check）
+    "notify_enabled": False,
+    "notify_time": "21:00",
+    "notify_last_sent": "",   # 已提醒过的学习日（ISO 日期），防同一天重复推
+    "vapid_public": "",
+    "vapid_private": "",      # 只存库，絕不回传前端（同 llm_key）
+    "vapid_subject": "",      # VAPID sub（订阅时用客户端 origin 存一次）
 }
 LEARNING_STEPS = (dt.timedelta(days=1),)
 RELEARNING_STEPS = (dt.timedelta(days=1),)
 
-app = FastAPI(title="monokakido 背词")
+async def _lifespan(_app):
+    task = asyncio.create_task(_notify_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="monokakido 背词", lifespan=_lifespan)
 # JS/CSS/JSON 压缩后小 70% 左右，弱网下差别很明显
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -71,6 +87,11 @@ def db():
         if "alt_readings" not in cols:
             con.execute("alter table words add column alt_readings text")
             con.commit()
+        con.execute(
+            "create table if not exists push_subscriptions "
+            "(endpoint text primary key, p256dh text not null, auth text not null, created_at text)"
+        )
+        con.commit()
         _MIGRATED = True
     return con
 
@@ -90,17 +111,17 @@ def parse_dt(s):
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def day_start_utc(hour=4):
-    """本地时区的「今天」起点：最近的 hour 点。
-
-    凌晨 hour 点之前算前一天，所以半夜 2 点背的词算前一天的名额，
-    不会被 0 点切一刀。hour 可在设置里改。
-    """
-    now_local = dt.datetime.now().astimezone()
+def learning_day_start(now_local, hour=4):
+    """now_local 所在学习日的起点（本地时区 aware）。凌晨 hour 点之前算前一天。"""
     start = now_local.replace(hour=hour, minute=0, second=0, microsecond=0)
     if now_local < start:
         start -= dt.timedelta(days=1)
-    return start.astimezone(dt.timezone.utc)
+    return start
+
+
+def day_start_utc(hour=4):
+    """本地时区的「今天」起点：最近的 hour 点。hour 可在设置里改。"""
+    return learning_day_start(dt.datetime.now().astimezone(), hour).astimezone(dt.timezone.utc)
 
 
 def get_settings(con):
@@ -116,7 +137,8 @@ def get_settings(con):
 
 def public_settings(s):
     """给前端的设置：llm_key 不回传（写进去的密钥不该再出来），只报有没有设。"""
-    out = {k: v for k, v in s.items() if k != "llm_key"}
+    out = {k: v for k, v in s.items()
+           if k not in ("llm_key", "vapid_private", "vapid_subject", "notify_last_sent")}
     out["llm_key_set"] = bool(s.get("llm_key"))
     return out
 
@@ -907,10 +929,14 @@ class SettingsIn(BaseModel):
     llm_url: str | None = None
     llm_key: str | None = None     # 空字符串 = 保持现状（前端只在真输入时才传）
     llm_model: str | None = None
+    notify_enabled: bool | None = None
+    notify_time: str | None = None
 
 
 @app.post("/api/settings")
 def save_settings(body: SettingsIn):
+    if body.notify_time is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", body.notify_time):
+        raise HTTPException(422, "通知時刻の形式が不正です")
     con = db()
     for k, v in body.model_dump().items():
         if v is None or (k == "llm_key" and not v):
@@ -1095,6 +1121,208 @@ def set_archive(identifier: str, body: ArchiveIn):
     con.commit()
     con.close()
     return {"ok": True, "archived": body.archived}
+
+
+# ---------- 推送通知（Web Push） ----------
+# iOS 16.4+ のホーム画面 PWA と Chrome/Android だけが受け取れる。
+# ページを開いていなくても届けるにはサーバーから Push を送るしかないため、
+# 起動中の常駐プロセスが分ごとに自查する（設定の時刻を変えれば即反映され、
+# VPS 側に timer を足す必要もない）。pywebpush は VPS の venv にだけ入っている
+# 前提の遅延 import：無くてもサービス全体は起動し、通知だけ無効になる。
+
+
+def _set_setting(con, k, v):
+    con.execute(
+        "insert into settings (key, value) values (?,?) on conflict(key) do update set value=excluded.value",
+        (k, json.dumps(v)),
+    )
+
+
+def _vapid_keys(con):
+    """(公開鍵 base64url, 秘密鍵 raw の base64url) を返す。pywebpush の
+    from_string が受けるのは PEM でなく raw/DER の base64url のため raw で保存する。
+    未生成なら一度だけ作って庫に保存する。"""
+    s = get_settings(con)
+    if s["vapid_public"] and s["vapid_private"]:
+        return s["vapid_public"], s["vapid_private"]
+    try:
+        import base64
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+    except ImportError:
+        return None
+    key = ec.generate_private_key(ec.SECP256R1())
+    pub = key.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    public = base64.urlsafe_b64encode(pub).rstrip(b"=").decode()
+    private = base64.urlsafe_b64encode(
+        key.private_numbers().private_value.to_bytes(32, "big")).rstrip(b"=").decode()
+    _set_setting(con, "vapid_public", public)
+    _set_setting(con, "vapid_private", private)
+    con.commit()
+    return public, private
+
+
+def _push_ready(con):
+    try:
+        import pywebpush  # noqa: F401
+    except ImportError:
+        return None
+    return _vapid_keys(con)
+
+
+@app.get("/api/push/config")
+def push_config():
+    con = db()
+    keys = _push_ready(con)
+    con.close()
+    return {"available": keys is not None, "public_key": keys[0] if keys else ""}
+
+
+class PushSubIn(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=2048)
+    keys: dict = {}
+    origin: str | None = Field(None, max_length=256)
+
+
+@app.post("/api/push/subscribe")
+def push_subscribe(body: PushSubIn):
+    p256dh, auth = body.keys.get("p256dh"), body.keys.get("auth")
+    if not p256dh or not auth:
+        raise HTTPException(422, "購読情報が不正です")
+    con = db()
+    con.execute(
+        "insert into push_subscriptions (endpoint, p256dh, auth, created_at) values (?,?,?,?) "
+        "on conflict(endpoint) do update set p256dh=excluded.p256dh, auth=excluded.auth",
+        (body.endpoint, p256dh, auth, iso(utcnow())),
+    )
+    if body.origin and not get_settings(con)["vapid_subject"]:
+        _set_setting(con, "vapid_subject", body.origin)   # VAPID sub は初回購読の origin で固定
+    con.commit()
+    con.close()
+    return {"ok": True}
+
+
+class PushEndpointIn(BaseModel):
+    endpoint: str
+
+
+@app.post("/api/push/unsubscribe")
+def push_unsubscribe(body: PushEndpointIn):
+    con = db()
+    con.execute("delete from push_subscriptions where endpoint=?", (body.endpoint,))
+    con.commit()
+    con.close()
+    return {"ok": True}
+
+
+def send_push_all(con, payload):
+    """全購読へ送る。返り値は (送信できた件数, 期限切れで掃除した件数)。"""
+    keys = _push_ready(con)
+    if not keys:
+        return 0, 0
+    from pywebpush import webpush
+    s = get_settings(con)
+    claims = {"sub": s["vapid_subject"] or os.environ.get(
+        "MONOKAKIDO_VAPID_SUBJECT", "mailto:monokakido@example.com")}
+    sent = pruned = 0
+    rows = con.execute("select endpoint, p256dh, auth from push_subscriptions").fetchall()
+    for r in rows:
+        sub = {"endpoint": r["endpoint"], "keys": {"p256dh": r["p256dh"], "auth": r["auth"]}}
+        try:
+            webpush(sub, data=json.dumps(payload, ensure_ascii=False),
+                    vapid_private_key=keys[1], vapid_claims=claims)
+            sent += 1
+        except Exception as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status in (404, 410):   # 購読失効：掃除しないと毎分再試行になる
+                con.execute("delete from push_subscriptions where endpoint=?", (r["endpoint"],))
+                pruned += 1
+            else:
+                print(f"!!! push 送信失敗: {e}", flush=True)
+    con.commit()
+    return sent, pruned
+
+
+@app.post("/api/push/test")
+def push_test():
+    con = db()
+    if not _push_ready(con):
+        con.close()
+        raise HTTPException(503, "通知が利用できません（サーバー側未設定）")
+    sent, _pruned = send_push_all(con, {
+        "title": "単語帳", "body": "テスト通知です。届いていれば準備完了です。", "url": "/",
+    })
+    con.close()
+    return {"sent": sent}
+
+
+def _notify_instant(learning_date, notify_time, day_start_hour, tz):
+    """学習日の中で通知すべき瞬間。day_start より前の時刻（例: 2時）は
+    学習日の翌暦日に来る（2時は前日の学習日に属するため）。"""
+    hh, mm = (int(x) for x in notify_time.split(":"))
+    d = dt.date.fromisoformat(learning_date)
+    if (hh, mm) < (day_start_hour, 0):
+        d += dt.timedelta(days=1)
+    return dt.datetime.combine(d, dt.time(hh, mm), tzinfo=tz)
+
+
+def due_reminder_check(now_local=None):
+    """通知時刻を過ぎていて、その学習日まだ送っていなければ残量を見て送る。送ったら True。"""
+    con = db()
+    try:
+        s = get_settings(con)
+        if not s["notify_enabled"]:
+            return False
+        now_local = now_local or dt.datetime.now().astimezone()
+        start_local = learning_day_start(now_local, s["day_start_hour"])
+        learning_date = start_local.date().isoformat()
+        if now_local < _notify_instant(learning_date, s["notify_time"],
+                                       s["day_start_hour"], now_local.tzinfo):
+            return False
+        if s["notify_last_sent"] == learning_date:
+            return False
+        due = con.execute(
+            "select count(*) from words w join cards c using(identifier) "
+            "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<=?",
+            (iso(now_local.astimezone(dt.timezone.utc)),),
+        ).fetchone()[0]
+        new_today = con.execute(
+            "select count(*) from cards where introduced_at >= ?",
+            (iso(start_local.astimezone(dt.timezone.utc)),),
+        ).fetchone()[0]
+        new_left = max(0, s["new_per_day"] - new_today)
+        if not due and not new_left:
+            _set_setting(con, "notify_last_sent", learning_date)   # 今日は完了済み：記録だけして二度見ない
+            con.commit()
+            return False
+        if not con.execute("select 1 from push_subscriptions limit 1").fetchone():
+            return False   # 購読がまだ無い：記録しない（購読した時点で当日の残りを拾える）
+        # 先記録してから送る：送信途中で落ちても同じ日に二重に送らない。
+        _set_setting(con, "notify_last_sent", learning_date)
+        con.commit()
+        parts = []
+        if due:
+            parts.append(f"復習 {due} 語")
+        if new_left:
+            parts.append(f"新規 {new_left} 語")
+        send_push_all(con, {
+            "title": "単語帳",
+            "body": "今日の学習が残っています：" + "、".join(parts),
+            "url": "/",
+        })
+        return True
+    finally:
+        con.close()
+
+
+async def _notify_loop():
+    while True:
+        try:
+            await asyncio.to_thread(due_reminder_check)
+        except Exception as e:
+            print(f"!!! 通知チェック失敗: {e}", flush=True)
+        await asyncio.sleep(60)
 
 
 # ---------- 静态资源 ----------

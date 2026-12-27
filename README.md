@@ -80,7 +80,7 @@ python3 tools/sync.py pull-db    # 把 VPS 上最新的线上库备份拉回本�
 `run_export.py` 每轮最后会顺带跑一次 `pull-db`（拉不到不影响学习，下一轮再试）。
 
 **线上库（复习记录、反馈、手工内容、归档状态）始终在 VPS 上，不做整库同步**——
-所以推送不会覆盖掉手机上刚做的复习。**edge-tts 音频也在 VPS 上生成**（已缓存的跳过，
+所以推送不会覆盖掉手机上刚做的复习。**每日通知（Web Push）**：设置页开通知后，服务进程每分钟自查，到设定時刻仍有没学完的词就推一条（同一学习日只推一次）；iPhone 需 iOS 16.4+ 且从主屏幕打开 PWA。VPS 的 `.venv` 需要装 `pywebpush`（`uv pip install --python .venv/bin/python pywebpush`），VAPID 密钥自动生成存线上库的 settings 表，换密钥会让所有订阅失效。**edge-tts 音频也在 VPS 上生成**（已缓存的跳过，
 新词的音频推送完就有了，不用再传）。Mac 上的 `data/app.db` 只是构建用的临时库
 （`build_audio_edge.py` 在 VPS 上读它自己的库），不要再拿它当数据源。
 

@@ -205,7 +205,14 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
    无关词（如从「はます」还原出「はる」，2026-12-27 实测长按「ますます」弹出一排无关词），服务端只认精确
    命中时这就是假阳性、还会顶掉「未登録」态。所以一段动词的「+る」还原只对え段/汉字词干放行，`する/くる/いる`
    这类词干一字的例外单独补；分词器把叠词切碎时（如ますます被切成ます+ます）靠相邻等值段合并兜底。
-18. **轮询 VPS 构建别用 `pgrep -f 'merge_pending|build_dict|…'` 裸模式**：`-f` 匹配完整命令行，远程
+18. **每日通知走 Web Push，VAPID 密钥存在 settings 表（`vapid_public`/`vapid_private`）**：
+    pywebpush 只装在 VPS 的 `.venv`（`uv pip install --python .venv/bin/python pywebpush`，和 edge-tts 同样不在仓库依赖里）；
+    代码懒 import 它，缺了只是通知不可用、服务照常起。秘密鍵は raw の base64url で存える（PEM 形式だと pywebpush の
+    `from_string` が受け付けない、2026-12 实测）。キーを換えると既存の購読は全部失効するので気軽に初期化しない。
+    iOS ではホーム画面に追加した PWA（16.4+）からしか通知できないため、設定ページで standalone でない iOS には
+    その旨を出した上で許可ボタンを無効化する。送信側は常駐プロセスの `_notify_loop` が1分ごとに自查し、
+    `notify_last_sent`（庫内、前端には返さない）で学習日ごとの二重送信を防ぐ。
+19. **轮询 VPS 构建别用 `pgrep -f 'merge_pending|build_dict|…'` 裸模式**：`-f` 匹配完整命令行，远程
    shell 自己的 cmdline 里就含 `merge_pending` 子串（正则第一个替代项），pgrep 只排除自身、不排除
    父 shell，所以构建早已跑完也永远 `RUNNING`，`DONE` 分支不可达，只能跑满循环、以假「超时」退出
    （2026-12-27 实测两次：同一时刻对照，原模式 `RUNNING`、修正模式 `DONE`、进程表为空）。模式加
@@ -219,7 +226,7 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
   safe-area / 评分栏位置 / standalone。iOS 布局问题靠这个定位，不要猜。
 - 改了构建管线/查词逻辑后跑回归测试：`node tests/test_lookup.js`（查词分词合并＋活用还原的假阳性守门）与
   `.venv/bin/python tests/test_build_caches.py`（匹配/复核缓存全命中路径、`build_audio` 的 `_sig` 跳过、
-  sync `--detach` 命令形状、词典索引存在、overrides 修复层改读音/删例句/重建不丢）。改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。
+  sync `--detach` 命令形状、词典索引存在、overrides 修复层改读音/删例句/重建不丢）与 `.venv/bin/python tests/test_notify.py`（每日通知：到点/去重/凌晨归属/密钥不外泄）。改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。
 
 ## 不要提交的东西
 

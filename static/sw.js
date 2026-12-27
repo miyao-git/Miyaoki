@@ -1,4 +1,4 @@
-const VERSION = 'v109';
+const VERSION = 'v110';
 const CACHE = 'monokakido-' + VERSION;
 const ASSETS = ['/', '/static/app.js?' + VERSION, '/static/style.css?' + VERSION,
                 '/static/manifest.json', '/static/icon-180.png', '/static/icon-512.png'];
@@ -48,4 +48,27 @@ self.addEventListener('fetch', e => {
       })
       .catch(() => caches.match(e.request))
   );
+});
+
+// Web Push：iOS のホーム画面 PWA は userVisibleOnly 購読のみ受け付けるため、
+// 届いた Push は必ず通知として表示する（無表示の Push は失効の原因になる）。
+self.addEventListener('push', e => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch { data = {}; }
+  e.waitUntil(self.registration.showNotification(data.title || '単語帳', {
+    body: data.body || '',
+    icon: '/static/icon-180.png',
+    badge: '/static/icon-180.png',
+    tag: 'mk-due-reminder',
+    data: { url: data.url || '/' },
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if ('focus' in c) { c.navigate(url); return c.focus(); }
+    return clients.openWindow(url);
+  }));
 });
