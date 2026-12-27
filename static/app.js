@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v128';
+const APP_VERSION = 'v129';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -312,9 +312,19 @@ function snapshotLayer() {
   const inner = document.createElement('div');
   inner.className = 'pop-inner';
   const r = app.getBoundingClientRect();
+  const isStudy = app.classList.contains('study');
+  const scroller = app.querySelector('.scroller');
+  const scTop = scroller ? scroller.scrollTop : 0;
   inner.style.marginTop = `${r.top + window.scrollY}px`;
   inner.style.transform = `translateY(${-window.scrollY}px)`;
   inner.append(...app.childNodes);   // 現在のページの中身を層へ移す（#app 自体は空になる）
+  if (isStudy) {
+    // 学習ページは外殻（flex列＋100vh）が無いと層の中で崩れるため専用クラスで再現し、
+    // スクロール位置も .scroller のものを移し替える。
+    layer.classList.add('pop-study');
+    const moved = inner.querySelector('.scroller');
+    if (moved) moved.scrollTop = scTop;
+  }
   layer.append(inner);
   document.body.append(layer);
   setTimeout(() => layer.remove(), 2000);   // 安全网：アニメーション側で消し損ねても残らない
@@ -427,7 +437,7 @@ async function viewHome() {
   // 右滑帰りは既に旧ページが滑り出た後なので層は作らず、ホーム側の入場で足りる。
   const hadBg = !!bgLayer;   // 右滑中に下へ敷いた旧ホーム（スワイプ帰り）
   if (hadBg) hideHomeBehind();   // 新ホームを描く前に外す（下層の複製とIDが重なり #start を取り違えるため）
-  const popLayer = back && !swipingBack && SUB_VIEWS.includes(prev) ? snapshotLayer() : null;
+  const popLayer = back && !swipingBack && (SUB_VIEWS.includes(prev) || prev === 'study' || prev === 'done') ? snapshotLayer() : null;
   setMode(false);
   app.innerHTML = `
     <div class="home-head">

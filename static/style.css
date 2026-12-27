@@ -116,6 +116,10 @@ button:disabled { opacity: .5; }
   background: var(--bg); box-shadow: -12px 0 32px rgba(0,0,0,.35); will-change: transform;
 }
 .pop-inner { max-width: 720px; margin: 0 auto; padding: 14px 14px 40px; }
+/* 学習ページ（外殻）のスナップショット：層の中でも #app.study と同じflex列で組む */
+.pop-layer.pop-study .pop-inner { display: flex; flex-direction: column; height: 100vh; padding: calc(14px + var(--sat)) 0 0; }
+.pop-layer.pop-study .topbar { position: relative; top: auto; flex: none; --tfade: 40px; --sext: 0px; margin-bottom: calc(-1 * var(--tfade)); padding-inline: 16px; }
+.pop-layer.pop-study .scroller { overflow: hidden; }
 /* 右滑返回时垫在下层的主页：固定全屏、不可交互，露出部分就是主页本身 */
 .pop-bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: var(--bg); will-change: transform; }
 @media (prefers-reduced-motion: reduce) {
