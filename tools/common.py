@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """公共工具：路径、见出し规范化、假名转换、词性映射。"""
+import hashlib
 import json
 import os
 import re
@@ -33,6 +34,12 @@ OJT_VOICE = _first_path([os.environ.get("OPEN_JTALK_VOICE"),
 
 KANJI_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\u3005]")
 KANA_RE = re.compile(r"[\u3041-\u309f\u30a1-\u30ff\u30fc]")
+
+
+def manual_example_key(text):
+    """手工例句（无 Tatoeba id）的音频键：按文本内容哈希，同句恒定、改句换键。
+    音频文件放 examples_edge/<key>.mp3，与 Tatoeba 数字 id 同目录但以 m 开头不撞号。"""
+    return "m" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def jload(s, default):

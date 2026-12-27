@@ -300,6 +300,29 @@ def test_examples_pool_diversity():
           and not be.too_similar("父は活発な人です。", ["私たちは活発な討論をした。"]))
 
 
+def test_manual_example_audio(tmp):
+    """手工例句（manual.examples）也要进 edge 音频的生成队列：老数据 id=None 时
+    按文本哈希键（common.manual_example_key，与服务端下发时找文件的算法一致）。"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    sys.modules.setdefault("edge_tts", types.ModuleType("edge_tts"))  # 本地没装 edge-tts，只测 collect
+    import common
+    spec = importlib.util.spec_from_file_location(
+        "mk_edge_under_test", os.path.join(ROOT, "tools", "build_audio_edge.py"))
+    be = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(be)
+    db = os.path.join(tmp, "edge.db")
+    con = sqlite3.connect(db)
+    con.execute("""create table words (identifier text, tts_text text, tts_source text,
+        primary_form text, reading text, alt_readings text, examples text, manual text,
+        has_example int, archived int)""")
+    text = "テストの例句です。"
+    man = json.dumps({"examples": [{"id": None, "ja": text}]}, ensure_ascii=False)
+    con.execute("insert into words values ('w1','テスト','kanji','テスト','テスト',null,'[]',?,1,0)", (man,))
+    con.commit(); con.close()
+    jobs = be.collect(db, "examples", tmp)
+    check("manual例句进音频队列且键为文本哈希", ("examples_edge", common.manual_example_key(text), text) in jobs, jobs)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="mk-test-") as tmp:
         test_sync_detach()
@@ -309,6 +332,7 @@ def main():
         test_build_examples_cache(tmp)
         test_overrides(tmp)
         test_examples_pool_diversity()
+        test_manual_example_audio(tmp)
     print("\n" + (f"{len(fails)} FAILURES: {fails}" if fails else "ALL PASS"))
     sys.exit(1 if fails else 0)
 

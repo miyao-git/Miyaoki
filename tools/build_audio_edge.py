@@ -20,7 +20,7 @@ import time
 import edge_tts
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import APP_DB, AUDIO
+from common import APP_DB, AUDIO, jload, manual_example_key
 
 VOICE = "ja-JP-NanamiNeural"
 
@@ -55,11 +55,21 @@ def collect(db, what, out_dir=AUDIO):
                 jobs.append(("words_edge", f"{r['identifier']}.alt{i}", a["r"]))
     if what in ("examples", "all"):
         seen = set()
-        for (ex,) in con.execute(f"select examples from words where has_example=1 and ({where})", params):
+        for ex, man in con.execute(
+                f"select examples, manual from words where (has_example=1 or manual is not null) and ({where})", params):
             for e in json.loads(ex or "[]"):
                 if e.get("id") and e["id"] not in seen:
                     seen.add(e["id"])
                     jobs.append(("examples_edge", str(e["id"]), e["ja"]))
+            # 手工例句（manual.examples）同样要配音：id 存的是 manual_example_key，
+            # 老数据 id=None 时按文本现算，与服务端下发时找文件的算法一致
+            for e in (jload(man, {}) or {}).get("examples") or []:
+                if not e.get("ja"):
+                    continue
+                key = str(e.get("id") or manual_example_key(e["ja"]))
+                if key not in seen:
+                    seen.add(key)
+                    jobs.append(("examples_edge", key, e["ja"]))
     con.close()
     return jobs
 

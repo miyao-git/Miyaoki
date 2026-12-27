@@ -31,6 +31,7 @@ STATIC = os.path.join(ROOT, "static")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import llm_client  # noqa: E402
 import overrides  # noqa: E402
+from common import manual_example_key  # noqa: E402
 
 DEFAULTS = {
     "new_per_day": 20,
@@ -182,6 +183,17 @@ def hint_text(examples, reading):
     return ja[:s] + reading + ja[t:]
 
 
+def example_audio(e):
+    """例句音频路径：行例句构建时已挂 audio；手工例句没有该字段，按文本哈希键
+    找 examples_edge 文件（edge 后台生成），不存在就不给路径，避免前端播 404。"""
+    if e.get("audio"):
+        return e["audio"]
+    key = e.get("id") or (manual_example_key(e["ja"]) if e.get("ja") else None)
+    if key and os.path.exists(os.path.join(AUDIO, "examples_edge", f"{key}.mp3")):
+        return f"audio/examples_edge/{key}.mp3"
+    return None
+
+
 def card_payload(row, mode, last_mode=None, hint=False):
     manual = jload(row["manual"], {}) or {}
     senses = manual.get("senses") or jload(row["senses"], [])
@@ -202,7 +214,7 @@ def card_payload(row, mode, last_mode=None, hint=False):
         "ruby": jload(row["ruby"], []),
         "has_kanji": bool(row["has_kanji"]),
         "audio": row["audio"],
-        "examples": [{"ja": e["ja"], "audio": e.get("audio"), "matched": e.get("matched")} for e in examples],
+        "examples": [{"ja": e["ja"], "audio": example_audio(e), "matched": e.get("matched")} for e in examples],
         "jpn_defs": jpn_defs,
         "senses": senses,
         "extras": jload(row["extras"], {}),
@@ -882,7 +894,7 @@ def save_manual(body: ManualIn):
         cur["jpn_defs"] = [{"source": "manual", "text": t, "tokens": None}
                            for t in body.jpn_defs if t.strip()]
     if body.examples:
-        cur["examples"] = [{"id": None, "ja": t, "score": None, "span": None}
+        cur["examples"] = [{"id": manual_example_key(t.strip()), "ja": t.strip(), "score": None, "span": None}
                            for t in body.examples if t.strip()]
     has_ex = 1 if (cur.get("examples") or jload(row["examples"], [])) else 0
     has_jd = 1 if (cur.get("jpn_defs") or row["has_jpn_def"]) else 0
