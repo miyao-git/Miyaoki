@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v76';
+const APP_VERSION = 'v77';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -829,12 +829,11 @@ function positionSheets(predictedVvh) {
   const usePred = !!predictedVvh && !realKb;
   const kbOpen = realKb || usePred;
   const effVvh = usePred ? predictedVvh : vv.height;
-  const frozenY = sheets[0]._freezeY ?? window.scrollY;
   sheets.forEach((el, idx) => {
     const effKb = kbOpen && idx === sheets.length - 1;
-    const targetH = effKb ? effVvh + 48 : fullH - sat;
+    const targetH = effKb ? effVvh : fullH - sat;
     el.style.height = (targetH + sat) + 'px';   // 往上多伸一个状态栏高盖满到屏顶（遮罩盖住状态栏区），底边不变
-    el.style.top = frozenY + 'px';
+    el.style.top = window.scrollY + 'px';
     if (el.firstElementChild) {
       el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 56px)' : '';
       // 聊天卡高度上限用像素实设（百分比 max-height 在 iOS 上对 flex 容器不生效，内容长了会把标题顶出屏）
@@ -846,13 +845,6 @@ function positionSheets(predictedVvh) {
     if (lg) updLogFade(lg);
   });
 }
-// 弹层开着时冻住页面滚动位：键盘弹起时 iOS 会平移文档（scrollY 跳变），后面的列表/词卡会跟着动——
-// 有弹层时把 scrollY 拉回弹层打开时的值（弹层本来就遮住背景，页面无需滚；输入框靠弹层缩到可视高度可见，不靠平移）。
-window.addEventListener('scroll', () => {
-  const sh = document.querySelector('.sheet');
-  if (!sh || sh._freezeY === undefined) return;
-  if (Math.abs(window.scrollY - sh._freezeY) > 1) window.scrollTo(0, sh._freezeY);
-}, { passive: true });
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', positionSheets);
   window.visualViewport.addEventListener('scroll', positionSheets);
@@ -874,7 +866,6 @@ function sheet(html) {
   const el = document.createElement('div');
   el.className = 'sheet';
   el.innerHTML = `<div>${html}</div>`;
-  el._freezeY = window.scrollY;
   document.body.appendChild(el);
   positionSheets();
   document.body.classList.add('sheet-open');

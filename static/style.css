@@ -348,6 +348,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .sheet > .chat-sheet { padding-left: 0; padding-right: 0; max-height: 100%; }
 /* 全屏对话页（不再是底部卡片）：占满弹层容器，键盘问题只剩容器高度一个变量 */
 .sheet > .chat-full { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; padding-top: calc(16px + var(--sat)); }
+.sheet > .chat-full .ask-log { max-height: none; }   /* 全屏时日志撑满剩余高度（基础规则的 46vh 上限会让输入框浮在半路） */
 .chat-sheet { display: flex; flex-direction: column; }
 .chat-sheet > *:not(.ask-box) { padding-inline: 14px; }
 .chat-sheet .ask-box { margin-inline: 14px; }
