@@ -205,7 +205,8 @@ a { color: var(--accent); }
 .done-sub { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
 /* 首页下の入口カード2枚（単語一覧／補充待ち） */
 .entry-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }   /* 左右间距与上方热力图卡的 margin-bottom(26px) 保持一致 */
-.entry-card { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 74px; padding: 14px 16px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+.entry-card { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 74px; padding: 14px 16px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+.entry-card.busy::after { position: absolute; right: 16px; top: 50%; margin-top: -6px; margin-left: 0; }   /* 縦並びの子要素にせず右端へ固定し、カードを膨らませない */
 .entry-card:active { background: var(--card2); transform: none; }
 @media (hover: hover) { .entry-card:hover { background: var(--card2); } }
 .entry-title { font-size: 15px; font-weight: 600; color: var(--fg); line-height: 1.35; }

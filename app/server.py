@@ -421,28 +421,33 @@ def activity_list(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=
     agg = {}
 
     def slot(d):
-        return agg.setdefault(d, {"date": d.isoformat(), "ids": set(), "reviews": 0, "new_words": 0,
-                                   "by_rating": {}, "by_mode": {}, "duration_ms": 0, "duration_n": 0})
+        return agg.setdefault(d, {"date": d.isoformat(), "ids": set(), "existing_ids": set(), "reviews": 0,
+                                   "new_words": 0, "by_rating": {}, "by_mode": {}, "duration_ms": 0, "duration_n": 0})
+
+    intro_day = {ident: lday(ts) for ident, ts in con.execute(
+        "select identifier, introduced_at from cards where introduced_at is not null")}
 
     for ident, rating, mode, dur, reviewed_at in con.execute(
             "select identifier, rating, mode, duration_ms, reviewed_at from reviews"):
-        a = slot(lday(reviewed_at))
+        d = lday(reviewed_at)
+        a = slot(d)
         a["ids"].add(ident)
+        if intro_day.get(ident) != d:
+            a["existing_ids"].add(ident)   # 既習カードの復習（当日導入分は new_words 側）
         a["reviews"] += 1
         a["by_rating"][str(rating)] = a["by_rating"].get(str(rating), 0) + 1
         a["by_mode"][mode] = a["by_mode"].get(mode, 0) + 1
         if dur is not None:
-            a["duration_ms"] += dur
+            # 表示用の学習時間は1件5分で頭打ちにする：カードを開いたまま放置した分の暴走（実測4時間超）を防ぐ
+            a["duration_ms"] += min(dur, 300_000)
             a["duration_n"] += 1
-    for (introduced_at,) in con.execute("select introduced_at from cards where introduced_at is not null"):
-        d = lday(introduced_at)
-        if d in agg:
-            agg[d]["new_words"] += 1
     dates = sorted(agg, reverse=True)
     out = []
     for d in dates[offset:offset + limit]:
         a = agg[d]
         a["distinct_words"] = len(a.pop("ids"))
+        a["existing_words"] = len(a.pop("existing_ids"))
+        a["new_words"] = a["distinct_words"] - a["existing_words"]
         out.append(a)
     con.close()
     return {"days": out, "total": len(dates), "next_offset": offset + len(out)}

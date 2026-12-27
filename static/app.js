@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v132';
+const APP_VERSION = 'v133';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -428,7 +428,7 @@ async function viewActivity() {
     const [y, m, dd] = d.date.split('-').map(Number);
     const wd = ['日', '月', '火', '水', '木', '金', '土'][new Date(Date.UTC(y, m - 1, dd)).getUTCDay()];
     const mins = Math.round((d.duration_ms || 0) / 60000);
-    const dur = d.duration_n ? (mins >= 1 ? `約 ${mins} 分` : '1 分未満') : null;
+    const dur = d.duration_n ? (mins >= 1 ? `学習時間 約 ${mins} 分` : '学習時間 1 分未満') : null;
     const modeText = [...modeOrder.filter(k => d.by_mode[k]), ...Object.keys(d.by_mode).filter(k => !modeOrder.includes(k))]
       .map(k => `${modeLabels[k] || k} ${d.by_mode[k]}`).join('・');
     const rates = [[1, '忘れた', 'r1'], [2, 'むずかしい', 'r2'], [3, 'できた', 'r3'], [4, 'かんたん', 'r4']]
@@ -440,7 +440,7 @@ async function viewActivity() {
         <div class="tl-stats">
           <div class="tl-stat"><b>${d.distinct_words}</b><span>学習した単語</span></div>
           <div class="tl-stat"><b>${d.new_words}</b><span>新規</span></div>
-          <div class="tl-stat"><b>${d.reviews}</b><span>復習回数</span></div>
+          <div class="tl-stat"><b>${d.existing_words || 0}</b><span>復習</span></div>
         </div>
         <div class="tl-sub">${rates}</div>
         <div class="tl-sub"><span>${modeText}</span>${dur ? `<span>${dur}</span>` : ''}</div>
