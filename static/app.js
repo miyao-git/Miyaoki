@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v77';
+const APP_VERSION = 'v78';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -734,7 +734,6 @@ async function back() {
 function openMore(c) {
   const el = sheet(`
     <div class="row"><h2 class="grow" style="margin:0">${esc(c.headline)}</h2><div class="row ask-tools" id="ask-tools" hidden></div><button class="small ghost" id="m-arch">アーカイブ</button><button class="small ghost" id="ask-close" aria-label="閉じる">✕</button></div>
-    <div class="dim small">${esc(c.reading)}</div>
     ${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   wireAsk(el, c);
@@ -835,7 +834,7 @@ function positionSheets(predictedVvh) {
     el.style.height = (targetH + sat) + 'px';   // 往上多伸一个状态栏高盖满到屏顶（遮罩盖住状态栏区），底边不变
     el.style.top = window.scrollY + 'px';
     if (el.firstElementChild) {
-      el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 56px)' : '';
+      el.firstElementChild.style.paddingBottom = effKb ? 'calc(18px + var(--sab) + 20px)' : '';
       // 聊天卡高度上限用像素实设（百分比 max-height 在 iOS 上对 flex 容器不生效，内容长了会把标题顶出屏）
       el.firstElementChild.style.maxHeight = el.firstElementChild.classList.contains('chat-sheet') ? (targetH + sat) + 'px' : '';
     }
