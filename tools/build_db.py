@@ -13,7 +13,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import APP_DB, AUDIO, BOOKMARKS, BUILD, ensure_column, jdump, norm_headline
+from common import APP_DB, AUDIO, BOOKMARKS, BUILD, ensure_column, jdump, jload, norm_headline
 import overrides
 
 SCHEMA = """
@@ -161,6 +161,14 @@ def word_row(b, forms, reading, has_kanji, d, am, ex, audio, now):
 def write_word(con, v, is_known, now):
     """按 identifier upsert：新词插入并建卡，已有词更新（手工/合并归档的状态保留）。返回是否新增。"""
     if is_known:
+        # 人工补过内容的词（manual 列不覆盖），status 不能被重导打回 no_dict，否则
+        # 首页计数与補充待ち一覧会反复出现已补的词
+        man = jload((con.execute(
+            "select manual from words where identifier=:identifier", v).fetchone() or [None])[0], {})
+        if man.get("senses"):
+            v["status"] = "ok"
+        if man.get("jpn_defs"):
+            v["has_jpn_def"] = 1
         sets = ", ".join(f"{c}=:{c}" for c in UPDATE_COLS)
         # 手工归档的词保持归档；其余（自动归档过 / 恢复过）重新激活
         con.execute(

@@ -251,6 +251,21 @@ def test_overrides(tmp):
           {a["r"] for a in alt} == {"たいさく", "げんかい"}, alt)
     check("overrides: 重建后主音频路径挂上", row[3] == f"audio/words_edge/{ident}.mp3", row[3])
 
+    # 人工补录（manual 列）：重导不覆盖该列，但 status 曾被打回 no_dict——补了释义的词重建后仍应是 ok
+    con = sqlite3.connect(db)
+    con.row_factory = sqlite3.Row
+    man = {"senses": [{"pos": [], "zh": ["对策"], "note": None}],
+           "jpn_defs": [{"source": "manual", "text": "問題に対処すること。", "tokens": None}]}
+    con.execute("update words set manual=?, status='no_dict', has_jpn_def=0 where identifier=?",
+                (json.dumps(man), ident))
+    con.commit(); con.close()
+    r = run(build, env=env)
+    con = sqlite3.connect(db)
+    row = con.execute("select status, has_jpn_def, manual from words where identifier=?", (ident,)).fetchone()
+    con.close()
+    check("manual: 重建后补录保留且 status 不回退", r.returncode == 0 and row[0] == "ok"
+          and row[1] == 1 and json.loads(row[2]) == man, (r.returncode, row[0], row[1]))
+
 
 def main():
     with tempfile.TemporaryDirectory(prefix="mk-test-") as tmp:
