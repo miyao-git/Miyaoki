@@ -103,6 +103,7 @@ button:disabled { opacity: .5; }
 .pop-bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: var(--bg); will-change: transform; }
 @media (prefers-reduced-motion: reduce) {
   #app.view-fwd, #app.view-back { animation: none; }
+  .sheet, .sheet > div { animation: none; }
 }
 .pageload { display: flex; justify-content: center; padding: 40px 0; }
 .spin {
@@ -275,6 +276,11 @@ summary { cursor: pointer; color: var(--dim); }
 
 /* 弹层 */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 20; }
+/* 弹层入场：遮罩淡入 + 卡片上滑（下拉关闭的内联 transform 在动画结束后接管） */
+.sheet { animation: sheetIn .22s ease-out; }
+.sheet > div { animation: sheetUp .26s cubic-bezier(.2,.8,.25,1); }
+@keyframes sheetIn { from { opacity: 0; } }
+@keyframes sheetUp { from { transform: translateY(28px); } }
 /* iOS standalone 下 fixed 走布局视口：只有 100dvh（屏幕 956 时 894）、原点在屏幕顶端，
    而绘制/光标/可视视口以状态栏下沿为原点，两套坐标差一个 --sat（62pt）。
    实测症状同源：①bottom:0 锚在布局视口底边，卡片底边距屏底 62pt、漏一条背景白边
