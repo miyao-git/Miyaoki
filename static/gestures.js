@@ -30,7 +30,8 @@ function wireSubScroll() {
     const dir = dy > 0 ? 1 : -1;
     if (dir !== lastDir) { lastDir = dir; accum = 0; }
     accum += Math.abs(dy);
-    if (y <= 8 || (dir < 0 && accum > 30)) head.classList.remove('search-hidden');
+    // 拉回阈值原30px比隐藏70px灵敏一倍多（小幅回滚就弹出搜索框）：抬到60px与隐藏基本对称、留10px滞回防边界抖动
+    if (y <= 8 || (dir < 0 && accum > 60)) head.classList.remove('search-hidden');
     else if (dir > 0 && accum > 70) head.classList.add('search-hidden');
   };
   sc.addEventListener('scroll', onScr, { passive: true });
