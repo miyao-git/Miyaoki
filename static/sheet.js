@@ -206,10 +206,10 @@ function sheetDragEnd(commit) {
     sheet.style.opacity = '0';
     setTimeout(() => sheet.remove(), animMs(230));
   } else if (dy > 0) {
-    card.style.transition = 'transform .45s var(--ease-spring)';   // 松手回弹：Q弾（过冲20%＋二次振荡），清除定时器须覆盖时长
+    card.style.transition = 'transform .38s var(--ease-spring)';   // 松手回弹：Q弾一回（过冲20%だけ超えて落定），清除定时器须覆盖时长
     void card.offsetWidth;
     card.style.transform = '';
-    setTimeout(() => { card.style.transition = ''; }, animMs(480));
+    setTimeout(() => { card.style.transition = ''; }, animMs(410));
   }
 }
 document.addEventListener('touchend', () => sheetDragEnd(true), { passive: true });

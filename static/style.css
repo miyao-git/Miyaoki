@@ -26,7 +26,7 @@
   --ease-in: cubic-bezier(.42, 0, 1, 1);
   --ease-in-out: cubic-bezier(.42, 0, .58, 1);
   --ease-overshoot: cubic-bezier(.34, 1.56, .64, 1);
-  --ease-spring: linear(0, .25, .65, 1.05, 1.2, 1.05, .94, 1.04, .99, 1.01, 1);   /* Q弹度：峰值 1.2（过冲20%）+ 下探 .94 的二次振荡，peak 值即手感旋钮 */
+  --ease-spring: linear(0, .28, .7, 1.08, 1.2, 1.08, 1.02, 1, 1, 1, 1);   /* Q弹度：一回だけ過衝（峰値1.2=20%）して静止位へ単調に戻る。peak 値が手感旋钮、下を割らないのが単振荡の形 */
   --duration-sm: 200ms;
   --duration-md: 280ms;
   --duration-lg: 420ms;
