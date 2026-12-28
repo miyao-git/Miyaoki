@@ -460,6 +460,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 /* 子ページも学習頁と同じ外壳構造にする（sticky は iOS でスクロール時に数pxずれるため使わない） */
 #app.subshell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); padding-bottom: 0; padding-inline: 0; }
 html.standalone #app.subshell { height: 100vh; }
+html.standalone.subshellmode, body.standalone.subshellmode { height: 100vh; }   /* 布局视口を vh に保つ（同 studymode）：無いと下部62pxが画面外に逃げる */
 #app.subshell .wl-fixed { position: relative; top: auto; flex: none; }
 #app.subshell .wl-fixed .topbar::before { display: none; }   /* 一覧のぼかしは wl-head 側（胶囊の上から）だけが担う */
 .pop-layer.pop-sub .wl-fixed .topbar::before { display: none; }
