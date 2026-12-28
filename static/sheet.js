@@ -179,7 +179,7 @@ let sheetDrag = null;
 document.addEventListener('touchstart', e => {
   const card = e.target.closest && e.target.closest('.sheet > div');
   // 全屏对话页里滚动的是消息区而不是卡片本身：消息区不在顶部时下拉交给它原生滚，不接管关闭手势
-  const sc = card && e.target.closest && e.target.closest('.ask-log, .ask-histlist, .wheel-col');
+  const sc = card && e.target.closest && e.target.closest('.ask-log, .ask-histlist');
   if (!card || (sc ? sc.scrollTop > 0 : card.scrollTop > 0)) return;
   if (e.target.closest('input, textarea, select')) return;   // 入力中はカードを動かさない（タップでのカーソル位置決めがずれるため。入力欄内のスクロールもブラウザに任せる）
   sheetDrag = { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY, dy: 0, axis: null, card, sheet: card.parentElement };

@@ -51,7 +51,7 @@ async function viewSettings() {
     <section class="set-group">
       <h2 class="set-title">通知</h2>
       <div class="set-row"><span class="set-lab">学習の残りのリマインダー</span><label class="switch" aria-label="通知のオンオフ"><input id="s-notify-switch" type="checkbox" role="switch"><span class="track"></span></label></div>
-      <div class="set-row off" id="s-notify-time-row"><span class="set-lab">通知時刻</span><button type="button" id="s-notify-time" class="set-input set-sel set-pickerbtn" disabled>${esc(s.notify_time || '21:00')}</button></div>
+      <div class="set-row off" id="s-notify-time-row"><span class="set-lab">通知時刻</span><span class="set-timewrap"><button type="button" id="s-notify-time" class="set-input set-pickerbtn" disabled>${esc(s.notify_time || '21:00')}</button><input type="time" id="s-notify-time-input" class="set-timehide" step="300" value="${esc(s.notify_time || '21:00')}" disabled aria-label="通知時刻"></span></div>
       ${debugOn() ? '<div id="s-notify-test-row" style="display:none"><div class="row" style="margin-top:14px"><button id="s-notify-test" type="button" class="ghost">テスト通知</button></div></div>' : ''}
       <p class="set-help" id="s-notify-state" style="display:none"></p>
     </section>
@@ -62,7 +62,7 @@ async function viewSettings() {
       ${numRow('1 セットの枚数', 's-size', s.session_size, 1, 100)}
       ${numRow('目標記憶率', 's-ret', s.desired_retention, '0.7', '0.98', '0.01')}
       <p class="set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。切り替わり時刻より前に学習した分は前日扱いになります。</p>
-      <div class="set-row"><span class="set-lab">1 日の切り替わり</span><button type="button" id="s-day" class="set-input set-sel set-pickerbtn">${s.day_start_hour}時</button></div>
+      <div class="set-row"><span class="set-lab">1 日の切り替わり</span><span class="set-timewrap"><button type="button" id="s-day" class="set-input set-pickerbtn">${s.day_start_hour}時</button><input type="time" id="s-day-input" class="set-timehide" step="3600" value="${String(s.day_start_hour).padStart(2, '0')}:00" aria-label="1 日の切り替わり"></span></div>
       <button id="s-reset-rules" type="button" class="set-resetbtn">学習ルールを既定に戻す</button>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
@@ -151,42 +151,13 @@ async function viewSettings() {
     if (v === (saved.llm_model || '')) return;
     persist({ llm_model: v }, () => { e.target.value = saved.llm_model || ''; });
   });
-  // 時間輪盤：列をスクロールして中央の帯に合わせ「決定」で確定（系統の time input は分列を隠せないため自前で。44px刻みは CSS と揃える）
-  function openWheel(cols, title, onPick) {
-    const dlg = sheet(`
-      <h2 class="sheet-title">${title}</h2>
-      <div class="wheel"><div class="wheel-band"></div>${cols.map((c, ci) => `
-        <div class="wheel-col" data-col="${ci}">${c.values.map((v, vi) => `<div class="wheel-item${vi === c.init ? ' sel' : ''}" data-i="${vi}">${c.fmt(v)}</div>`).join('')}</div>`).join('')}
-      </div>
-      <div class="row" style="margin-top:12px">
-        <button class="grow ghost" id="wheel-cancel">キャンセル</button>
-        <button class="grow primary" id="wheel-ok">決定</button>
-      </div>`);
-    const ITEM = 44;
-    const colEls = [...dlg.querySelectorAll('.wheel-col')];
-    const idxOf = (col, ci) => Math.min(cols[ci].values.length - 1, Math.max(0, Math.round(col.scrollTop / ITEM)));
-    colEls.forEach((col, ci) => {
-      col.scrollTop = cols[ci].init * ITEM;
-      col.addEventListener('scroll', () => {
-        const idx = idxOf(col, ci);
-        col.querySelectorAll('.wheel-item').forEach((el, vi) => el.classList.toggle('sel', vi === idx));
-      });
-      col.querySelectorAll('.wheel-item').forEach(el => el.onclick = () => col.scrollTo({ top: (+el.dataset.i) * ITEM, behavior: 'smooth' }));
-    });
-    $('#wheel-cancel', dlg).onclick = () => dlg.remove();
-    $('#wheel-ok', dlg).onclick = () => {
-      const vals = colEls.map((col, ci) => cols[ci].values[idxOf(col, ci)]);
-      dlg.remove();
-      onPick(vals);
-    };
-  }
-  $('#s-day').onclick = () => openWheel(
-    [{ values: [...Array(24).keys()], fmt: h => `${h}時`, init: saved.day_start_hour }],
-    '1 日の切り替わり', ([h]) => {
-      if (h === saved.day_start_hour) return;
-      $('#s-day').textContent = `${h}時`;
-      persist({ day_start_hour: h }, () => { $('#s-day').textContent = `${saved.day_start_hour}時`; });
-    });
+  // 時刻は系統の time input の輪盤に任せる（表示は右寄せの箱、裏の input がタップを受ける）。切り替わりは時だけ拾う
+  $('#s-day-input').addEventListener('change', e => {
+    const h = parseInt((e.target.value || '').slice(0, 2), 10);
+    if (Number.isNaN(h) || h === saved.day_start_hour) { e.target.value = `${String(saved.day_start_hour).padStart(2, '0')}:00`; return; }
+    $('#s-day').textContent = `${h}時`;
+    persist({ day_start_hour: h }, () => { $('#s-day').textContent = `${saved.day_start_hour}時`; e.target.value = `${String(saved.day_start_hour).padStart(2, '0')}:00`; });
+  });
   // キーは空欄では送らない（＝保持现状）。保存できたら入力欄を空に戻し「設定済み」表示にする
   $('#s-llm-key').addEventListener('focusout', e => {
     const v = e.target.value.trim();
@@ -215,6 +186,7 @@ async function viewSettings() {
       $('#s-size').value = saved.session_size;
       $('#s-ret').value = saved.desired_retention;
       $('#s-day').textContent = saved.day_start_hour + '時';
+      $('#s-day-input').value = `${String(saved.day_start_hour).padStart(2, '0')}:00`;
       ['#s-new', '#s-rev', '#s-size', '#s-ret'].forEach(sel => {
         const w = document.getElementById(sel.slice(1) + '-warn');
         if (w) w.textContent = '';
@@ -241,7 +213,7 @@ async function viewSettings() {
   const notifyIosNoStandalone = /iPad|iPhone|iPod/.test(navigator.userAgent)
     && !(navigator.standalone === true || document.documentElement.classList.contains('standalone'));
   const notifySwitch = $('#s-notify-switch'), notifyTimeRow = $('#s-notify-time-row'),
-        notifyTimeBtn = $('#s-notify-time'), notifyTestRow = $('#s-notify-test-row'),
+        notifyTimeBtn = $('#s-notify-time'), notifyTimeInput = $('#s-notify-time-input'), notifyTestRow = $('#s-notify-test-row'),
         notifyTestBtn = $('#s-notify-test'), notifyState = $('#s-notify-state');   // テスト通知ボタンは debug 時のみ DOM にある
   let curSub = null;
   const urlB64ToUint8 = b64 => Uint8Array.from(
@@ -254,6 +226,7 @@ async function viewSettings() {
     notifySwitch.checked = effectiveOn;
     notifyTimeRow.classList.add('off');   // 時刻行は常駐させ、オフ時は置灰＋無効（行の出し入れで下が跳ねないように）
     notifyTimeBtn.disabled = true;
+    notifyTimeInput.disabled = true;
     if (notifyTestRow) notifyTestRow.style.display = 'none';
     // 状態文案は通常時は出さない（選択器の下に常駐させると煩いため）。
     // 使えない理由があるときだけ表示して、スイッチを無効化する。
@@ -274,6 +247,7 @@ async function viewSettings() {
       notifySwitch.disabled = false;
       notifyTimeRow.classList.remove('off');
       notifyTimeBtn.disabled = false;
+      notifyTimeInput.disabled = false;
       if (notifyTestRow) notifyTestRow.style.display = '';
       setNotifyState('');
     } else {
@@ -312,20 +286,18 @@ async function viewSettings() {
     const r = await api('/api/push/test', { method: 'POST', body: {} });
     toast(r && r.sent ? `テスト通知を送信しました（${r.sent} 件）` : 'テスト通知を送信できませんでした');
   });
-  // 通知時刻も輪盤で選ぶ（分は5分刻み。表示は他項目と揃えて右寄せの箱）
-  $('#s-notify-time').onclick = () => {
-    const [ch, cm] = (saved.notify_time || '21:00').split(':').map(Number);
-    openWheel([
-      { values: [...Array(24).keys()], fmt: h => `${h}時`, init: Number.isNaN(ch) ? 21 : ch },
-      { values: [...Array(12).keys()].map(i => i * 5), fmt: m => `${m}分`, init: Number.isNaN(cm) ? 0 : Math.round(cm / 5) },
-    ], '通知時刻', ([h, m]) => {
-      const v = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-      if (v === saved.notify_time) return;
-      const btn = $('#s-notify-time');
-      btn.textContent = v;
-      persist({ notify_time: v }, () => { btn.textContent = saved.notify_time; }).then(r => { if (r) refreshNotifyUI(); });
-    });
-  };
+  // 通知時刻も系統の輪盤で選ぶ。分は原生輪盤の刻みが端末依存なので、保存時に5分単位へ丸める
+  notifyTimeInput.addEventListener('change', e => {
+    const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(e.target.value || '');
+    if (!m) { e.target.value = saved.notify_time; return; }
+    const tot = (+m[1]) * 60 + Math.round((+m[2]) / 5) * 5;
+    const v = `${String(Math.floor(tot / 60) % 24).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
+    if (v === saved.notify_time) { e.target.value = v; return; }
+    const btn = $('#s-notify-time');
+    btn.textContent = v;
+    e.target.value = v;
+    persist({ notify_time: v }, () => { btn.textContent = saved.notify_time; e.target.value = saved.notify_time; }).then(r => { if (r) refreshNotifyUI(); });
+  });
   refreshNotifyUI();
   fetchModels({}).then(r => {
     if (!r.models || !r.models.length) return;

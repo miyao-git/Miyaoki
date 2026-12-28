@@ -746,9 +746,12 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .set-input:focus { outline: none; border-color: var(--accent); }
 .set-input.wfull { width: 100%; text-align: left; display: block; }
 .set-sel { text-align: left; padding-right: 36px; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
-.set-ctlwrap { display: flex; align-items: center; gap: 4px; flex: 1; justify-content: flex-end; min-width: 0; }
+.set-ctlwrap { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end; min-width: 0; }
 .set-ctlwrap .set-input { flex: 1; width: auto; min-width: 0; }
-.set-textbtn { height: 48px; padding: 0 14px; background: transparent; border: 0; color: var(--accent); font-size: 15px; font-weight: 600; flex: none; }   /* ボタンは箱にせず文字だけ（入力と区別する） */
+.set-textbtn { height: 48px; padding: 0 0 0 8px; background: transparent; border: 0; color: var(--accent); font-size: 15px; font-weight: 600; flex: none; }   /* ボタンは箱にせず文字だけ（入力と区別する）。右端は20pxグリッドに揃える */
+.set-timewrap { position: relative; flex: none; display: block; }   /* 時刻表示（右寄せの箱）の上に原生 time input を透明で重ね、タップで系統の輪盤を開く */
+.set-timehide { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: transparent; opacity: 0; font-size: 16px; }
+.set-timewrap:focus-within .set-input { border-color: var(--accent); }
 .set-stacklab { display: block; margin-top: 16px; font-size: 13px; color: var(--dim); }
 .set-stacklab .set-input { margin-top: 6px; }
 .set-ctlcol { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
@@ -763,12 +766,7 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .shake { animation: shakeX .26s var(--ease-in-out); }
 @keyframes shakeX { 0%, 100% { transform: none; } 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
-/* 時間輪盤（設定の時刻選択）：列をスクロールして中央の帯に合わせる。44px刻み */
-.wheel { position: relative; display: flex; gap: 8px; margin-top: 10px; }
-.wheel-band { position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); pointer-events: none; }
-.wheel-col { flex: 1; height: 220px; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; -webkit-mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); }
-.wheel-item { height: 44px; line-height: 44px; text-align: center; font-size: 17px; color: var(--dim); scroll-snap-align: center; }
-.wheel-item.sel { color: var(--fg); font-weight: 600; }
+
 .switch { position: relative; flex: none; width: 52px; height: 32px; margin: 0 !important; cursor: pointer; }
 .set-group label.switch input { display: block; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch .track { position: absolute; inset: 0; border-radius: 999px; background: color-mix(in srgb, var(--line) 60%, transparent); transition: background .15s var(--ease-out-strong); pointer-events: none; }
