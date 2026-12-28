@@ -33,6 +33,9 @@ async function viewSettings() {
       + all.map(m => `<option value="${esc(m)}"${m === cur ? ' selected' : ''}>${esc(m)}</option>`).join('')
       || '<option value="">（取得できませんでした）</option>';
   };
+  const DAY_HOURS = [22, 23, 0, 1, 2, 3, 4, 5, 6];   // 切り替わりは夜間〜早朝しか選ばせない（既定4時。範囲外の保存値がある場合は先頭に補って消えないようにする）
+  const dayOpts = [...(DAY_HOURS.includes(s.day_start_hour) ? [] : [s.day_start_hour]), ...DAY_HOURS]
+    .map(h => `<option value="${h}"${h === s.day_start_hour ? ' selected' : ''}>${h}時</option>`).join('');
   const numRow = (lab, id, val, min, max, step) => `
       <div class="set-row"><span class="set-lab">${lab}</span><span class="set-ctlcol"><input id="${id}" class="set-input" type="number" min="${min}" max="${max}"${step ? ` step="${step}"` : ''} value="${val}"><span class="set-warn" id="${id}-warn" role="alert"></span></span></div>`;
   app.innerHTML = `
@@ -62,7 +65,7 @@ async function viewSettings() {
       ${numRow('1 セットの枚数', 's-size', s.session_size, 1, 100)}
       ${numRow('目標記憶率', 's-ret', s.desired_retention, '0.7', '0.98', '0.01')}
       <p class="set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。切り替わり時刻より前に学習した分は前日扱いになります。</p>
-      <div class="set-row"><span class="set-lab">1 日の切り替わり</span><span class="set-timewrap"><button type="button" id="s-day" class="set-input set-pickerbtn">${s.day_start_hour}時</button><input type="time" id="s-day-input" class="set-timehide" step="3600" value="${String(s.day_start_hour).padStart(2, '0')}:00" aria-label="1 日の切り替わり"></span></div>
+      <div class="set-row"><span class="set-lab">1 日の切り替わり</span><select id="s-day" class="set-input set-sel" aria-label="1 日の切り替わり">${dayOpts}</select></div>
       <button id="s-reset-rules" type="button" class="set-resetbtn">学習ルールを既定に戻す</button>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
@@ -151,12 +154,11 @@ async function viewSettings() {
     if (v === (saved.llm_model || '')) return;
     persist({ llm_model: v }, () => { e.target.value = saved.llm_model || ''; });
   });
-  // 時刻は系統の time input の輪盤に任せる（表示は右寄せの箱、裏の input がタップを受ける）。切り替わりは時だけ拾う
-  $('#s-day-input').addEventListener('change', e => {
-    const h = parseInt((e.target.value || '').slice(0, 2), 10);
-    if (Number.isNaN(h) || h === saved.day_start_hour) { e.target.value = `${String(saved.day_start_hour).padStart(2, '0')}:00`; return; }
-    $('#s-day').textContent = `${h}時`;
-    persist({ day_start_hour: h }, () => { $('#s-day').textContent = `${saved.day_start_hour}時`; e.target.value = `${String(saved.day_start_hour).padStart(2, '0')}:00`; });
+  // 切り替わりは系統の下拉で小時だけ（22〜6時の9択。原生 time 輪盤では時だけにできないため）
+  $('#s-day').addEventListener('change', e => {
+    const v = parseInt(e.target.value, 10);
+    if (Number.isNaN(v) || v === saved.day_start_hour) return;
+    persist({ day_start_hour: v }, () => { e.target.value = saved.day_start_hour; });
   });
   // キーは空欄では送らない（＝保持现状）。保存できたら入力欄を空に戻し「設定済み」表示にする
   $('#s-llm-key').addEventListener('focusout', e => {
@@ -185,8 +187,9 @@ async function viewSettings() {
       $('#s-rev').value = saved.review_cap;
       $('#s-size').value = saved.session_size;
       $('#s-ret').value = saved.desired_retention;
-      $('#s-day').textContent = saved.day_start_hour + '時';
-      $('#s-day-input').value = `${String(saved.day_start_hour).padStart(2, '0')}:00`;
+      const daySel = $('#s-day');
+      if (![...daySel.options].some(o => +o.value === saved.day_start_hour)) daySel.add(new Option(saved.day_start_hour + '時', saved.day_start_hour));
+      daySel.value = saved.day_start_hour;
       ['#s-new', '#s-rev', '#s-size', '#s-ret'].forEach(sel => {
         const w = document.getElementById(sel.slice(1) + '-warn');
         if (w) w.textContent = '';
