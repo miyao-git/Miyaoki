@@ -38,6 +38,17 @@ async function viewSettings() {
   app.innerHTML = `
     ${subTopbar('設定')}
     <div class="subscroll"><section class="set-group">
+      <h2 class="set-title">AI（質問・修正）</h2>
+      <label>API URL<span class="set-field below"><input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></span></label>
+      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
+      <label>モデル</label>
+      <div class="row">
+        <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts([], s.llm_model || '')}</select>
+        <button id="s-llm-refresh" type="button" class="set-btn" style="flex:none">更新</button>
+      </div>
+      <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
+    </section>
+    <section class="set-group">
       <h2 class="set-title">テーマカラー</h2>
       <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<span class="theme-item${(s.theme || '') === v ? ' on' : ''}"><button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>${n}</span>`).join('')}</div>
     </section>
@@ -52,17 +63,6 @@ async function viewSettings() {
         ${debugOn() ? '<div class="row" style="margin-top:14px"><button id="s-notify-test" type="button" class="ghost">テスト通知</button></div>' : ''}
       </div>
       <div class="dim small set-help" id="s-notify-state" style="display:none"></div>
-    </section>
-    <section class="set-group">
-      <h2 class="set-title">AI（質問・修正）</h2>
-      <label>API URL<span class="set-field below"><input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></span></label>
-      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
-      <label>モデル</label>
-      <div class="row">
-        <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts([], s.llm_model || '')}</select>
-        <button id="s-llm-refresh" type="button" class="set-btn" style="flex:none">更新</button>
-      </div>
-      <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
     </section>
     <section class="set-group">
       <h2 class="set-title">学習ルール</h2>

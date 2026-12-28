@@ -237,13 +237,13 @@ a { color: var(--accent); }
 /* 首页：主任务直接放在页面背景上；次级入口合并成一组导航，不再各自成为小卡片。 */
 .startcard { padding: 0; }
 #start {
-  width: 100%; min-height: 68px; border-radius: 16px;
+  display: block; margin-inline: auto; width: min(76%, 300px); min-height: 62px; border-radius: 16px;
   background: transparent; border: 2.55px solid var(--accent); color: var(--accent);   /* ホームの主ボタンだけ不填充：テーマ色の太描边＋文字（「もう 1 セット」も同ボタン）。太さは完了对号の线（stroke-width 3.2・viewBox 64・ホーム表示51pxで実効2.55px）に合わせる */
   font-size: 18px; font-weight: 650;
 }
 .startcard .progress-line {
   display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px;
-  margin-top: 16px; font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums;
+  margin-top: 10px; font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums;
 }
 .startcard .progress-line span { white-space: nowrap; }
 /* 首页头部：タイトル左＋設定の歯車ボタン右 */
@@ -408,7 +408,7 @@ a { color: var(--accent); }
 .question { text-align: center; padding: 24px 8px 20px; }
 .question .big { font-size: 44px; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; }
 .question .big.audio { line-height: 1; }
-button.big.audio { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }   /* 听解题大图标本身即重播按钮 */
+button.big.audio { font: inherit; color: inherit; background: none; border: 0; padding: 16px; margin: -16px; cursor: pointer; }   /* 听解题大图标本身即重播按钮：负边距扩命中区到约76px不移位，防误点到下层卡片推进 */
 .question .big.sentence { font-size: 24px; line-height: 1.8; }
 .question .sub { color: var(--dim); margin-top: 10px; }
 .question .sub + button { margin-top: 16px; }
@@ -677,7 +677,7 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
   box-shadow: 0 6px 24px rgba(0,0,0,.12);
   transition: transform .15s var(--ease-out);
 }
-.ask-box:active { transform: translateY(2px); }   /* 输入框被按动时整框下沉（松手回弹） */
+.ask-box:active { transform: scale(.98); }   /* 输入框被按动时整框内收（和首页按钮同款按压感），松手回弹 */
 .ask-box:focus-within { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); }
 .ask-box input {
   flex: 1; min-width: 0; height: 40px; margin: 0; padding: 0;

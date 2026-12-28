@@ -197,7 +197,7 @@ async function viewHome(playDoneMark) {
         ${resumable ? `続きから（あと ${resumable.cards.length - resumable.i} 枚）`
                     : nothing ? 'もう 1 セット' : `スタート（${nextN} 枚）`}
       </button>
-      ${resumable ? '<button class="ghost" id="start-fresh" style="width:100%;margin-top:8px">新しいセットを始める</button>' : ''}
+      ${resumable ? '<button class="ghost" id="start-fresh" style="display:block;width:min(76%,300px);margin:8px auto 0">新しいセットを始める</button>' : ''}
       ${nothing ? '' : `<div class="dim progress-line"><span>新規 ${h.new_today} / ${h.settings.new_per_day}</span><span>復習 ${h.reviews_today} / ${h.settings.review_cap}</span></div>`}
     </section>
     <div class="heat-card" role="button" tabindex="0" aria-label="学習記録を開く">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
