@@ -471,7 +471,7 @@ summary { cursor: pointer; color: var(--dim); }
 /* 弹层 */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 20; }
 /* 弹层入场：遮罩淡入 + 卡片上滑（下拉关闭的内联 transform 在动画结束后接管） */
-.sheet { animation: sheetIn .22s var(--ease-out); }
+.sheet { animation: sheetIn .26s var(--ease-out); }   /* 与卡片 sheetUp 同时长，遮罩与卡片同时落定（差40ms时黑底先到位、亮卡在黑底上滑动更闪） */
 .sheet-underlay { position: absolute; left: 0; right: 0; top: 100%; height: 0; background: var(--bg); pointer-events: none; }   /* 层底边以下补满到屏底（高度由 positionSheets 按键盘状态设），挡住键盘透出的下层内容 */
 .sheet > div { animation: sheetUp .26s var(--ease-out-strong); }
 @keyframes sheetIn { from { opacity: 0; } }
@@ -488,7 +488,7 @@ html.standalone .sheet { position: absolute; left: 0; right: 0; top: 0; bottom: 
 .sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto;
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 /* 弹层内层：外框已是面，内层卡片只用留白分组，不再套一层边框（学习页的层不在弹层里，不受影响） */
-.sheet .card.layer { background: transparent; border: 0; padding: 12px 2px; margin-bottom: 0; border-radius: 0; }
+.sheet .card.layer { background: transparent; border: 0; padding: 12px 2px; margin-bottom: 0; border-radius: 0; animation: none; }   /* 弹层内层不做 fade：数据回填时遮罩已全黑，内层淡入=亮内容在黑底上闪（学习页页内层才需要淡入） */
 .sheet .card.layer + .card.layer { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .sheet-title { font-size: 20px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
 textarea, input, select {
