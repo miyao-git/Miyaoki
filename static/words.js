@@ -51,7 +51,7 @@ async function viewWords(append, preset) {
     </div></div>
     ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}</div>`;
 
-  app.querySelector('[data-go]').onclick = () => viewHome();
+  app.querySelector('[data-go]').onclick = () => { mkLog('navback click'); viewHome(); };
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.wkind = b.dataset.kind; viewWords(); });
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play); });
   app.querySelectorAll('.wl').forEach(row => row.onclick = () => { if (S.swiped) return; openWord(row.dataset.id); });

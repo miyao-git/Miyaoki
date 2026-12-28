@@ -157,6 +157,7 @@ app.addEventListener('touchstart', e => {
   sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, following: false, dir: null,
          edge: t.clientX <= 28,
          allowDrag: !e.target.closest('input, textarea, select, .filter-tabs') };
+  mkLog(`ts x=${t.clientX} edge=${sw.edge} view=${S.view}`);
 }, { passive: true });
 app.addEventListener('touchmove', e => {
   if (!sw) return;
@@ -190,6 +191,7 @@ app.addEventListener('touchmove', e => {
   }
 }, { passive: true });
 app.addEventListener('touchcancel', () => {
+  mkLog(`tcancel drag=${!!(sw && sw.dragging)} foll=${!!(sw && sw.following)} swb=${swipingBack}`);
   if (sw && sw.dragging) resetAppDrag();
   else if (sw && sw.following) snapFollowBack(sw);
   sw = null;
@@ -204,6 +206,7 @@ app.addEventListener('touchend', e => {
     const commit = dir === 'h' && dx > 0 && dx >= Math.abs(dy)
       && !e.target.closest('input, textarea, select')
       && (dx >= 72 || dx > w * 0.35 || (dx >= 36 && Date.now() - t <= 220 && dx >= Math.abs(dy) * 1.5));
+    mkLog(`tend dx=${Math.round(dx)} dy=${Math.round(dy)} dur=${Date.now() - t} dir=${dir} drag=${dragging} edge=${edge} commit=${commit}`);
     if (edge && commit) {
       S.swiped = true;
       setTimeout(() => { S.swiped = false; }, 400);
@@ -253,7 +256,7 @@ app.addEventListener('touchend', e => {
 }, { passive: true });
 
 function suppressNextClick() {
-  const kill = e => { e.stopPropagation(); e.preventDefault(); document.removeEventListener('click', kill, true); };
+  const kill = e => { mkLog('click killed'); e.stopPropagation(); e.preventDefault(); document.removeEventListener('click', kill, true); };
   document.addEventListener('click', kill, true);
   setTimeout(() => document.removeEventListener('click', kill, true), 500);
 }
@@ -331,6 +334,7 @@ function clearDragStyles() {
   app.style.overflow = '';
 }
 function resetAppDrag() {
+  mkLog('resetAppDrag');
   app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1), opacity .28s, box-shadow .28s, border-radius .28s';
   void app.offsetWidth;
   const bg = app.style.background;
@@ -358,6 +362,7 @@ function snapFollowBack(touch) {
   else document.body.classList.remove('swiping');
 }
 function swipeBackHome() {
+  mkLog('swipeBackHome swb=' + swipingBack);
   if (swipingBack) return;
   swipingBack = true;
   showHomeBehind();   // 学習中からの縁スワイプでは下層がまだ無いためここで用意する（子ページでは拖拽時に作成済み）

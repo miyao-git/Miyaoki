@@ -10,7 +10,7 @@ async function viewSettings() {
       <div class="skel skel-title"></div><div class="skel"></div><div class="skel short"></div>
     </div>
     <div class="pageload"><i class="spin"></i></div></div>`;
-  app.querySelector('[data-go]').onclick = () => viewHome();
+  app.querySelector('[data-go]').onclick = () => { mkLog('navback click'); viewHome(); };
   playEnter('fwd');
   const [home, pushCfg] = await Promise.all([
     api('/api/home'),
@@ -76,7 +76,7 @@ async function viewSettings() {
     <div class="s-status" id="s-status" aria-live="polite"></div>
     <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>`;
   wireSubScroll();
-  app.querySelector('[data-go]').onclick = () => viewHome();
+  app.querySelector('[data-go]').onclick = () => { mkLog('navback click'); viewHome(); };
   $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
     const body = {};
     const url = $('#s-llm-url').value.trim();
