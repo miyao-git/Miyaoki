@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v151';
+const APP_VERSION = 'v152';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1441,6 +1441,7 @@ const pendPageHTML = (items, total) => `
     <div class="list">${items.map(pendItemHTML).join('') || '<div class="empty-state">なし</div>'}</div>`;
 
 async function viewPending(kind, append, preset) {
+  const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   S.view = 'pending';
   setMode(false);
   S.pendingKind = kind;
@@ -1481,6 +1482,8 @@ async function viewPending(kind, append, preset) {
     }, { rootMargin: '800px' });
     pendObserver.observe(sentinel);
   }
+  const ptabs = $('.filter-tabs.has-ind');
+  if (ptabs) ptabs.scrollLeft = prevTabScroll;
   playEnter('fwd');
 }
 
@@ -1546,6 +1549,7 @@ const wordPageHTML = (items, total) => `
     <div class="list">${items.map(wordRowHTML).join('') || '<div class="empty-state">該当なし</div>'}</div>`;
 
 async function viewWords(append, preset) {
+  const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   S.view = 'words';
   setMode(false);
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
@@ -1608,6 +1612,7 @@ async function viewWords(append, preset) {
   }
   // 筛选重绘后保持选中项可见；只滚 chip 列，不带动页面或垂直位置。
   const tabs = $('.filter-tabs', app), selected = $('.filter-tabs button.on', app);
+  if (tabs) tabs.scrollLeft = prevTabScroll;   // 着色が戻った瞬間に整行が跳ばないよう、先に旧位置へ戻す
   if (tabs && selected) {
     const tr = tabs.getBoundingClientRect(), br = selected.getBoundingClientRect();
     if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
@@ -2329,8 +2334,10 @@ function startPeekPrefetch() {
   const btn = tabs && tabs.querySelector(`button[data-kind="${target}"]`);
   if (tabs && btn) {
     const tr = tabs.getBoundingClientRect(), br = btn.getBoundingClientRect();
-    if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
-    else if (br.left < tr.left + 14) tabs.scrollLeft -= tr.left + 14 - br.left;
+    let dest = tabs.scrollLeft;
+    if (br.right > tr.right - 14) dest += br.right - tr.right + 14;
+    else if (br.left < tr.left + 14) dest -= tr.left + 14 - br.left;
+    if (dest !== tabs.scrollLeft) tabs.scrollTo({ left: dest, behavior: 'smooth' });   // 即時ジャンプではなく滑らかに（着色中に閃かない）
   }
   touch.peekPromise = (async () => {
     try {
