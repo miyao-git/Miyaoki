@@ -133,9 +133,13 @@ button:disabled { opacity: .5; }
 .pop-layer.pop-study .pop-inner { display: flex; flex-direction: column; height: 100vh; padding: calc(14px + var(--sat)) 0 0; }
 .pop-layer.pop-study .topbar { position: relative; top: auto; flex: none; --tfade: 40px; --sext: 0px; margin-bottom: calc(-1 * var(--tfade)); padding-inline: 16px; }
 .pop-layer.pop-study .scroller { overflow: hidden; }
-.pop-layer.pop-sub .pop-inner { display: flex; flex-direction: column; height: 100vh; padding: calc(14px + var(--sat)) 14px 0; }
+/* #app.subshell の複製：外殻の padding-inline は 0。左右14px・設定の -84px・pager 出血は下の子要素規則で担う（層の padding と二重にすると内容が右へずれる） */
+.pop-layer.pop-sub .pop-inner { display: flex; flex-direction: column; height: 100vh; padding: calc(14px + var(--sat)) 0 0; }
 .pop-layer.pop-sub .wl-fixed { position: relative; top: auto; flex: none; }
-.pop-layer.pop-sub .topbar { position: relative; top: auto; flex: none; }
+.pop-layer.pop-sub .topbar { position: relative; top: auto; flex: none; padding-inline: 14px; }
+.pop-layer.pop-sub .wl-head { padding-inline: 14px; }
+.pop-layer.pop-sub .topbar + .subscroll { margin-top: -84px; }
+.pop-layer.pop-sub .pager { margin-inline: -14px; }
 .pop-layer.pop-sub .subscroll { overflow: hidden; }
 .pop-layer .topbar::before, .pop-layer .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 快照層内のぼかし再計算がアニメを重くする */
 /* 右滑返回时垫在下层的主页：固定全屏、不可交互，露出部分就是主页本身 */

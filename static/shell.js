@@ -40,13 +40,14 @@ function snapshotLayer() {
   inner.append(...app.childNodes);   // 現在のページの中身を層へ移す（#app 自体は空になる）
   if (isStudy) layer.classList.add('pop-study');
   if (isSub) layer.classList.add('pop-sub');
+  layer.append(inner);
+  document.body.append(layer);
   if (isStudy || isSub) {
-    // 外殻のページは専用クラスで再現し、スクロール位置も移し替える
+    // 外殻のページは専用クラスで再現し、スクロール位置も移し替える。
+    // body へ付けてからでないと、detach 中の scrollTop 代入は捨てられて 0 に戻り、層の内容が先頭へ跳ぶ
     const moved = inner.querySelector('.scroller, .subscroll');
     if (moved) moved.scrollTop = scTop;
   }
-  layer.append(inner);
-  document.body.append(layer);
   setTimeout(() => layer.remove(), 2000);   // 安全网：アニメーション側で消し損ねても残らない
   return layer;
 }

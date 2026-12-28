@@ -89,7 +89,11 @@
 - **快照层复现外壳（pop-sub）**：子页面被 `snapshotLayer()` 移进层时（直接把原节点搬进层），层内要按外壳复现——
   `.pop-inner` flex 列 + `height:100vh`（不要 dvh，独立版下快照底部同样会被截 62px）+
   `padding-top: calc(14px + var(--sat))`，wl-fixed/topbar 改 `position:relative; top:auto; flex:none`，
-  恢复 `.subscroll.scrollTop`；层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
+  且 `#app.subshell` 的后代规则要逐条在 `.pop-layer.pop-sub` 下复现（topbar/wl-head 的左右 14px、
+  設定/記録の `.topbar + .subscroll` 的 `-84px`、`.pager` 出血 `-14px`）；`.pop-inner` 本身左右 padding 必须为 0，
+  否则与子要素的 14px 二重叠加、内容右移 14px 且 `.subscroll` 只剩 `-52px` 时下跳 32px——都是中途动画的闪动源。
+  恢复 `.subscroll.scrollTop` 必须在层 append 到 body 之后（detach 中赋值会被浏览器丢弃归 0）；
+  层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
 - **弹层打开时背景必须锁住滚动**：底部弹层卡片滚到底后滚动链会传给背后的列表。`sheet()` 打开时给
   body 加 `sheet-open`（`overflow:hidden`）、卡片加 `overscroll-behavior:contain`；iOS 上光靠
   overflow:hidden 锁不住，靠 `sheet.js` 里一个非 passive 的 touchmove 守卫拦遮罩区的滑动。
