@@ -11,4 +11,4 @@ if ('serviceWorker' in navigator) {
   // scope 必须显式给 '/'：脚本在 /static/ 下，默认作用域只有 /static/，首页不受控
   navigator.serviceWorker.register('/static/sw.js?v=' + APP_VERSION, { scope: '/' }).catch(() => {});
 }
-viewHome().catch(e => { app.innerHTML = `<div class="boot">エラー：${esc(e.message)}</div>`; });
+viewHome(true).catch(e => { app.innerHTML = `<div class="boot">エラー：${esc(e.message)}</div>`; });

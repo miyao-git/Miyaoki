@@ -290,7 +290,7 @@ function viewDone() {
       <button class="primary done-home" id="home">ホーム</button>
       ${S.done.length ? `<button id="last" class="done-back">${ic('back')}<span>直前の語に戻る</span></button>` : ''}
     </div>`;
-  $('#home').onclick = () => { if (S.swiped) return; viewHome(); };
+  $('#home').onclick = () => { if (S.swiped) return; viewHome(true); };
   $('#again').onclick = e => act(e.currentTarget, () => startSession());
   const last = $('#last');
   if (last) last.onclick = () => back();

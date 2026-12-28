@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v195';
+const APP_VERSION = 'v196';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -31,7 +31,7 @@ const IC = {
 };
 const ic = n => IC[n] || '';
 /* 完了の一筆描きマーク（円＋対勾）。CSS の .done-mark で線を引くアニメーション。 */
-const doneMarkHTML = () => `<svg class="done-mark" viewBox="0 0 64 64" aria-hidden="true">
+const doneMarkHTML = (animate = true) => `<svg class="done-mark${animate ? '' : ' still'}" viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="26" pathLength="1"/>
       <path d="M21.5 33.5 29 41l14-16" pathLength="1"/>
     </svg>`;

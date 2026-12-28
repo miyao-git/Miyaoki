@@ -423,6 +423,7 @@ details { border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent)
   .done-mark circle { animation: doneCircle .72s ease-out forwards; }
   .done-mark path { animation: doneCheck .72s ease-out forwards; }
 }
+.done-mark.still circle, .done-mark.still path { animation: none; stroke-dashoffset: 0; }
 @keyframes doneCircle { 0% { stroke-dashoffset: 1; } 60%, 100% { stroke-dashoffset: 0; } }
 @keyframes doneCheck { 0%, 55% { stroke-dashoffset: 1; } 100% { stroke-dashoffset: 0; } }
 .done-count { font-size: 26px; font-weight: 650; line-height: 1.4; font-variant-numeric: tabular-nums; }

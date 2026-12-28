@@ -151,7 +151,7 @@ async function viewActivity() {
   }
 }
 
-async function viewHome() {
+async function viewHome(playDoneMark) {
   const prev = S.view;
   const back = prev !== 'home';   // 他の画面から戻る場合は左から入ってくる
   S.view = 'home';
@@ -179,7 +179,7 @@ async function viewHome() {
     </div>
     <section class="startcard">
       ${nothing ? `<div class="done-box">
-        <div class="done-line">${doneMarkHTML()}<span>今日の学習は完了</span></div>
+        <div class="done-line">${doneMarkHTML(!!playDoneMark)}<span>今日の学習は完了</span></div>
         <div class="dim done-sub">新規 ${h.new_today}・復習 ${h.reviews_today}</div>
       </div>` : `<div class="today">
         <div><b>${h.due}</b><span>復習待ち</span></div>
