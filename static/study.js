@@ -86,7 +86,7 @@ function bindCard(c) {
   $('#quit').onclick = () => { if (S.swiped) return; viewHome(); };
   $('#more').onclick = e => { e.stopPropagation(); openMore(c); };
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
-    e.stopPropagation(); play(b.dataset.play);
+    e.stopPropagation(); play(b.dataset.play, b);
   });
   app.querySelectorAll('[data-rate]').forEach(b => b.onclick = e => {
     e.stopPropagation(); act(b, () => rate(+b.dataset.rate));
@@ -163,7 +163,7 @@ function nextLayer() {
   const el = sc.lastElementChild;
   if (el) {
     el.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
-      e.stopPropagation(); play(b.dataset.play);
+      e.stopPropagation(); play(b.dataset.play, b);
     });
     el.scrollIntoView({ block: 'nearest' });
   }

@@ -769,4 +769,5 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .theme-sw.on { border-color: var(--fg); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
 /* SF 风格内联图标（ic() 生成） */
 .ic { width: 20px; height: 20px; vertical-align: -4px; flex: none; }
+.kdyn { display: inline-flex; flex: none; line-height: 0; }   /* Kubai 动态图标占位（kubai-init.js 换成 svg 后消失） */
 .big .ic { width: 44px; height: 44px; vertical-align: middle; }

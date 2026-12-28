@@ -1,7 +1,7 @@
 /* 音声：play / playSequence / preload（要素は遅延生成、呼び出し側は各ビュー）。 */
 /* ---------- 音声 ---------- */
 let audioEl, seqN = 0;
-function play(src) {
+function play(src, el) {
   if (!src) return;
   if (!audioEl) audioEl = new Audio();
   seqN++;   // 手动播放会打断正在播的读音序列
@@ -10,7 +10,10 @@ function play(src) {
   audioEl.ontimeupdate = null;
   audioEl.onloadedmetadata = null;
   audioEl.src = src;
-  audioEl.play().catch(() => {});
+  window.__kubaiSpeaker?.(true, el);   // speaker 图标声波动效（未加载动态模块时为回退静态图）
+  audioEl.onended = () => window.__kubaiSpeaker?.(false);
+  audioEl.onerror = audioEl.onended;
+  audioEl.play().catch(() => window.__kubaiSpeaker?.(false));
 }
 
 /* 依次播放一串音频（异读词的主读音 + 每个 alt_reading 各一遍）。
@@ -25,8 +28,9 @@ function playSequence(srcs) {
   let i = 0;
   const step = () => {
     if (my !== seqN) return;
-    if (i >= list.length) { audioEl.onended = null; audioEl.onerror = null; audioEl.ontimeupdate = null; audioEl.onloadedmetadata = null; return; }
+    if (i >= list.length) { audioEl.onended = null; audioEl.onerror = null; audioEl.ontimeupdate = null; audioEl.onloadedmetadata = null; window.__kubaiSpeaker?.(false); return; }
     audioEl.src = list[i++];
+    window.__kubaiSpeaker?.(true);   // 序列全程保持声波状态，步间不断
     let advanced = false;
     const adv = () => {
       if (advanced || my !== seqN) return;

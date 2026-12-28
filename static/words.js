@@ -62,7 +62,7 @@ async function viewWords(append, preset) {
 
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.wkind = b.dataset.kind; S.restoreScrollNext = true; viewWords(); });
-  app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play); });
+  app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play, b); });
   app.querySelectorAll('.wl').forEach(row => row.onclick = () => { if (S.swiped) return; openWord(row.dataset.id); });
   // 渐进式加载：sentinel 接近视口时自动拉下一页（rootMargin 提前量让加载在滚到前完成，不出按钮）
   if (wlObserver) wlObserver.disconnect();
@@ -137,7 +137,7 @@ async function openWord(identifier) {
         <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(c.primary_form)}">物書堂で調べる</a>
         <button class="small grow" id="w-arch">${c.archived ? '復元' : 'アーカイブ'}</button>
       </div>`;
-    el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
+    el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play, b));
     $('#w-ask', el).onclick = () => openAsk(c, null, refresh);
     $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
       try {
