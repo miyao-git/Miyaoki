@@ -88,9 +88,9 @@ body.sheet-open { overflow: hidden; }
    要贴到真正的屏幕底边必须用 100vh。Safari 标签页里 dvh 才等于可见区。 */
 html.standalone.studymode, body.standalone.studymode { height: 100vh; }
 html.standalone #app.study { height: 100vh; }
-#app.home { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); overflow: hidden; }
+#app.home { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); padding-inline: 20px; overflow: hidden; }   /* 首页是展示页：边距比列表页的14px大一档，留呼吸感 */
 .home-main { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; }   /* 首页三版块在定高外壳内均匀分布，不再上重下空 */
-.pop-bg .pop-inner { display: flex; flex-direction: column; height: calc(100vh - var(--sat)); }   /* 左缘返回时垫底的首页克隆：与真首页同样的 flex 分布与内容高度（marginTop --sat 已由 JS 写），落地不跳位 */
+.pop-bg .pop-inner { display: flex; flex-direction: column; height: calc(100vh - var(--sat)); padding-inline: 20px; }   /* 左缘返回时垫底的首页克隆：与真首页同样的 flex 分布、边距与内容高度（marginTop --sat 已由 JS 写），落地不跳位 */
 html.standalone #app.home { height: 100vh; }
 html.standalone.homemode, body.standalone.homemode { height: 100vh; }   /* 布局视口を vh に保つ（同 studymode/subshellmode） */
 /* 学习页顶栏不能用 sticky（外壳定高结构），改 relative 只为给 ::before 定位，top 必须清掉
@@ -235,7 +235,7 @@ button.busy::after {
 a { color: var(--accent); }
 
 /* 首页：主任务直接放在页面背景上；次级入口合并成一组导航，不再各自成为小卡片。 */
-.startcard { padding: 2px; }
+.startcard { padding: 0; }
 #start {
   width: 100%; min-height: 68px; border-radius: 16px;
   background: transparent; border: 2.55px solid var(--accent); color: var(--accent);   /* ホームの主ボタンだけ不填充：テーマ色の太描边＋文字（「もう 1 セット」も同ボタン）。太さは完了对号の线（stroke-width 3.2・viewBox 64・ホーム表示51pxで実効2.55px）に合わせる */
@@ -254,7 +254,6 @@ a { color: var(--accent); }
 .gear-btn:active { background: var(--card2); transform: none; }
 .head-btns { display: flex; align-items: center; gap: 2px; flex: none; }
 .head-pending { position: relative; }
-.icon-badge { position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none; }
 /* 学習完了表示（今日の分が済んだときだけ、数字表示と差し替え） */
 .done-box { text-align: center; margin-bottom: 20px; }
 .done-line { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 20px; font-weight: 650; color: var(--fg); line-height: 1.4; }
@@ -409,6 +408,7 @@ a { color: var(--accent); }
 .question { text-align: center; padding: 24px 8px 20px; }
 .question .big { font-size: 44px; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; }
 .question .big.audio { line-height: 1; }
+button.big.audio { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }   /* 听解题大图标本身即重播按钮 */
 .question .big.sentence { font-size: 24px; line-height: 1.8; }
 .question .sub { color: var(--dim); margin-top: 10px; }
 .question .sub + button { margin-top: 16px; }
@@ -675,7 +675,9 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
   margin: 10px auto 0; padding: 5px 5px 5px 16px;
   border: 1px solid var(--line); border-radius: 26px; background: var(--card);
   box-shadow: 0 6px 24px rgba(0,0,0,.12);
+  transition: transform .15s var(--ease-out);
 }
+.ask-box:active { transform: translateY(2px); }   /* 输入框被按动时整框下沉（松手回弹） */
 .ask-box:focus-within { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); }
 .ask-box input {
   flex: 1; min-width: 0; height: 40px; margin: 0; padding: 0;

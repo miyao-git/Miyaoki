@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v213';
+const APP_VERSION = 'v215';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -30,8 +30,8 @@ const IC = {
   x: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4L20 20M20 4L4 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   inbox: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9.85C2 7.435 2 5.904 2.952 4.952C3.904 4 5.435 4 7.85 4L16.15 4C18.565 4 20.096 4 21.048 4.952C22 5.904 22 7.435 22 9.85L22 14.15C22 16.565 22 18.096 21.048 19.048C20.096 20 18.565 20 16.15 20L7.85 20C5.435 20 3.904 20 2.952 19.048C2 18.096 2 16.565 2 14.15Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 12L6.5 12L9 16L15 16L17.5 12L22 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
-/* gear/send/speaker 先给占位 span（内含静态 SVG 回退），kubai-init.js 再换成可动 SVG；尺寸仍由各上下文的 .ic 规则控制 */
-const ic = n => { const s = IC[n] || ''; return (n === 'gear' || n === 'send' || n === 'speaker') && s ? `<span class="kdyn" data-kubai="${n}">${s}</span>` : s; };
+/* gear/speaker 先给占位 span（内含静态 SVG 回退），kubai-init.js 再换成可动 SVG；尺寸仍由各上下文的 .ic 规则控制。send 动态已摘除、只用静态图 */
+const ic = n => { const s = IC[n] || ''; return (n === 'gear' || n === 'speaker') && s ? `<span class="kdyn" data-kubai="${n}">${s}</span>` : s; };
 /* 完了の一筆描きマーク（円＋対勾）。CSS の .done-mark で線を引くアニメーション。 */
 const doneMarkHTML = (animate = true) => `<svg class="done-mark${animate ? '' : ' still'}" viewBox="0 0 64 64" aria-hidden="true">
       <circle cx="32" cy="32" r="26" pathLength="1"/>

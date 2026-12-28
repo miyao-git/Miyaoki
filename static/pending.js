@@ -24,10 +24,26 @@ async function viewPending(kind, append, preset) {
   const restoreClick = !!S.restoreScrollNext; S.restoreScrollNext = false;
   const targetSaved = !append ? byKind[kind] : undefined;
   const restoreY = append ? prevSubScroll : keepScroll ? (targetSaved ?? prevSubScroll) : restoreClick ? (targetSaved ?? 0) : 0;
-  S.view = 'pending';   // 外壳クラスは描画直前まで付けない（取得中のホームが flex 化して放大して見えるため）
+  const entering = S.view !== 'pending' && !append && !preset;   // 从首页进待补充：先落骨架页再取数（图标忙碌态转圈在入场中很怪，故不走 act）
+  S.view = 'pending';
   S.pendingKind = kind;
   if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
-  const r = preset || await api(`/api/pending?kind=${kind}&limit=60&offset=${S.pendItems.length}`);
+  if (entering) {
+    setMode(false, true);   // 与骨架同一任务替换内容，不会出现外壳类先行导致的首页变形
+    app.innerHTML = `<div class="wl-fixed">${subTopbar('補充待ち')}</div><div class="subscroll"><div class="set-skel" aria-hidden="true"><div class="skel skel-title"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div><div class="skel"></div></div><div class="pageload"><i class="spin"></i></div></div>`;
+    app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
+    playEnter('fwd');
+  }
+  let r;
+  try { r = preset || await api(`/api/pending?kind=${kind}&limit=60&offset=${S.pendItems.length}`); }
+  catch (e) {
+    if (entering && !preset) {
+      app.innerHTML = `<div class="wl-fixed">${subTopbar('補充待ち')}</div><div class="subscroll"><div class="empty-state">読み込みに失敗しました</div></div>`;
+      app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
+      return;
+    }
+    throw e;
+  }
   if (S.view !== 'pending') return;   // 加载中に戻った場合は描き直さない
   if (!append && !preset && !pendingAutoDone) {
     pendingAutoDone = true;

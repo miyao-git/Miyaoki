@@ -160,7 +160,7 @@ async function openWord(identifier) {
     paint();
   };
   paint();
-  playSequence(wordAudioSeq(c));   // 新規に開いた時だけ自動で読む（修正後の再描画では鳴らさない）
+  playSequence(wordAudioSeq(c), [...el.querySelectorAll('[data-play]')]);   // 新規に開いた時だけ自動で読む（修正後の再描画では鳴らさない）
 }
 
 

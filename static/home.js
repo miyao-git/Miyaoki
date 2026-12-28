@@ -180,7 +180,7 @@ async function viewHome(playDoneMark) {
     <div class="home-head">
       <h1>単語帳</h1>
       <div class="head-btns">
-        <button class="gear-btn head-pending" data-go="pending" aria-label="補充待ち" title="補充待ち">${ic('inbox')}${h.pending_total ? `<span class="icon-badge">${h.pending_total}</span>` : ''}</button>
+        <button class="gear-btn head-pending" data-go="pending" aria-label="補充待ち" title="補充待ち">${ic('inbox')}</button>
         <button class="gear-btn" data-go="settings" aria-label="設定" title="設定">${ic('gear')}</button>
       </div>
     </div>
@@ -215,7 +215,9 @@ async function viewHome(playDoneMark) {
     localStorage.removeItem(SESSION_KEY);
     await startSession();
   });
-  app.querySelectorAll('[data-go]').forEach(b => b.onclick = e => act(e.currentTarget, () => go(b.dataset.go)));
+  app.querySelectorAll('[data-go]').forEach(b => {   // 待补充图标不走 act() 忙碌态：点击直接进骨架页（图标旁转圈很怪）
+    b.onclick = b.classList.contains('head-pending') ? () => go('pending') : e => act(e.currentTarget, () => go(b.dataset.go));
+  });
   const heatCard = $('.heat-card');
   heatCard.onclick = () => go('activity');
   heatCard.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go('activity'); } };

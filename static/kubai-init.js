@@ -3,12 +3,10 @@
 import { createIcon, animate } from './kubai/api.js';
 import settingsIcon from './kubai/line/icons/settings.js';
 import volumeIcon from './kubai/line/icons/volume-2.js';
-import sendIcon from './kubai/line/icons/send.js';
 
 const DEFS = {
   gear: { def: settingsIcon, trigger: 'parent' },
-  send: { def: sendIcon, trigger: 'parent' },
-  speaker: { def: volumeIcon, trigger: 'none' },   // 播放时手动 hover(true) 环播，见下方 __kubaiSpeaker
+  speaker: { def: volumeIcon, trigger: 'none' },   // 播放时手动 hover(true) 环播，见下方 __kubaiSpeaker（send 已摘除动态）
 };
 
 function enhance(root = document) {
@@ -39,10 +37,11 @@ const observer = new MutationObserver(() => {
 observer.observe(document.body, { childList: true, subtree: true });
 enhance();
 
-// 播放状态驱动 speaker 声波循环（audio.js 在 play/ended 时调用）：手动点播只亮被点的那个按钮，其余全亮仅限自动播放（卡面只有一张）
+// 播放状态驱动 speaker 声波循环（audio.js 在 play/ended 时调用）：给了按钮元素就只亮它（并熄掉其余，切换步时不残留），没给才全亮（自动播放的卡面）
 window.__kubaiSpeaker = (on, el) => {
   const one = on && el ? (el.tagName === 'svg' ? el : el.querySelector('svg.kubai-speaker')) : null;
-  (one ? [one] : document.querySelectorAll('svg.kubai-speaker')).forEach(svg => {
-    try { svg.kubai?.hover(!!on); } catch {}
+  if (on && el && !one) return;
+  document.querySelectorAll('svg.kubai-speaker').forEach(svg => {
+    try { svg.kubai?.hover(one ? svg === one : !!on); } catch {}
   });
 };

@@ -20,7 +20,7 @@ function play(src, el) {
    在尾音结束前 0.22s 就切下一条（timeupdate），把每条 mp3 尾部的静音省掉，间隔不再发闷；
    每步只许推进一次（ended/timeupdate/error/catch 哪个先到算哪个）。
    中途任何手动播放都会让序号对不上而停下，不会接着播错位。 */
-function playSequence(srcs) {
+function playSequence(srcs, els) {
   const list = srcs.filter(Boolean);
   if (!list.length) return;
   if (!audioEl) audioEl = new Audio();
@@ -30,7 +30,7 @@ function playSequence(srcs) {
     if (my !== seqN) return;
     if (i >= list.length) { audioEl.onended = null; audioEl.onerror = null; audioEl.ontimeupdate = null; audioEl.onloadedmetadata = null; window.__kubaiSpeaker?.(false); return; }
     audioEl.src = list[i++];
-    window.__kubaiSpeaker?.(true);   // 序列全程保持声波状态，步间不断
+    window.__kubaiSpeaker?.(true, els?.[i - 1]);   // 声波只亮当前步对应的按钮（els 与过滤后的 list DOM 顺序对齐）
     let advanced = false;
     const adv = () => {
       if (advanced || my !== seqN) return;

@@ -12,8 +12,7 @@ function questionHTML(c) {
   // 同音/同字撞车时后端给一句例句提示（目标词换成读音，不露汉字）
   const hint = c.hint ? `<div class="qhint">${ic('hint')} ${esc(c.hint)}</div>` : '';
   if (c.mode === 'audio') {
-    return `<div class="big audio">${ic('speaker')}</div><div class="sub">発音を聞いて答える</div>
-            <button class="small ghost" data-play="/${c.audio}">もう一度</button>${hint}`;
+    return `<button type="button" class="big audio" data-play="/${c.audio}" aria-label="もう一度再生" title="もう一度再生">${ic('speaker')}</button><div class="sub">発音を聞いて答える</div>${hint}`;
   }
   if (c.mode === 'kanji') return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>${hint}`;
   // 异读合并过的词，提示把两个读音都列出来，答哪个都算对
@@ -133,7 +132,7 @@ function renderCard(resume, refresh) {
     if (sc) sc.scrollTop = resume ? sc.scrollHeight : 0;
     if (!resume) {
       preloadAudio(c);
-      if (c.mode === 'audio' && c.audio) play('/' + c.audio);
+      if (c.mode === 'audio' && c.audio) play('/' + c.audio, sc.querySelector('.big.audio'));
     }
   }
   saveSession();
@@ -167,8 +166,8 @@ function nextLayer() {
     });
     el.scrollIntoView({ block: 'nearest' });
   }
-  if (key === 'word') playSequence(wordAudioSeq(c));
-  if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio));
+  if (key === 'word') playSequence(wordAudioSeq(c), [...el.querySelectorAll('[data-play]')]);
+  if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio), [...el.querySelectorAll('[data-play]')]);
   if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();
   saveSession();
 }
