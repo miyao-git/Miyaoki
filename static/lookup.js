@@ -1,5 +1,6 @@
-/* 長押し検索（例句・释义里的词就地查）+ 活化形还原（从 app.js 拆出，须在 app.js 之前加载）。
-   顶层只注册监听器与纯函数；运行时依赖 app.js 的 sheet/api/openWord/act/toast/suppressNextClick/S。
+/* 長押し検索（例句・释义里的词就地查）+ 活化形还原。加载顺序见 index.html（core 之后）。
+   顶层只注册监听器与纯函数；运行时依赖 core.js 的 api/act/toast/S、sheet.js 的 sheet、
+   words.js 的 openWord、gestures.js 的 suppressNextClick（均为调用时求值，加载顺序不约束）。
    tests/test_lookup.js 直接加载本文件测（假 DOM 已备好）。 */
 /* ---------- 長押し検索：例句・释义里的词就地查 ----------
    长按（340ms，早于系统选区发起）层文本 → caretRangeFromPoint 找到落点字符 → 向两侧扩到词字符连续段 →

@@ -16,7 +16,7 @@
 - 不为了「统一」抹掉页面的功能差异；学习页、首页、设置页各有自己的信息层级。
 
 参考实现：`style.css` 的 `.chat-header`、`.ask-empty`、`.msg`、`.ask-box`、`.ask-history`，
-`app.js` 的 `chatHeaderHTML()` / `askChatHTML()`。
+`study.js` 的 `chatHeaderHTML()` / `chat.js` 的 `askChatHTML()`。
 
 ## 2. 基础语言
 

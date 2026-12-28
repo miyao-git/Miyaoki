@@ -30,7 +30,7 @@ function askChatHTML() {
 }
 
 
-/* mdHTML 等迷你 markdown 已拆到 static/md.js；esc 也在那里（加载顺序在 app.js 之前）。 */
+/* mdHTML 等迷你 markdown 与 esc 在 static/md.js（加载顺序最先）。 */
 function wireAsk(el, c) {
   const log = $('#ask-log', el), empty = $('#ask-empty', el);
   const historyPanel = $('#ask-history', el), histList = $('#ask-histlist', el);

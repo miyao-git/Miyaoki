@@ -61,7 +61,7 @@
   恢复 `.subscroll.scrollTop`；层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
 - **弹层打开时背景必须锁住滚动**：底部弹层卡片滚到底后滚动链会传给背后的列表。`sheet()` 打开时给
   body 加 `sheet-open`（`overflow:hidden`）、卡片加 `overscroll-behavior:contain`；iOS 上光靠
-  overflow:hidden 锁不住，靠 `app.js` 里一个非 passive 的 touchmove 守卫拦遮罩区的滑动。
+  overflow:hidden 锁不住，靠 `sheet.js` 里一个非 passive 的 touchmove 守卫拦遮罩区的滑动。
 
 ### 弹层键盘几何（AI 对话页）
 
@@ -88,9 +88,9 @@
 
 ## 前端缓存与发布
 
-- **静态资源缓存策略与版本号同步**：无版本号时手机会一直用启发式缓存里的旧 `app.js`（SW 的 fetch 也走
+- **静态资源缓存策略与版本号同步**：无版本号时手机会一直用启发式缓存里的旧前端 JS（SW 的 fetch 也走
   HTTP 缓存）。现在 `/` 与无版本号资源发 `no-cache`，`/api/*` 发 `no-store`，带 `?v=N` 的发 `immutable`。
-  **改前端代码时把 `static/app.js` 的 `APP_VERSION`、`sw.js` 的 VERSION、`index.html` 的 `?v=N` 一起 +1**，
+  **改前端代码时把 `static/core.js` 的 `APP_VERSION`、`sw.js` 的 VERSION、`index.html` 全部资源的 `?v=N` 一起 +1**，
   否则手机上一直拿旧文件；`tools/sync.py push` 推送前会自动校验，不一致拒绝推送。
   没有可恢复会话时，首页渲染完会预取 `/api/session`，点「スタート」不用等。
 - **service worker 作用域**：默认是脚本所在目录，`/static/sw.js` 只管 `/static/`。注册要显式

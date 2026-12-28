@@ -1,4 +1,4 @@
-/* esc 转义 + AI 回复迷你 markdown（从 app.js 拆出，须在 app.js 之前加载：app.js 启动渲染就用 esc）。
+/* esc 转义 + AI 回复迷你 markdown（加载顺序最先：esc 被全站各文件引用）。
    纯函数、无外部依赖（mdHTML 只用本文件里的 esc/mdInline/mdTable*）；tests/test_md.js 直接加载本文件测。 */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

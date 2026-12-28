@@ -48,6 +48,7 @@ python3 tools/sync.py pull-db    # 把 VPS 线上库备份拉回本地 data/vps_
 - `AGENTS.md` — 项目上下文：工作节奏、工程规则、结构要点、关键设计决定、调试与提交约定。
 - `PITFALLS.md` — 踩过的坑（按主题分类）。
 - `DESIGN.md` — UI 设计规范（视觉与交互呈现）。
+- `ANIMATIONS.md` — 改动画前先填的状态表格式 + debug 慢动作说明。
 
 ## 许可
 
