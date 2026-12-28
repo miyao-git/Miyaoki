@@ -33,7 +33,9 @@ const scaleSlowAnims = () => {
     if (a._slowScaled) return;
     if (target) { if (!set) { set = new Set(); slowScaledKeys.set(target, set); } set.add(key); }
     a._slowScaled = true;
+    const ct = a.currentTime;
     eff.updateTiming({ duration: t.duration * f });
+    if (ct != null) a.currentTime = ct * f;   // 同步乘当前时间保进度连续（否则进度%被压回，画面左跳一格）
   });
 };
 document.addEventListener('transitionrun', scaleSlowAnims, true);
