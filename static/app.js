@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v167';
+const APP_VERSION = 'v168';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -2401,7 +2401,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
     return data;
   })();
   const [data] = await Promise.all([peekDone, paintDone]);
-  const remain = 380 - (Date.now() - t0);
+  const remain = 405 - (Date.now() - t0);
   if (remain > 0) await new Promise(res => setTimeout(res, remain));
   // 不先清着色再渲染：旧 DOM 的完成态直接由新 DOM 的选中态接替（清了会闪一下再重着色）
   if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }

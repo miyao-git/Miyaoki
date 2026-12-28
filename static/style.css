@@ -185,8 +185,9 @@ button.busy::after {
 .ht-label { position: relative; z-index: 1; }
 /* 一覧の分页：当前页と邻页を横に並べて跟手させる外枠 */
 .pager { position: relative; overflow: hidden; }
+#app.subshell .pager { margin-inline: -14px; }   /* 分页の裁剪を画面縁まで広げる（内側の余白はページ側へ） */
 .pager-strip { position: relative; will-change: transform; }
-.pager-page { min-width: 0; }
+.pager-page { min-width: 0; padding-inline: 14px; }
 .pager-peek { position: absolute; top: 0; width: 100%; }
 .wtabs.filter-tabs .wt-all, .wtabs.filter-tabs .wt-r4 { --wc: var(--accent); }
 .wtabs.filter-tabs .wt-r1 { --wc: var(--bad); }
