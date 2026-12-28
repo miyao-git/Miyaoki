@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v162';
+const APP_VERSION = 'v163';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -2528,7 +2528,7 @@ function showHomeBehind() {
   bgLayer.className = 'pop-bg';
   bgLayer.innerHTML = `<div class="pop-inner">${S.homeHTML}</div>`;
   const inner = bgLayer.firstElementChild;
-  inner.style.marginTop = getComputedStyle(document.body).paddingTop;
+  inner.style.marginTop = 'var(--sat)';   // 外壳では body padding が 0 のため、実ホームとの段差を安全区で直接そろえる
   document.body.insertBefore(bgLayer, app);
   app.style.position = 'relative';   // #app を下層より上に（同格の位置要素は DOM 順で上）
 }
@@ -2544,6 +2544,7 @@ function hideHomeBehind() {
 let dragCover = null;
 function applyDragCover() {
   if (dragCover) return;
+  if (app.classList.contains('study') || app.classList.contains('subshell')) return;   // 外壳は元々全屏で安全区込みのため上拉補償が二重になる
   dragCover = {marginTop: app.style.marginTop, paddingTop: app.style.paddingTop, paddingBottom: app.style.paddingBottom};
   app.style.marginTop = 'calc(var(--sat) * -1)';
   app.style.paddingTop = 'calc(14px + var(--sat))';
