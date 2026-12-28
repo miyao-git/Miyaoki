@@ -1,11 +1,13 @@
 /* ビュー切替の外殻：setMode / playEnter / snapshotLayer / popOut（studymode/subshellmode のクラス操作）。 */
 /* ---------- 视图切换：学习页锁住整页滚动，其余页面正常滚动 ---------- */
-function setMode(study, subshell) {
-  app.className = study ? 'study' : (subshell ? 'subshell' : '');
+function setMode(study, subshell, home) {
+  app.className = study ? 'study' : (subshell ? 'subshell' : (home ? 'home' : ''));
   document.documentElement.classList.toggle('studymode', study);
   document.body.classList.toggle('studymode', study);
   document.documentElement.classList.toggle('subshellmode', !!subshell && !study);
   document.body.classList.toggle('subshellmode', !!subshell && !study);
+  document.documentElement.classList.toggle('homemode', !!home && !study && !subshell);
+  document.body.classList.toggle('homemode', !!home && !study && !subshell);
   if (!study) app.onclick = null;   // 学习页的「点空白披露」不能带到别的页面
 }
 

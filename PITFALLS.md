@@ -19,6 +19,11 @@
   判据：设备端调试面板 innerH 正常 956，被压时 894。
   ③ `classList.toggle(name, undefined)` 是翻转不是移除，`setMode` 里的开关一律传 `!!xxx` 布尔值
   （曾因此冷启动进首页把模式翻开、标题顶进状态栏）。
+- **homemode 同 subshellmode 三件套**：首页定高锁滚动（`setMode(false,false,true)` 在渲染那一刻挂）——
+  `body.homemode{padding:0}` 安全区由 `#app.home` 的 `padding-top:calc(14px+var(--sat))` 承担一次；
+  html/body.homemode 不加 `height:100%`，standalone 才覆盖 `height:100vh`；子页的 `#app:not(.study)>*` 的
+  `pan-y` 在首页要上書き `touch-action:none`（光靠 overflow:hidden 弹不掉橡胶带）。
+  矮屏/横屏内容一屏装不下（实测首页底边约 604+安全区、续学态再 +56），`max-height:740px` 时改外壳内滚，入口卡不能截断。
 - **外壳类名在渲染那一刻才挂/才拆**：进子页面若在数据返回前就挂上外壳类，当前页面会被 flex 化变形
   （首页会先「放大」再播动画）；离开时同理，等渲染首页时才拆（学习页同理，注释在 `setMode` 调用处）。
 - **底部控件要落在安全区里**：Face ID 机型底部安全区 34pt、屏幕圆角半径约 62pt，离底边 8pt 会被横向

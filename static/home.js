@@ -170,7 +170,7 @@ async function viewHome() {
   // 右滑帰りは既に旧ページが滑り出た後なので層は作らず、ホーム側の入場で足りる。
   if (hadBg) hideHomeBehind();   // 新ホームを描く前に外す（下層の複製とIDが重なり #start を取り違えるため）
   const popLayer = back && !swipingBack && (SUB_VIEWS.includes(prev) || prev === 'study' || prev === 'done') ? snapshotLayer() : null;
-  setMode(false);
+  setMode(false, false, true);
   app.innerHTML = `
     <div class="home-head">
       <h1>単語帳</h1>

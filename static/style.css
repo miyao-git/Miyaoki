@@ -60,6 +60,8 @@ html.studymode, body.studymode { overflow: hidden; height: 100%; }
 body.studymode { padding: 0; }
 html.subshellmode, body.subshellmode { overflow: hidden; }   /* height:100% を付けると入退場で iOS の視口高が跳ぶため付けない（外壳自体の高さで足りる） */
 body.subshellmode { padding: 0; }   /* 外壳内での安全区は #app.subshell の padding-top だけで処理する（二重にすると窓が滚げる） */
+html.homemode, body.homemode { overflow: hidden; }   /* 首页固定死：上下滑不给滚（height:100% 同 subshellmode 不加，理由同上） */
+body.homemode { padding: 0; }   /* 安全区改由 #app.home 的 padding-top 承担一次（同 subshellmode） */
 /* 弹层打开时锁住背景滚动（sheet() 加/去这个类），否则滑弹层会把列表一起拖着滚 */
 body.sheet-open { overflow: hidden; }
 #app.study {
@@ -73,6 +75,9 @@ body.sheet-open { overflow: hidden; }
    要贴到真正的屏幕底边必须用 100vh。Safari 标签页里 dvh 才等于可见区。 */
 html.standalone.studymode, body.standalone.studymode { height: 100vh; }
 html.standalone #app.study { height: 100vh; }
+#app.home { height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); overflow: hidden; }
+html.standalone #app.home { height: 100vh; }
+html.standalone.homemode, body.standalone.homemode { height: 100vh; }   /* 布局视口を vh に保つ（同 studymode/subshellmode） */
 /* 学习页顶栏不能用 sticky（外壳定高结构），改 relative 只为给 ::before 定位，top 必须清掉
    （外壳 padding 已含安全区，基础规则的 top 会把它整体下移留空缝）；--sext 清零是不让
    ::before 往上伸出盒子（外壳里没有条带可盖，伸了只会让渐变错位）。负边距把顶叠到滚动区上。 */
@@ -106,6 +111,13 @@ button:disabled { opacity: .5; }
 /* 子ページの本文は引き続き横方向を JS の戻るジェスチャーに任せる。
    ただし filter-tabs 自体はスクロール要素なので、その領域だけネイティブ横スクロールを許可する。 */
 #app:not(.study) > :not(.filter-tabs) { touch-action: pan-y; }
+/* ホームは縦スクロール自体を与えない：子の pan-y を none に上書きし、ブラウザの縦パン（ゴムバンド含む）を止める（JS の横スワイプは touch イベントで届く） */
+#app.home:not(.study) > :not(.filter-tabs) { touch-action: none; }
+/* 一屏装不下的矮屏/横屏：外壳内部だけ滚（入口卡不能截断）。通常の縦画面（844+）は上の通り固定のまま */
+@media (max-height: 740px) {
+  #app.home { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  #app.home:not(.study) > :not(.filter-tabs) { touch-action: pan-y; }
+}
 /* 前進（ホーム→子ページ）は右から、戻る（子ページ→ホーム）は左から入ってくる。260ms 前後で収まる。 */
 #app.view-fwd { animation: viewFwd .26s cubic-bezier(.2,.8,.25,1); }
 #app.view-back { animation: viewBack .26s cubic-bezier(.2,.8,.25,1); }
