@@ -83,7 +83,7 @@ function topbarHTML(c, idx, total, pct, modeLabel) {
 }
 
 function bindCard(c) {
-  $('#quit').onclick = () => { if (S.swiped) return; mkLog('navback click'); viewHome(); };
+  $('#quit').onclick = () => { if (S.swiped) return; viewHome(); };
   $('#more').onclick = e => { e.stopPropagation(); openMore(c); };
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
     e.stopPropagation(); play(b.dataset.play);
@@ -259,7 +259,7 @@ function viewDone() {
       <button class="primary done-home" id="home">ホーム</button>
       ${S.done.length ? `<button id="last" class="done-back">${ic('back')}<span>直前の語に戻る</span></button>` : ''}
     </div>`;
-  $('#home').onclick = () => { if (S.swiped) return; mkLog('navback click'); viewHome(); };
+  $('#home').onclick = () => { if (S.swiped) return; viewHome(); };
   $('#again').onclick = e => act(e.currentTarget, () => startSession());
   const last = $('#last');
   if (last) last.onclick = () => back();

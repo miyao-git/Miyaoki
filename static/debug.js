@@ -12,13 +12,6 @@ const slowFactor = () => {
   return Number.isFinite(n) && n > 1 ? n : 1;
 };
 const animMs = ms => Math.round(ms * slowFactor());
-/* debug 事件日志（仅 debugOn 时记录，浮层显示最近 8 条）：定位动画竞态时看事件顺序用，诊断完可删。 */
-const mkLogBuf = [];
-const mkLog = m => {
-  if (!debugOn()) return;
-  mkLogBuf.push(`${(performance.now() / 1000).toFixed(1)} ${m}`);
-  if (mkLogBuf.length > 40) mkLogBuf.shift();
-};
 const slowScaledKeys = new WeakMap();   // WebKit 的 getAnimations 可能返回新包装对象，expando 标记会丢导致重复乘倍率
 const scaleSlowAnims = () => {
   const f = slowFactor(); if (f <= 1) return;
@@ -93,7 +86,6 @@ function ensureDbgOverlay() {
       `scrollY ${Math.round(window.scrollY)}`,
       `sheets ${sheets.length} rect ${r ? Math.round(r.top) + '..' + Math.round(r.bottom) + ' h' + Math.round(r.height) : '-'} slow x${slowFactor()}`,
       `active ${document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : '-'}`,
-      ...mkLogBuf.slice(-8),
     ].join('<br>');
   };
   upd();

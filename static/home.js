@@ -153,7 +153,6 @@ async function viewActivity() {
 
 async function viewHome() {
   const prev = S.view;
-  mkLog(`viewHome prev=${prev} swb=${swipingBack}`);
   const back = prev !== 'home';   // 他の画面から戻る場合は左から入ってくる
   S.view = 'home';
   S.wq = ''; S.wkind = 'all'; S.witems = []; S.wsel = null;   // 离开单词一覧时清掉搜索与筛选
@@ -171,7 +170,6 @@ async function viewHome() {
   // 右滑帰りは既に旧ページが滑り出た後なので層は作らず、ホーム側の入場で足りる。
   if (hadBg) hideHomeBehind();   // 新ホームを描く前に外す（下層の複製とIDが重なり #start を取り違えるため）
   const popLayer = back && !swipingBack && (SUB_VIEWS.includes(prev) || prev === 'study' || prev === 'done') ? snapshotLayer() : null;
-  mkLog(`viewHome landed hadBg=${hadBg} pop=${!!popLayer}`);
   setMode(false);
   app.innerHTML = `
     <div class="home-head">
