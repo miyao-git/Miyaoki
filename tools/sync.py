@@ -79,7 +79,7 @@ def code_hash():
 
 
 def check_versions(root=ROOT):
-    """推送前校验前端版本号四处一致：app.js 的 APP_VERSION、index.html 的两处 ?v=、sw.js 的 VERSION。
+    """推送前校验前端版本号各处一致：app.js 的 APP_VERSION、index.html 各资源 ?v=、sw.js 的 VERSION。
     漏 bump 一处，手机就会按旧版本号吃 immutable 缓存拿旧文件（或新旧代码混搭）。"""
     def grab(rel, pat):
         m = re.search(pat, open(os.path.join(root, rel), encoding="utf-8").read())
@@ -87,12 +87,14 @@ def check_versions(root=ROOT):
     found = {
         "app.js APP_VERSION": grab("static/app.js", r"APP_VERSION\s*=\s*'v(\d+)'"),
         "index.html app.js": grab("static/index.html", r"app\.js\?v=v?(\d+)"),
+        "index.html md.js": grab("static/index.html", r"md\.js\?v=v?(\d+)"),
+        "index.html lookup.js": grab("static/index.html", r"lookup\.js\?v=v?(\d+)"),
         "index.html style.css": grab("static/index.html", r"style\.css\?v=v?(\d+)"),
         "sw.js VERSION": grab("static/sw.js", r"VERSION\s*=\s*'v(\d+)'"),
     }
     if len(set(found.values())) != 1:
         print(f"!!! 前端版本号不一致，拒绝推送：{found}", flush=True)
-        print("    app.js / index.html 两处 ?v= / sw.js 必须同为一个版本号（改前端代码时一起 +1）", flush=True)
+        print("    app.js / index.html 各处 ?v= / sw.js 必须同为一个版本号（改前端代码时一起 +1）", flush=True)
         sys.exit(1)
     return "v" + found["app.js APP_VERSION"]
 

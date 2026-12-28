@@ -3,14 +3,11 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v169';
+const APP_VERSION = 'v170';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
 let enterFwd = false;      // go() 経由で開いた子ページは右から入ってくる（前進）。一度で消費され、タブ切替・検索の再描画では再生しない
-
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* SF 风格内联图标（描边 currentColor，跟主题色走；不用 emoji——彩色且各端渲染不一） */
 const IC = {
@@ -199,6 +196,28 @@ function preloadAudio(c) {
 /* ---------- 调试：?debug=1 或在首页连点标题 5 次开启（PWA 里没有地址栏） ---------- */
 const debugOn = () => new URLSearchParams(location.search).has('debug')
   || localStorage.getItem('monokakido_debug') === '1';
+/* debug 时慢动作：?slow=N 优先，没给时 debug 开 = x5、关 = x1（每次调用实时读，
+   连点 5 下开 debug 也立刻生效）。ego/桌面调试开 ?debug=1 即可逐帧看动画。
+   style.css 里的 transition/animation 靠下方事件把时长乘倍率；JS 写死的时长走 animMs()。
+   只慢画面上的时长：600ms 连点锁、键盘定位重试这类逻辑计时不慢（原样写数字）。 */
+const slowFactor = () => {
+  const q = new URLSearchParams(location.search).get('slow');
+  const n = q !== null ? parseFloat(q) : (debugOn() ? 5 : 1);
+  return Number.isFinite(n) && n > 1 ? n : 1;
+};
+const animMs = ms => Math.round(ms * slowFactor());
+const scaleSlowAnims = () => {
+  const f = slowFactor(); if (f <= 1) return;
+  document.getAnimations().forEach(a => {
+    if (a._slowScaled) return;
+    const t = a.effect && a.effect.getTiming();
+    if (!t || !t.duration || t.duration === Infinity || t.iterations === Infinity) return;
+    a._slowScaled = true;
+    a.effect.updateTiming({ duration: t.duration * f });
+  });
+};
+document.addEventListener('transitionrun', scaleSlowAnims, true);
+document.addEventListener('animationstart', scaleSlowAnims, true);
 /* 主题色：空=默认蓝（跟随系统深浅），其余值对应 style.css 里的 :root[data-theme=...] 两套配色。
    localStorage 镜像只为首屏先套上（设置以服务端为准，首页加载后覆盖镜像）。 */
 function applyTheme(v, mirror) {
@@ -250,7 +269,7 @@ function ensureDbgOverlay() {
       `dvh ${dvh} vh ${vh} sat ${satP} sab ${sab}`,
       `bar ${br ? Math.round(br.top) + '..' + Math.round(br.bottom) : '-'} screen ${screen.height}`,
       `scrollY ${Math.round(window.scrollY)}`,
-      `sheets ${sheets.length} rect ${r ? Math.round(r.top) + '..' + Math.round(r.bottom) + ' h' + Math.round(r.height) : '-'}`,
+      `sheets ${sheets.length} rect ${r ? Math.round(r.top) + '..' + Math.round(r.bottom) + ' h' + Math.round(r.height) : '-'} slow x${slowFactor()}`,
       `active ${document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : '-'}`,
     ].join('<br>');
   };
@@ -282,7 +301,7 @@ function playEnter(dir) {
   app.classList.remove('view-fwd', 'view-back');
   void app.offsetWidth;   // 前回のクラスが残っていてもアニメーションを再起動させる
   app.classList.add(cls);
-  setTimeout(() => app.classList.remove(cls), 300);
+  setTimeout(() => app.classList.remove(cls), animMs(300));
 }
 
 /* 子ページ→ホームの戻る遷移：現在のページをそのまま一枚の層にして上に残し、
@@ -320,7 +339,7 @@ function popOut(layer) {
     layer.style.transition = 'transform .26s cubic-bezier(.2,.8,.25,1)';
     layer.style.transform = 'translateX(100%)';
   });
-  setTimeout(() => layer.remove(), 300);
+  setTimeout(() => layer.remove(), animMs(300));
 }
 
 /* ---------- ホーム ---------- */
@@ -1101,88 +1120,8 @@ function askChatHTML() {
     </div>`;
 }
 
-/* AI 回复的迷你 markdown：模型常输出 **粗体**、列表、链接，纯文本上屏会把标记原样露出来。
-   先整体转义再做变换（esc 在 mdHTML 里），只认 http(s) 链接，所以拼出来的 HTML 不可注入。
-   流式时 ** 等标记可能还没闭合：正则只配对闭合的，未闭合部分保持原文，闭合后下一次增量自动生效。 */
-function mdInlineLite(s) {
-  return s
-    .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/__([^_]+?)__/g, '<strong>$1</strong>')
-    .replace(/(^|[^\w*])\*([^*\s](?:[^*]*[^*\s])?)\*/g, '$1<em>$2</em>')
-    .replace(/(^|[^\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])/g, '$1<em>$2</em>')
-    .replace(/~~([^~]+?)~~/g, '<del>$1</del>');
-}
-function mdInline(s) {          // s 已转义；code 和链接先摘出来防误伤别的变换
-  const stash = [];
-  const keep = html => '\u0001' + (stash.push(html) - 1) + '\u0001';
-  s = s.replace(/`([^`\n]+)`/g, (m, c) => keep('<code>' + c + '</code>'));
-  s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    (m, t, u) => keep('<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + mdInlineLite(t) + '</a>'));
-  s = mdInlineLite(s);
-  let guard = 0;               // 链接里的 code 占位符要多轮才能还原完（上限防死循环）
-  while (s.includes('\u0001') && guard++ < 10)
-    s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => stash[+i]);
-  return s;
-}
-function mdTableCells(line) {
-  let t = line.trim();
-  if (t.startsWith('|')) t = t.slice(1);
-  if (t.endsWith('|')) t = t.slice(0, -1);
-  return t.split('|').map(c => c.trim());
-}
-function mdTableAligns(line) {
-  if (!line.includes('|')) return null;
-  const cells = mdTableCells(line);
-  if (!cells.every(c => /^:?-{3,}:?$/.test(c))) return null;
-  return cells.map(c => c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : '');
-}
-function mdTableHTML(headers, aligns, rows) {
-  const cell = (tag, text, i) => `<${tag}${aligns[i] ? ` style="text-align:${aligns[i]}"` : ''}>${mdInline(text)}</${tag}>`;
-  let html = '<div class="md-table-wrap"><table><thead><tr>' + headers.map((h, i) => cell('th', h, i)).join('') + '</tr></thead><tbody>';
-  for (const row of rows) {
-    while (row.length < headers.length) row.push('');
-    html += '<tr>' + row.slice(0, headers.length).map((c, i) => cell('td', c, i)).join('') + '</tr>';
-  }
-  return html + '</tbody></table></div>';
-}
-function mdHTML(text) {
-  let html = '', para = [], list = null;
-  const flushPara = () => { if (para.length) { html += '<p>' + para.map(mdInline).join('<br>') + '</p>'; para = []; } };
-  const closeList = () => { if (list) { html += '</' + list + '>'; list = null; } };
-  const lines = esc(text).split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].trim();
-    let m;
-    if (!t) { flushPara(); closeList(); continue; }
-    // 表头 + 分隔行都到齐才认表格；流式只收到表头时仍按原文段落显示。
-    const aligns = t.includes('|') && i + 1 < lines.length ? mdTableAligns(lines[i + 1].trim()) : null;
-    const headers = aligns && mdTableCells(t);
-    if (headers && headers.length === aligns.length) {
-      flushPara(); closeList();
-      const rows = [];
-      let j = i + 2;
-      while (j < lines.length && lines[j].trim().includes('|')) rows.push(mdTableCells(lines[j++]));
-      html += mdTableHTML(headers, aligns, rows);
-      i = j - 1;
-      continue;
-    }
-    if (/^(-{3,}|\*{3,})$/.test(t)) { flushPara(); closeList(); html += '<hr>'; continue; }
-    if (m = t.match(/^#{1,6}\s+(.*)$/)) { flushPara(); closeList(); html += '<div class="md-h">' + mdInline(m[1]) + '</div>'; continue; }
-    if (m = t.match(/^&gt;\s?(.*)$/)) { flushPara(); closeList(); html += '<blockquote>' + mdInline(m[1]) + '</blockquote>'; continue; }
-    if (m = t.match(/^[-*•・]\s+(.*)$/)) {
-      flushPara(); if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; }
-      html += '<li>' + mdInline(m[1]) + '</li>'; continue;
-    }
-    if (m = t.match(/^\d+[.)]\s+(.*)$/)) {
-      flushPara(); if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; }
-      html += '<li>' + mdInline(m[1]) + '</li>'; continue;
-    }
-    closeList(); para.push(t);
-  }
-  flushPara(); closeList();
-  return html;
-}
 
+/* mdHTML 等迷你 markdown 已拆到 static/md.js；esc 也在那里（加载顺序在 app.js 之前）。 */
 function wireAsk(el, c) {
   const log = $('#ask-log', el), empty = $('#ask-empty', el);
   const historyPanel = $('#ask-history', el), histList = $('#ask-histlist', el);
@@ -1673,283 +1612,8 @@ async function openWord(identifier) {
   });
 }
 
-/* ---------- 長押し検索：例句・释义里的词就地查 ----------
-   长按（340ms，早于系统选区发起）层文本 → caretRangeFromPoint 找到落点字符 → 向两侧扩到词字符连续段 →
-   生成包含落点的候选子串（长优先、每长度取两端）一次问 /api/lookup。在库的点开详情，
-   没在库的给物書堂入口（在那边收藏后下次构建自动进学習対象）。「もっと見る」里结构化的
-   关联词是 .lk span，点击（capture 阶段拦截，不触发点空白披露）走同一条路。 */
-const WORD_CHAR = /[\u3040-\u30ff\u3400-\u9fffA-Za-z0-9]/;
 
-function lookupCandidates(run, pos) {
-  const cands = [];
-  const add = s => { if (s && !cands.includes(s)) cands.push(s); };
-  add(run);
-  for (let len = run.length - 1; len >= 2 && cands.length < 24; len--) {
-    const a = Math.max(0, pos - len + 1);
-    add(run.slice(a, a + len));
-    const b = Math.min(pos, run.length - len);
-    add(run.slice(b, b + len));
-  }
-  if (run.length < 2) add(run);
-  return cands;
-}
-
-function maybeLookupHint() {
-  if (localStorage.getItem('mk_lookup_hint')) return;
-  localStorage.setItem('mk_lookup_hint', '1');
-  toast('単語を長押しすると調べられます');
-}
-
-async function openLookup(run, cands, mention) {
-  const el = sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
-  let items = [];
-  try {
-    const r = await api('/api/lookup', { method: 'POST', body: { texts: cands, mention: !!mention } });
-    items = r.items || [];
-  } catch (err) {
-    el.remove();
-    return toast('検索に失敗：' + err.message);
-  }
-  const best = items.length ? items[0].q : run;
-  el.firstElementChild.innerHTML = `
-    <div class="row" style="margin-bottom:8px">
-      <h2 class="grow sheet-title" style="margin:0">「${esc(run)}」</h2>
-    </div>
-    ${items.length ? items.map(it => `
-      <div class="wl" data-id="${esc(it.identifier)}">
-        <div class="main">
-          <div class="hl">${esc(it.headline)}</div>
-          <div class="rd">${esc(it.reading)}</div>
-          <div class="chips">
-            ${it.jlpt ? `<span class="chip">${esc(it.jlpt)}</span>` : ''}
-            ${it.freq_rank ? `<span class="chip">頻度 ${it.freq_rank}</span>` : ''}
-            ${it.state === 0 ? '<span class="chip">未学習</span>' : `<span class="chip">学習 ${it.reps} 回</span>`}
-          </div>
-        </div>
-      </div>`).join('')
-      : '<div class="empty-state" style="padding:24px 8px 8px">単語帳にはまだ登録されていません。</div>'}
-    <div class="row" style="margin-top:12px">
-      <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(best)}">物書堂で調べる</a>
-      ${items.length ? '' : '<button class="small grow primary" id="lk-add">単語帳に追加</button>'}
-    </div>
-    ${items.length ? '' : '<div class="dim small" style="margin-top:8px">追加すると、次回の取り込みで読み・意味・例文が補われます。</div>'}`;
-  el.querySelectorAll('.wl').forEach(row => row.onclick = () => { el.remove(); openWord(row.dataset.id); });
-  const addBtn = $('#lk-add', el);
-  if (addBtn) addBtn.onclick = e => act(e.currentTarget, async () => {
-    try {
-      const r = await api('/api/add-word', {method: 'POST', body: {text: best}});
-      el.remove();
-      toast(r.exists ? 'すでに登録されています' : '追加しました');
-    } catch (err) {
-      toast('追加に失敗：' + err.message);
-    }
-  });
-}
-
-function segmentAt(text, offset) {
-  try {
-    const segs = [...new Intl.Segmenter('ja-JP', { granularity: 'word' }).segment(text)];
-    for (let i = 0; i < segs.length; i++) {
-      const s = segs[i];
-      if (offset >= s.index && offset < s.index + s.segment.length) {
-        // WebKit 会把 ますます 切成 ます+ます（次々・さま... 这类叠词同理），落点在其中一段时
-        // 查到的词只剩一半、还原还会拿着半截词乱配。相邻段与本段全等就并起来，其余不动。
-        let seg = s.segment;
-        while (segs[i + 1] && segs[i + 1].segment === s.segment) seg += segs[++i].segment;
-        return seg === s.segment ? s : { segment: seg, index: s.index };
-      }
-    }
-  } catch {}
-  return null;
-}
-
-/* 动词/形容词变形还原：把查到的活用形变回词典形当候选（服务端只认精确命中，多生成无害）。
-   恵まれている → 恵まれて → 恵まれる → 恵む 这样链式还原；促音便/拨音便/イ音便
-   一并生成同行候选（って→う・つ・る、んで→ぬ・む・ぶ、いで→く・ぐ），真词由服务端筛。 */
-const A2U = {'か':'く','が':'ぐ','さ':'す','ざ':'ず','た':'つ','だ':'つ','な':'ぬ','は':'う','ば':'ぶ','ぱ':'ぷ','ま':'む','や':'う','ら':'る','わ':'う'};
-const I2U = {'き':'く','ぎ':'ぐ','し':'す','じ':'ず','ち':'つ','に':'ぬ','ひ':'う','び':'ぶ','み':'む','り':'る','い':'う'};
-const E2U = {'け':'く','げ':'ぐ','せ':'す','ぜ':'ず','て':'つ','で':'つ','ね':'ぬ','へ':'う','べ':'ぶ','め':'む','れ':'る','え':'う'};
-const O2U = {'こ':'く','ご':'ぐ','そ':'す','と':'つ','の':'ぬ','も':'む','ぼ':'ぶ','ろ':'る','お':'う'};
-function mapLast(s, map) { const m = map[s[s.length - 1]]; return m ? s.slice(0, -1) + m : null; }
-function deinflectForms(s) {
-  const out = new Set();
-  let frontier = [s];
-  for (let round = 0; round < 3; round++) {
-    const next = [];
-    const add = x => { if (x && x.length >= 2 && x !== s && !out.has(x)) { out.add(x); next.push(x); } };
-    // 一段動詞の「+る」候補は語幹末がえ段・漢字のときだけ出す。助詞や連用形の残り（はます→はる、
-    // すます→する）のように、たまたま実在する単語に化けるゴミ候補を防ぐ。する/くる/いる の
-    // 語幹1字の例外は個別に足す（きます は着る・来るの両方あり得るので両方出す）。
-    const addIchidan = st => {
-      if (!st) return;
-      if (st === 'し') { add('する'); return; }
-      if (st === 'き') { add('くる'); add('きる'); return; }
-      const last = st[st.length - 1];
-      if (/[\u3400-\u9fff]/.test(last) || 'けげせぜてでねへべめれえい'.includes(last)) add(st + 'る');
-    };
-    for (const f of frontier) {
-      for (const suf of ['ています','ていた','ている','てある','ておく','てしまう','ちゃう','じゃう'])
-        if (f.endsWith(suf)) add(f.slice(0, -suf.length) + 'て');
-      if (f.endsWith('って')) { const st = f.slice(0, -2); add(st + 'う'); add(st + 'つ'); if (st.length >= 2 || (st && 'あない'.includes(st)) || /[\u3400-\u9fff]/.test(st[st.length - 1] || '')) add(st + 'る'); if (/[\u3400-\u9fff]/.test(st[st.length - 1] || '')) add(st + 'く'); }
-      else if (f.endsWith('んで')) { const st = f.slice(0, -2); add(st + 'ぬ'); add(st + 'む'); add(st + 'ぶ'); }
-      else if (f.endsWith('いで')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
-      else if (f.endsWith('いて')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
-      else if (f.endsWith('して')) { const st = f.slice(0, -2); add(st + 'す'); add(st + 'する'); }
-      else if (f.endsWith('て')) addIchidan(f.slice(0, -1));
-      if (f.endsWith('った')) { const st = f.slice(0, -2); add(st + 'う'); add(st + 'つ'); if (st.length >= 2 || (st && 'あない'.includes(st)) || /[\u3400-\u9fff]/.test(st[st.length - 1] || '')) add(st + 'る'); if (/[\u3400-\u9fff]/.test(st[st.length - 1] || '')) add(st + 'く'); }
-      else if (f.endsWith('んだ')) { const st = f.slice(0, -2); add(st + 'ぬ'); add(st + 'む'); add(st + 'ぶ'); }
-      else if (f.endsWith('いだ')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
-      else if (f.endsWith('いた')) { const st = f.slice(0, -2); add(st + 'く'); add(st + 'ぐ'); }
-      else if (f.endsWith('した')) { const st = f.slice(0, -2); add(st + 'す'); add(st + 'する'); }
-      else if (f.endsWith('た')) addIchidan(f.slice(0, -1));
-        else if (f.endsWith('だ')) addIchidan(f.slice(0, -1));
-      if (f.endsWith('ない')) { const st = f.slice(0, -2); add(mapLast(st, A2U)); addIchidan(st); }
-      for (const suf of ['ました','ません','ます','たい']) {
-        if (f.endsWith(suf)) { const st = f.slice(0, -suf.length); add(mapLast(st, I2U)); addIchidan(st); break; }
-      }
-      if (f.endsWith('られる')) addIchidan(f.slice(0, -3));
-      else if (f.endsWith('れる')) add(mapLast(f.slice(0, -2), A2U));
-      if (f.endsWith('させる')) addIchidan(f.slice(0, -3));
-      else if (f.endsWith('せる')) add(mapLast(f.slice(0, -2), A2U));
-      if (f.endsWith('よう')) { addIchidan(f.slice(0, -2)); add(mapLast(f.slice(0, -1), O2U)); }
-      if (f.endsWith('れば')) { const st = f.slice(0, -2); add(mapLast(st, E2U)); addIchidan(st); }
-      if (f.endsWith('くない')) add(f.slice(0, -3) + 'い');
-      else if (f.endsWith('かった')) add(f.slice(0, -3) + 'い');
-      else if (f.endsWith('くて')) add(f.slice(0, -2) + 'い');
-      else if (f.endsWith('ければ')) add(f.slice(0, -3) + 'い');
-      if (f.endsWith('じゃない')) add(f.slice(0, -4));
-      else if (f.endsWith('なった')) add(f.slice(0, -3));
-    }
-    if (!next.length) break;
-    frontier = next;
-  }
-  return [...out];
-}
-
-function doLookupAt(x, y) {
-  const range = document.caretRangeFromPoint(x, y);
-  if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return;
-  // 振り仮名の <rt> や <mark> でテキストノードが割れていると落点ノード内しか広げられず、
-  // 「否む」の「否」だけを拾う。親ブロックの本文テキスト（<rt>除く）を繋いでから広げる。
-  let text = range.startContainer.textContent, anchor = range.startOffset;
-  const block = range.startContainer.parentElement?.closest('div, h2, p, li');
-  if (block) {
-    let flat = '', pos = -1;
-    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (n.parentElement?.closest('rt')) continue;
-      if (n === range.startContainer) pos = flat.length + range.startOffset;
-      flat += n.textContent;
-    }
-    if (pos >= 0 && flat) { text = flat; anchor = pos; }
-  }
-  let l = anchor, r = anchor;
-  while (l > 0 && WORD_CHAR.test(text[l - 1])) l--;
-  while (r < text.length && WORD_CHAR.test(text[r])) r++;
-  if (!l && !r) return;
-  let run = text.slice(l, r);
-  const fullRun = run, fullPos = anchor - l;
-  let cands = lookupCandidates(run, fullPos);
-  // 例句是一整块文本节点，直接扩段会把整句当词：先用分词定位到落点所在的词，
-  // 分词结果排最前，扩段候选留作兜底（分词切错时还能搜到）。
-  const seg = segmentAt(text, anchor);
-  let segText = null;
-  if (seg && seg.segment.trim() && !/^[。、．，！？「」『』（）()【】・:：;；\s]+$/.test(seg.segment)) {
-    segText = seg.segment;
-    run = seg.segment;
-    const segCands = lookupCandidates(seg.segment, Math.min(anchor - seg.index, seg.segment.length - 1));
-    cands = [...segCands, ...cands.filter(c => !segCands.includes(c))].slice(0, 24);
-  }
-  // 活用形还原排最前：分词常把 恵まれている 切成 恵|まれ|て|いる，落点在假名片段上时
-  // 直接查片段会配到无关词（まれ=稀）。还原只跑落点附近的有限窗口（分词前后扩几个字、
-  // 含落点的 ≤12 字子串），过长的中间形（如整句+て）直接丢掉，不让它们挤占候选名额。
-  const bases = [];
-  const addBase = s => { if (s && s.length >= 2 && !bases.includes(s)) bases.push(s); };
-  if (segText) {
-    addBase(segText);
-    addBase(text.slice(Math.max(l, seg.index - 3), Math.min(r, seg.index + seg.segment.length + 6)));
-  }
-  for (let len = 2; len <= Math.min(12, fullRun.length); len++)
-    for (let s0 = Math.max(0, fullPos - len + 1); s0 <= Math.min(fullPos, fullRun.length - len); s0++)
-      addBase(fullRun.slice(s0, s0 + len));
-  const deinf = [];
-  for (const base of bases)
-    for (const d of deinflectForms(base)) if (!deinf.includes(d)) deinf.push(d);
-  const filtered = deinf.filter(d => d.length <= (segText ? segText.length + 4 : 12));
-  filtered.sort((a, b) => b.length - a.length);
-  if (filtered.length) {
-    cands = [...filtered, ...cands.filter(c => !filtered.includes(c))].slice(0, 48);
-    if (segText && !/[\u3400-\u9fff]/.test(segText) && segText.length <= 3) {
-      const kj = filtered.filter(d => /[\u3400-\u9fff]/.test(d)).sort((a, b) => a.length - b.length)[0];
-      if (kj) { run = kj; cands = cands.filter(c => c !== segText); }
-    }
-  }
-  // 点在中文释义层时才允许服务端用「释义包含」兜底；日语文本里只认词本身，
-  // 否则「女性」会配到一堆释义里提到女性的无关词。
-  const layerEl = range.startContainer.parentElement?.closest('.layer');
-  const inZh = !!layerEl?.querySelector('h2')?.textContent.startsWith('中国語');
-  window.getSelection()?.removeAllRanges();
-  S.swiped = true;
-  setTimeout(() => { S.swiped = false; }, 600);
-  suppressNextClick();
-  openLookup(run, cands, inZh);
-}
-
-let lpTimer = null, lpXY = null, lpFired = false, lpTouchEv = null, lpClearTimer = null, lpSession = 0;
-document.addEventListener('touchstart', e => { lpTouchEv = e; }, { passive: false });
-document.addEventListener('pointerdown', e => {
-  if (!e.target.closest || !e.target.closest('.layer')) return;
-  if (e.target.closest('button, a, input, textarea, select, summary, .lk')) return;
-  lpFired = false;
-  lpSession++;
-  lpXY = [e.clientX, e.clientY];
-  clearTimeout(lpTimer);
-  lpTimer = setTimeout(() => {
-    lpTimer = null;
-    lpFired = true;
-    // 查词已触发：取消这次触摸的默认行为（系统选区/放大镜的源头），并在松手前持续清选区——
-    // iOS 的长按选区在 500ms 左右才发起，正好在弹层打开之后，样式压不住，只能现场清。
-    try { lpTouchEv?.preventDefault(); } catch {}
-    doLookupAt(lpXY[0], lpXY[1]);
-    clearInterval(lpClearTimer);
-    lpClearTimer = setInterval(() => window.getSelection()?.removeAllRanges(), 80);
-  }, 340);
-});
-document.addEventListener('selectionchange', () => {
-  if (lpFired && window.getSelection()?.rangeCount > 0) window.getSelection().removeAllRanges();
-});
-document.addEventListener('pointermove', e => {
-  if (lpTimer && lpXY && Math.hypot(e.clientX - lpXY[0], e.clientY - lpXY[1]) > 10) clearTimeout(lpTimer);
-}, { passive: true });
-['pointerup', 'pointercancel'].forEach(ev =>
-  document.addEventListener(ev, () => {
-    clearTimeout(lpTimer);
-    // 长按已触发查词后，iOS 的系统选区/手柄有时在松手之后才冒出来（实测截图），
-    // 所以松手不清定时器：再守 2.5 秒持续清选区（selectionchange 也照删），
-    // 期间有新触摸则作废这次收尾，新会话自己管。
-    if (lpFired) {
-      const my = lpSession;
-      window.getSelection()?.removeAllRanges();
-      setTimeout(() => {
-        if (my !== lpSession) return;
-        lpFired = false;
-        clearInterval(lpClearTimer);
-        lpClearTimer = null;
-        window.getSelection()?.removeAllRanges();
-      }, 2500);
-    }
-  }, { passive: true }));
-document.addEventListener('contextmenu', e => {
-  if (e.target.closest && e.target.closest('.layer')) e.preventDefault();
-});
-document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-lookup]');
-  if (!b || S.swiped) return;
-  e.stopPropagation();
-  e.preventDefault();
-  openLookup(b.dataset.lookup, [b.dataset.lookup, b.dataset.reading].filter(Boolean));
-}, true);
-
+/* 長押し検索・活化形还原已拆到 static/lookup.js。 */
 /* 弹层下拉关闭：卡片滚到顶时从页眉往下拉，卡片跟手走，过 110px 松手就关掉整层，
    不够则回弹。滚到中间时下拉照常滚内容，不接管。 */
 let sheetDrag = null;
@@ -1985,12 +1649,12 @@ function sheetDragEnd(commit) {
     void card.offsetWidth;
     card.style.transform = `translateY(${card.clientHeight}px)`;
     sheet.style.opacity = '0';
-    setTimeout(() => sheet.remove(), 230);
+    setTimeout(() => sheet.remove(), animMs(230));
   } else if (dy > 0) {
     card.style.transition = 'transform .25s cubic-bezier(.2,.8,.25,1)';
     void card.offsetWidth;
     card.style.transform = '';
-    setTimeout(() => { card.style.transition = ''; }, 280);
+    setTimeout(() => { card.style.transition = ''; }, animMs(280));
   }
 }
 document.addEventListener('touchend', () => sheetDragEnd(true), { passive: true });
@@ -2331,7 +1995,7 @@ function tweenTabPaint(curKind, tgtKind, fromP, toP, step) {
   return new Promise(res => {
     const t0 = performance.now();
     const stepFn = now => {
-      const t = Math.min(1, (now - t0) / 380);
+      const t = Math.min(1, (now - t0) / animMs(380));
       const e = 1 - Math.pow(1 - t, 3);
       paintTabFills(fromP + (toP - fromP) * e, curKind, tgtKind, step);
       if (t < 1) requestAnimationFrame(stepFn); else res();
@@ -2397,7 +2061,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
     return data;
   })();
   const [data] = await Promise.all([peekDone, paintDone]);
-  const remain = 405 - (Date.now() - t0);
+  const remain = animMs(405) - (Date.now() - t0);
   if (remain > 0) await new Promise(res => setTimeout(res, remain));
   // 不先清着色再渲染：旧 DOM 的完成态直接由新 DOM 的选中态接替（清了会闪一下再重着色）
   if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }
@@ -2592,7 +2256,7 @@ function resetAppDrag() {
   const bg = app.style.background;
   clearDragStyles();
   app.style.background = bg;   // 回弹动画期间保持上层不透明（动画结束再清），否则下层主页会从上层透出来
-  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; undragSubScroll(); hideHomeBehind(); clearDragCover(); } }, 300);
+  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; undragSubScroll(); hideHomeBehind(); clearDragCover(); } }, animMs(300));
 }
 function snapFollowBack(touch) {
   // 分页条回弹（过冲）＋着色退回原ボタン；端では目標が無くても着色だけ戻す
@@ -2605,7 +2269,7 @@ function snapFollowBack(touch) {
       document.body.classList.remove('swiping');
       const pk = $('#pager-peek');
       if (pk && (!sw || !sw.following)) pk.hidden = true;
-    }, 400);
+    }, animMs(400));
   }
   const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
   const stripW = strip ? strip.clientWidth : innerWidth;
@@ -2639,7 +2303,7 @@ function swipeBackHome() {
       clearDragCover();
       hideHomeBehind();
     });
-  }, 230);
+  }, animMs(230));
 }
 
 /* ---------- 起動 ---------- */

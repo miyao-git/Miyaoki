@@ -1,6 +1,6 @@
-const VERSION = 'v169';
+const VERSION = 'v170';
 const CACHE = 'monokakido-' + VERSION;
-const ASSETS = ['/', '/static/app.js?' + VERSION, '/static/style.css?' + VERSION,
+const ASSETS = ['/', '/static/md.js?' + VERSION, '/static/lookup.js?' + VERSION, '/static/app.js?' + VERSION, '/static/style.css?' + VERSION,
                 '/static/manifest.json', '/static/icon-180.png', '/static/icon-512.png'];
 
 // 安装时用 cache:'reload' 强制绕过 HTTP 缓存，否则会把旧文件再存一遍

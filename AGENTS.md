@@ -67,7 +67,7 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
   人工补录写在 `words.manual`、异读合并写 `alt_readings`、归档状态写 `archive_reason`，这几列重导时保留。
 - `app/server.py`：FastAPI + SQLite + FSRS；`/api/ask` 流式 NDJSON，动作模式（回复以 `{` 或三反引号围栏开头）
   收完执行修复（set_reading / add_alt_reading / drop_example）后在 end 里回 reply + done。
-- `static/`：无框架 PWA，`app.js` 单文件；`launchd/` 里只有导出推送 plist 在用（服务常驻 plist 不使用）。
+- `static/`：无框架 PWA；`app.js` 主体 + 已拆出的 `md.js`（esc/迷你 markdown）、`lookup.js`（长按查词/活化还原），三者按序加载、共用同一版本号（`sync.py` 校验）。后续按叶子优先继续拆（各视图 → 最后才上手势/弹层几何）。`launchd/` 里只有导出推送 plist 在用（服务常驻 plist 不使用）。
 
 ## 关键设计决定（改之前先确认要不要动）
 
@@ -117,6 +117,7 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
   数据管道与查词正确性 / 构建·部署·运维），改 UI、动效、构建或部署前先扫相关分类，细节以该表为准。
 - 设备端测量面板：首页连点标题 5 次（或 URL 加 `?debug=1`）打开，显示 build、vv、innerH/clientH、
   dvh/vh、safe-area、底栏与屏幕位置、scrollY、弹层 rect、active 元素。iOS 布局问题靠这个定位，不要猜。
+- 改动画前先照 `ANIMATIONS.md` 填状态表；`?debug=1` 自动慢动作 ×5（`?slow=N` 覆盖），ego 调试动画时开 debug 取中间帧。
 - 改了构建管线/查词逻辑后跑回归测试：`node tests/test_lookup.js`、`node tests/test_md.js`、
   `.venv/bin/python tests/test_build_caches.py`、`.venv/bin/python tests/test_notify.py`。
   改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。

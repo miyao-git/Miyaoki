@@ -1,16 +1,11 @@
 // AI 气泡迷你 markdown（mdHTML）的回归测试：node tests/test_md.js
-// 直接从 app.js 里截 esc 与 mdInlineLite..mdHTML 代码块测（同 test_lookup.js 的做法）。
+// 直接加载 static/md.js（esc + md 代码块，已从 app.js 拆出）。
 const fs = require('fs');
 const path = require('path');
-const src = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
-const ea = src.indexOf('const esc');
-const eb = src.indexOf('async function api');
-const ma = src.indexOf('function mdInlineLite');
-const mb = src.indexOf('function wireAsk');
-if (ea < 0 || eb <= ea || ma < 0 || mb <= ma) { console.error('FAIL: app.js 里找不到 esc / md 代码块'); process.exit(1); }
-eval(src.slice(ea, eb).replace('const esc', 'globalThis.esc'));
+const src = fs.readFileSync(path.join(__dirname, '..', 'static', 'md.js'), 'utf8');
+if (!src.includes('function mdHTML')) { console.error('FAIL: md.js 里找不到 mdHTML'); process.exit(1); }
+eval(src.replace('const esc', 'globalThis.esc'));
 const esc = globalThis.esc;
-eval(src.slice(ma, mb));
 
 let fail = 0;
 function check(name, ok, detail) {

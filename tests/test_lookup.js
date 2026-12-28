@@ -1,20 +1,18 @@
 // 长按查词的回归测试：node tests/test_lookup.js
-// 前端是原生 JS 单文件、没有构建步骤，直接从 app.js 里截 segmentAt..contextmenu 代码块测
-// （含长按计时/系统选区清理的手势逻辑，用假 DOM + 假时钟驱动）。
+// 直接加载 static/lookup.js（已从 app.js 拆出；含长按计时/系统选区清理的手势逻辑，
+// 顶层监听器在加载时注册，假 DOM 先备好再 eval）。
 // 背景（见 PITFALLS.md 长按查词条目）：deinflectForms 对落点附近每个子串都做活用还原，
 // 会拼出真实存在的无关词（如「はます→はる」），这里的用例就是守住不让假阳性回来。
 const fs = require('fs');
 const path = require('path');
-const src = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'static', 'lookup.js'), 'utf8');
 // 手势逻辑在顶层就注册监听器、读 window.getSelection，先把假 DOM 装好再 eval
 const listeners = {};
 let selRanges = 0;
 global.document = { addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); } };
 global.window = { getSelection: () => ({ get rangeCount() { return selRanges; }, removeAllRanges() { selRanges = 0; } }) };
-const a = src.indexOf('function segmentAt');
-const b = src.indexOf("document.addEventListener('contextmenu'");
-if (a < 0 || b <= a) { console.error('FAIL: app.js 里找不到 segmentAt..contextmenu 代码块'); process.exit(1); }
-eval(src.slice(a, b));
+if (!src.includes('function segmentAt')) { console.error('FAIL: lookup.js 里找不到 segmentAt'); process.exit(1); }
+eval(src);
 let lookupCalls = 0;
 doLookupAt = () => { lookupCalls++; };
 
