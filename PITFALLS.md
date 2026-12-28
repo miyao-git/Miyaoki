@@ -32,6 +32,14 @@
   （外壳模式下是 0，克隆会向上错位 62px）。另外带 transform 的祖先下，overflow 滚动区只画顶部瓷砖
   （拖动时下半白）：拖动期间把 `.subscroll` 改 `overflow:visible` 并 `translateY(-scrollTop)`，
   结束由 `undragSubScroll` 还原 overflow 与 scrollTop。
+  收尾动画的超时点不要冻结/清空过渡（230ms 到点时 220ms 过渡可能因掉帧没跑完，冻结会把子页面
+  半截留在右缘、请求等待期可见、落地又被清——看起来像「消失后弹回再闪」）：让过渡自己跑完停在
+  屏外，请求等待期不碰它，`viewHome` 落地渲染的同一任务里用 `clearDragStyles()` 原子清位移与
+  拖拽残留样式（background/borderRadius/opacity 只清 transform 会留残留闪动）。清
+  `boxShadow` 要瞬间消失：把 `transition-property` 收窄到 `transform` 再清，否则淡出会在屏缘闪一条。
+  慢动作缩放（`scaleSlowAnims`）：`updateTiming` 扩时长须同步乘 `currentTime` 保进度连续（否则
+  进度%被压回、画面左跳一格）；防重复缩放的标记用 target+属性+startTime 的 WeakMap，expando
+  在 WebKit 上可能因包装对象不稳定而失效、导致时长反复乘倍率。
 - **模糊层几何（裁剪线）**：滚动区以 `margin-top:-52px` 探入顶栏下方，其上沿就是一条裁剪线；
   渐变在裁剪线处必须完全不透明，否则裁剪边会露成一条直线切过色块/文字（实测两次）。
   渐变起点放在裁剪线位置（标题下沿 `sext+44px`），再往下用多档 color-mix 停靠点做非线性淡出，
