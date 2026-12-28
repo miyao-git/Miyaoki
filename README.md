@@ -5,9 +5,8 @@
 
 ## 运行
 
-正式服务跑在阿里云 VPS 上（`/opt/monokakido`，systemd 托管，`mk` 用户），手机通过 Tailscale 直连
-（地址在 `data/vps.json`，已 gitignore，不写进仓库）。VPS 运维细节在本地 `VPS.md`（不入库），
-操作命令见 AGENTS.md「工作节奏」。
+正式服务跑在阿里云 VPS 上，手机通过 Tailscale 直连（拓扑与约定见 AGENTS.md「这是什么」；
+地址在已 gitignore 的 `data/vps.json`。VPS 运维细节在本地 `VPS.md`，不入库）。
 
 本地调试前端（临时起，数据是旧的）：
 
@@ -23,9 +22,7 @@ python3 tools/sync.py push       # 推代码+bookmarks+sources 到 VPS，构建�
 python3 tools/sync.py pull-db    # 把 VPS 线上库备份拉回本地 data/vps_backup/（留 3 份）
 ```
 
-线上库（复习记录、手工内容、归档状态）始终在 VPS 上、不做整库同步，推送不会覆盖手机上的复习进度。
-Mac 上的 `data/app.db` 只是构建临时库，不要当数据源。每日通知走 Web Push（设置页开、进程自查、
-同一学习日只推一次，细节见 PITFALLS.md）。edge-tts 音频只在 VPS 生成。
+线上库同步约定与音频生成位置见 AGENTS.md，本文不再复述。
 
 ## 数据源与许可
 

@@ -2,11 +2,6 @@
 
 给后续会话/代理的项目上下文。动手前先读这个。
 
-## UI 设计
-
-- **任何前端页面、组件或样式改动前，先读根目录 `DESIGN.md`**，沿用其中的视觉语言与按钮规范；新增 UI 内容时同步补充规范，不要另造页面专属风格。
-- 涉及 AI 对话页或弹层键盘几何时，先看 `PITFALLS.md` 的「弹层键盘几何」条目（旧 chat-sheet 文档已废止删除）。
-
 ## 这是什么
 
 一个本地部署的日语背词 PWA。数据来源是「辞書 by 物書堂」的书签导出（只有见出し，没有词典正文——正文是加密的）。
@@ -15,36 +10,34 @@
 **正式服务跑在阿里云 VPS 上**（`/opt/monokakido`，systemd），手机通过 Tailscale 直连它
 （真实地址在 `data/vps.json`，仓库公开、别把域名写进来）。Mac 只负责导出书签并上传，构建
 （词典内容/例句/open_jtalk 元数据/edge-tts 音频）全在 VPS 上跑。Mac 上的 `data/app.db` 只是
-构建临时库，不要当数据源；新书签靠 launchd 每 6 小时导出推送（见 `tools/sync.py`）。
+构建临时库，不要当数据源。
 
 ## 工作节奏
 
 - **每做完一个功能就提交一次**：功能部署到 VPS（`sync.py push`）验证通过后，立即 `git commit` +
-  `git push`，不要攒着多个功能一起提交（回滚和定位困难；提交前按下面约定扫一遍敏感信息）。
+  `git push`，不要攒着多个功能一起提交（回滚和定位困难；提交前扫敏感信息见文末「提交」节）。
+
+```bash
 # 改完代码后推送（代码有变化才重启线上服务）
 .venv/bin/python tools/sync.py push
 
-# VPS 上（SSH 密钥和地址在 data/vps.json）
+# VPS 上
 systemctl status monokakido
 systemctl restart monokakido
 journalctl -u monokakido -f
 
-# 调试前端时在本地临时起一个（线上库在 VPS，本地这个是旧数据）
+# 本地临时起前端调试（临时库，旧数据）
 .venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
 
-# 重新导出书签 + 推送（VPS 端构建，launchd 每 6 小时自动跑）
+# 重新导出书签 + 推送
 python3 extract_bookmarks.py && python3 tools/sync.py push
-# Mac 本地全量构建只剩调试用（本地临时库）：python3 tools/build_all.py
 ```
 
 依赖装在 `.venv`（Python 3.12，uv 管理）：`fastapi uvicorn fsrs`。
-open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 VPS 的 apt `open-jtalk`），
-而且**只用来取 trace（分词 + 读音 + 音调）**——音频丢到 `/dev/null`，不写 m4a。
-**edge-tts 只装在 VPS 上**（`/opt/monokakido/.venv`），音频在那边生成。
 
 ## 工程规则（写代码时遵守）
 
-- **你是这个代码库的 owner 和长期维护者，代码库的设计由你负责。**（You are the owner and long-term maintainer of this codebase, and its design is up to you.）
+- **你是这个代码库的 owner 和长期维护者，代码库的设计由你负责。**
 - **不要为推测性的、几乎不可能发生的竞态/安全边界情况增加复杂度**：先向用户讲清具体会出什么问题、
   发生的概率有多大、以及增加这些复杂度的成本，并得到用户的明确同意。不要为了理论上的健壮性，
   就悄悄把范围扩大。
@@ -59,16 +52,15 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
 - **文档少而精、不易腐化，代码即文档**：只记代码里看不出来的东西（约束、理由、判据值、外部系统事实、踩过的坑）；实现细节以代码为准，能从代码自明的不要复写进文档（数值/文件名清单/变更史最容易腐化，删）；过期即删/改，历史看 git log。
 - **测试测真实实现**：不要把业务逻辑抄一份进测试；尽量少用 mock，mock 只用在系统边界
   （网络、ssh、模型端点等外部依赖）。
+- **模型判定为准、规则兜底**：例句复核、异读合并等判定以模型为准，规则只做模型不可达时的离线兜底。
 
 ## 结构（细节以代码为准，这里只记代码看不出来的）
 
 - 管线入口只有两条：`extract_bookmarks.py`（书签导出）→ `tools/sync.py push` 推代码+bookmarks+sources
   到 VPS，由 VPS 跑完整构建链（顺序以 sync.py 为准）；本地 `build_all.py` 只剩调试用。
-- `build_audio.py` 只取 open_jtalk trace（振假名/朗读/音调），不合成音频；edge-tts 音频仅在 VPS 的
-  `build_audio_edge.py` 生成（已缓存跳过）。
+- `build_audio.py` 取 trace 元数据，`build_audio_edge.py`（仅 VPS）生成音频（已缓存跳过）。
 - 模型端点配置优先级：设置页 settings 表（llm_url/llm_key/llm_model）> 环境变量 MAGPIE_* >
-  `data/magpie.json/.key`（历史兜底）> 本机 magpie。key 只进库不回传前端（接口只报 llm_key_set）；
-  判定以模型为准，规则只做离线兜底。
+  `data/magpie.json/.key`（历史兜底）> 本机 magpie。key 只进库不回传前端（接口只报 llm_key_set）。
 - `tools/overrides.py` 是词条修复的持久层（`data/overrides.json`，VPS 上）：直接改库活不过下一次全量重导，
   修复记在这里由 `build_db.py` 套用（幂等）；改读音连带重取 meta、旧读音保留为异读、旧音频可复用则改名复用。
 - `app/server.py`：FastAPI + SQLite + FSRS；`/api/ask` 流式 NDJSON，动作模式（回复以 `{` 开头）
@@ -83,8 +75,7 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
   没有译文时句子对答案没有约束力（用户明确否掉了）。
 - **同音词/同字异读要避让题型**（`allowed_modes`）：提示会撞车的题型不出（读音撞车只出 kanji，
   汉字撞车只出 reading/audio）；两边都撞的少数词给例句提示（`hint`，例句里目标词换成读音）。
-- **异读合并**：同一个词的异读合成一张卡（`alt_readings` 存其它读音 + 音频），重复项归 `duplicate`；
-  判定以模型为准（规则「释义重合」只做离线兜底）。
+- **异读合并**：同一个词的异读合成一张卡（`alt_readings` 存其它读音 + 音频），重复项归 `duplicate`。
 - **直接追加单词**：长按未登录词可弹窗追加 → `POST /api/add-word` 在 VPS 建 pending 词条并写入
   `data/pending_additions.json`；下次 push 时 VPS 先用 `merge_pending.py` 合并进 `bookmarks.json`
   （清单保留、去重幂等）再走正常构建激活（含汉字词用 open_jtalk 读音作 reading）。
@@ -114,27 +105,20 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
   输入盒在菜单底部（外框一体型：左输入栏 + 右下圆形发送键），消息流在输入盒上方展开。
   単語一覧详情从按钮开同一套聊天部件（`askChatHTML`/`wireAsk`）。問題は背詞中・詳細のAIチャットでその場で直す運用に一本化したため、
   報告機能（ホーム入口・一覧・API・AI の resolve_report）は廃止した（`feedback` 表は既存DBに残るが未使用）。
-- **弹层键盘几何（standalone）**：弹层用 `position:absolute` + `positionSheets()` JS 闭环定位，不要改 fixed
-  （布局视口原点差一个 `--sat`，会漏白边+光标错位，必须真机验）；键盘余量连续渐变（kbK），改公式先验算开关两端点；
-  聚焦前按预测键盘高预缩、手动点输入框在 touchend 才缩层+聚焦（touchstart 不动布局）；发消息后收键盘是预期行为。细节见 PITFALLS.md。
+- **弹层键盘几何（standalone）**：弹层用 `position:absolute` + `positionSheets()` JS 闭环定位，不要改 fixed，改后必须真机验。
 
-## 踩过的坑（别再踩）
+## 踩过的坑与调试
 
-完整清单已拆到根目录 `PITFALLS.md`（按主题分类：iOS 视口与外壳 / 滚动·模糊·动效几何 / 前端缓存与发布 /
-数据管道与查词正确性 / 构建·部署·运维），改 UI、动效、构建或部署前先扫相关分类。最容易复发的三条：
-- 子页面外壳的 `subshellmode` 三件套（body 安全区只承担一次、独立版布局视口保 vh、toggle 传布尔值）；
-- 模糊渐变在滚动区裁剪线处必须完全不透明后才淡出（否则露直切线）；
-- 改前端必须同步四处版本号（`APP_VERSION` / `sw.js` / `index.html`），`sync.py` 会校验。
-
-## 调试
-
-- 首页连点标题 5 次（或 URL 加 `?debug=1`）打开设备端测量面板：innerHeight / 100dvh / 100vh /
+- **前端改动前**：先读根目录 `DESIGN.md`（视觉与按钮规范，新增 UI 同步补充规范）。
+- **踩过的坑全表在根目录 `PITFALLS.md`**（按主题分类：iOS 视口与外壳 / 滚动·模糊·动效几何 / 前端缓存与发布 /
+  数据管道与查词正确性 / 构建·部署·运维），改 UI、动效、构建或部署前先扫相关分类，细节以该表为准。
+- 设备端测量面板：首页连点标题 5 次（或 URL 加 `?debug=1`）打开，含 innerHeight / 100dvh / 100vh /
   safe-area / 评分栏位置 / standalone。iOS 布局问题靠这个定位，不要猜。
 - 改了构建管线/查词逻辑后跑回归测试：`node tests/test_lookup.js`、`node tests/test_md.js`、
   `.venv/bin/python tests/test_build_caches.py`、`.venv/bin/python tests/test_notify.py`。
   改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。
 
-## 不要提交的东西
+## 提交
 
 `.gitignore` 里已经排除：`sources/`（667MB 数据源）、`data/`（数据库 + 音频 + 日志 / vps.json / known_hosts / vps_backup / magpie.json / magpie.key）、
 `.venv/`、`.scratch/`、`bookmarks.json`（导出物，可重新生成）、`VPS.md`（VPS 运维笔记，不入库）。只提交代码和配置。
