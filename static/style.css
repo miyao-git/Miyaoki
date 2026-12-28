@@ -306,12 +306,12 @@ a { color: var(--accent); }
   pointer-events: none;
 }
 .topbar::before {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 0; top: calc(-1 * var(--sext)); z-index: -1;
-  background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(var(--sext) + 44px), var(--bg-glass) calc(var(--sext) + 44px + var(--tfade)*.25), var(--bg-soft) calc(var(--sext) + 44px + var(--tfade)*.5), var(--bg-wisp) calc(var(--sext) + 44px + var(--tfade)*.75), transparent calc(var(--sext) + 44px + var(--tfade)));
+  content: ''; position: absolute; left: 0; right: 0; bottom: calc(-1 * var(--tfade)); top: calc(-1 * var(--sext)); z-index: -1;
+  background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(var(--sext) + 44px), var(--bg-glass) calc(var(--sext) + 44px + var(--tfade)*.5), var(--bg-soft) calc(var(--sext) + 44px + var(--tfade)), var(--bg-wisp) calc(var(--sext) + 44px + var(--tfade)*1.5), transparent calc(var(--sext) + 44px + var(--tfade)*2));
   -webkit-backdrop-filter: blur(18px) saturate(1.5);
   backdrop-filter: blur(18px) saturate(1.5);
-  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), transparent calc(var(--sext) + 44px + var(--tfade)));
-  mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), transparent calc(var(--sext) + 44px + var(--tfade)));
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), transparent calc(var(--sext) + 44px + var(--tfade)*2));
+  mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), transparent calc(var(--sext) + 44px + var(--tfade)*2));
 }
 .topbar button, .topbar .btn, .topbar a { pointer-events: auto; }
 .topbar h1 { flex: 1; min-width: 0; font-size: 20px; }
@@ -456,17 +456,18 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
    wl-head はその内側で32px上拉し、検索周りの帯を実色で覆う（透明帯から一覧が透けないように）。 */
 .wl-fixed { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; }
 /* 子ページも学習頁と同じ外壳構造にする（sticky は iOS でスクロール時に数pxずれるため使わない） */
-#app.subshell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: 14px; padding-bottom: 0; }
+#app.subshell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: 14px; padding-bottom: 0; padding-inline: 0; }
 html.standalone #app.subshell { height: 100vh; }
 #app.subshell .wl-fixed { position: relative; top: auto; flex: none; }
-#app.subshell .topbar { position: relative; top: auto; flex: none; }
+#app.subshell .topbar { position: relative; top: auto; flex: none; padding-inline: 14px; }
+#app.subshell .wl-head { padding-inline: 14px; }
 #app.subshell .wl-head::before { bottom: -52px; }
 .pop-layer.pop-sub .wl-head::before { bottom: -52px; }   /* 一覧のぼかし帯を滚动區の上端にも被せる */
-.subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -52px; padding-top: 52px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+.subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -52px; padding-top: 52px; padding-inline: 14px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
 #app.at-top .topbar::before, #app.at-top .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 先頭ではぼかしを効かせない */
 .wl-head .search { overflow: hidden; max-height: 60px; transition: max-height .25s ease, margin .25s ease, opacity .25s ease; }
 .wl-head.search-hidden .search { max-height: 0; margin-bottom: 0; opacity: 0; }
-.wl-head { position: relative; margin-top: -16px; padding-top: 6px; }
+.wl-head { position: relative; margin-top: -36px; padding-top: 6px; }
 .wl-head::before { content: ''; position: absolute; inset: -52px 0 0; z-index: -1; background: linear-gradient(to bottom, var(--bg) 0, var(--bg) 54%, var(--bg-glass) 84%, transparent 100%); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); -webkit-mask-image: linear-gradient(to bottom, black 0, black 78%, transparent 100%); mask-image: linear-gradient(to bottom, black 0, black 78%, transparent 100%); }   /* 上方32pxは顶栏渐变帯の被せ、模糊は筛选条の中下から */
 body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 分页スライド中はぼかし再計算を止める */
 .wl { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
