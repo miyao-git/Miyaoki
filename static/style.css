@@ -469,6 +469,7 @@ html.standalone.subshellmode, body.standalone.subshellmode { height: 100vh; }   
 #app.subshell .wl-head::before { bottom: -52px; }
 .pop-layer.pop-sub .wl-head::before { bottom: -52px; }   /* 一覧のぼかし帯を滚动區の上端にも被せる */
 .subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -52px; padding-top: 52px; padding-inline: 14px; padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
+#app.subshell .topbar + .subscroll { margin-top: -84px; }   /* 設定・学習記録は頂欄直下に内容が来るため帯の分だけ寄せる */
 #app.at-top .topbar::before, #app.at-top .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 先頭ではぼかしを効かせない */
 .wl-head .search { overflow: hidden; max-height: 60px; transition: max-height .25s ease, margin .25s ease, opacity .25s ease; }
 .wl-head.search-hidden .search { max-height: 0; margin-bottom: 0; opacity: 0; }
