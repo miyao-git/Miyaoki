@@ -204,7 +204,7 @@ async function viewHome() {
         <span class="entry-sub">${h.pending_total ? `あと ${h.pending_total} 件を補充中` : '不足はありません'}</span>
       </button>
     </div>`;
-  app.style.transform = ''; app.style.transition = '';   // 落地の瞬間に旧ページの位移を戻す（描画と同一タスクで原子的に）
+  clearDragStyles(); app.style.transition = '';   // 落地の瞬間に旧ページの位移と拖拽残留スタイルを戻す（描画と同一タスクで原子的に）
   $('#start').onclick = e => act(e.currentTarget, () => resumable ? resumeSession(resumable) : startSession());
   const freshBtn = $('#start-fresh');
   if (freshBtn) freshBtn.onclick = e => act(e.currentTarget, async () => {
