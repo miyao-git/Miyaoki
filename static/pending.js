@@ -18,6 +18,7 @@ const pendPageHTML = (items, total) => `
 async function viewPending(kind, append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   const prevSubScroll = $('.subscroll')?.scrollTop || 0;
+  const keepScroll = append || !!S.keepScrollNext; S.keepScrollNext = false;   // 横滑落地保留纵向位置（同単語一覧）
   S.view = 'pending';   // 外壳クラスは描画直前まで付けない（取得中のホームが flex 化して放大して見えるため）
   S.pendingKind = kind;
   if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
@@ -65,7 +66,7 @@ async function viewPending(kind, append, preset) {
   }
   const ptabs = $('.filter-tabs.has-ind');
   if (ptabs) ptabs.scrollLeft = prevTabScroll;
-  if (append) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
+  if (keepScroll) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
   wireSubScroll();
   playEnter('fwd');
 }

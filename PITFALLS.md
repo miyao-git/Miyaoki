@@ -67,6 +67,9 @@
   - 当前页短（如忘れた4条）、邻页长时 peek 被裁闪烁：strip 高度由当前页撑、peek 绝对定位超出部分被
     `.pager{overflow:hidden}` 裁掉，落地重渲染才长出余下条目。`renderPeek` 时把 strip 撑到 max(当前页,peek)，
     回弹/重新预取时清掉该高度。
+  - 横滑落地必须保留纵向位置与搜索框隐藏态：落地重绘若回顶部且搜索框展开，头部变高+位置跳变=卡顿一下。
+    `finishFilterSwipe` 落地前置 `S.keepScrollNext`，`viewWords`/`viewPending` 消费后恢复 `scrollTop`，
+    单語一覧同时把旧 `search-hidden` 带进新 DOM（点页签路径不置位、仍回顶部）。
   - 全量重绘会清掉新 DOM 的 `scrollLeft`/`scrollTop`：渲染前捕获 `prevTabScroll`/`prevSubScroll`，
     渲染后先恢复再做可见性检查；追加加载恢复纵向位置；sentinel 的 IntersectionObserver root 必须
     设为 `.subscroll`。

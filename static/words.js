@@ -29,6 +29,8 @@ const wordPageHTML = (items, total) => `
 async function viewWords(append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   const prevSubScroll = $('.subscroll')?.scrollTop || 0;
+  const keepScroll = append || !!S.keepScrollNext; S.keepScrollNext = false;   // 横滑落地：位置与搜索框隐藏态一起带过去，落地不跳
+  const prevSearchHidden = keepScroll && prevSubScroll > 8 && $('.wl-head.has-search')?.classList.contains('search-hidden');
   S.view = 'words';   // 外壳クラスは描画直前まで付けない（取得中のホームが flex 化して放大して見えるため）
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
   const keepFocus = document.activeElement && document.activeElement.id === 'wq';
@@ -39,7 +41,7 @@ async function viewWords(append, preset) {
   setMode(false, true);
   app.innerHTML = `
     <div class="wl-fixed">${subTopbar('単語一覧')}
-    <div class="wl-head has-search">
+    <div class="wl-head has-search${prevSearchHidden ? ' search-hidden' : ''}">
     <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
     <div class="wtabs filter-tabs has-ind">${W_TABS.map(([k, label]) =>
       `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}"><span class="ht-fill" aria-hidden="true"></span><span class="ht-label">${label}<span class="dim">${r.counts[k]}</span></span></button>`).join('')}</div>
@@ -92,7 +94,7 @@ async function viewWords(append, preset) {
   // 筛选重绘后保持选中项可见；只滚 chip 列，不带动页面或垂直位置。
   const tabs = $('.filter-tabs', app), selected = $('.filter-tabs button.on', app);
   if (tabs) tabs.scrollLeft = prevTabScroll;   // 着色が戻った瞬間に整行が跳ばないよう、先に旧位置へ戻す
-  if (append) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
+  if (keepScroll) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
   wireSubScroll();
   if (tabs && selected) {
     const tr = tabs.getBoundingClientRect(), br = selected.getBoundingClientRect();

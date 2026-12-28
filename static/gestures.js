@@ -150,6 +150,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
   const remain = animMs(405) - (Date.now() - t0);
   if (remain > 0) await new Promise(res => setTimeout(res, remain));
   // 不先清着色再渲染：旧 DOM 的完成态直接由新 DOM 的选中态接替（清了会闪一下再重着色）
+  S.keepScrollNext = true;   // 落地重绘保留滚动位置（与 peek 跟手时的纵向位置对齐）与搜索框隐藏态
   if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }
   else await viewPending(next, false, data);
   document.body.classList.remove('swiping');
