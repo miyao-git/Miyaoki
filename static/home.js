@@ -178,7 +178,7 @@ async function viewHome(playDoneMark) {
   setMode(false, false, true);
   app.innerHTML = `
     <div class="home-head">
-      <h1>単語帳</h1>
+      <h1>Miyaoki</h1>
       <div class="head-btns">
         <button class="gear-btn head-pending" data-go="pending" aria-label="補充待ち" title="補充待ち">${ic('inbox')}</button>
         <button class="gear-btn" data-go="settings" aria-label="設定" title="設定">${ic('gear')}</button>

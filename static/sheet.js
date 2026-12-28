@@ -66,6 +66,7 @@ function positionSheets(predictedVvh) {
     // 输入框主动聚焦时，之前的惯性滚动不再算数，必须让键盘重锚生效。
     if (lg && explicitPrediction) { lg._askScrollGesture = false; lg._askScrollUntil = 0; }
     const heightChanged = Number.isFinite(el._sheetTargetH) && Math.abs(el._sheetTargetH - targetH) > .5;
+    const firstPlace = !Number.isFinite(el._sheetTargetH);
     const userScrolling = lg && (lg._askScrollGesture || performance.now() < (lg._askScrollUntil || 0));
     let anchorBottom = null;
     // 只有高度真的变化才重锚；重复定位/视口横移和用户普通滚动都不能回写 scrollTop。
@@ -78,14 +79,17 @@ function positionSheets(predictedVvh) {
     }
     el._sheetTargetH = targetH;
     el.style.height = (targetH + sat) + 'px';   // 上缘多伸一个状态栏高，底边不变
+    const under = el.querySelector(':scope > .sheet-underlay');
+    if (under) under.style.height = Math.max(0, fullH - targetH) + 'px';   // 键盘打开时层底边高于物理屏底：衬底向下补满到屏底，遮住下层弹层透出
     el.style.top = window.scrollY + 'px';
     if (el.firstElementChild) {
       el.firstElementChild.style.paddingBottom = kbK > 0 ? `calc(18px + var(--sab) + ${Math.round(280 * kbK)}px)` : '';
       // iOS flex 的百分比 max-height 不可靠，聊天卡必须实设像素。
       el.firstElementChild.style.maxHeight = el.firstElementChild.classList.contains('chat-sheet') ? (targetH + sat) + 'px' : '';
     }
+    // 底边校正只在高度变化/首次落位/预测聚焦时做：纯滚动跟随若再校正，会和视口平移互相放大成抽搐（scrollY 被顶到千余px的反馈环）
     const delta = sat + targetH - el.getBoundingClientRect().bottom;
-    if (Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
+    if ((heightChanged || firstPlace || explicitPrediction) && Math.abs(delta) >= 1) el.style.top = (parseFloat(el.style.top) + delta) + 'px';
     if (lg) {
       if (anchorBottom !== null && lg.clientHeight) {
         const maxTop = Math.max(0, lg.scrollHeight - lg.clientHeight);
@@ -149,7 +153,7 @@ document.addEventListener('focusout', e => {
 function sheet(html) {
   const el = document.createElement('div');
   el.className = 'sheet';
-  el.innerHTML = `<div>${html}</div>`;
+  el.innerHTML = `<div>${html}</div><div class="sheet-underlay" aria-hidden="true"></div>`;
   document.body.appendChild(el);
   positionSheets();
   document.body.classList.add('sheet-open');

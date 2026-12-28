@@ -472,6 +472,7 @@ summary { cursor: pointer; color: var(--dim); }
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 20; }
 /* 弹层入场：遮罩淡入 + 卡片上滑（下拉关闭的内联 transform 在动画结束后接管） */
 .sheet { animation: sheetIn .22s var(--ease-out); }
+.sheet-underlay { position: absolute; left: 0; right: 0; top: 100%; height: 0; background: var(--bg); pointer-events: none; }   /* 层底边以下补满到屏底（高度由 positionSheets 按键盘状态设），挡住键盘透出的下层内容 */
 .sheet > div { animation: sheetUp .26s var(--ease-out-strong); }
 @keyframes sheetIn { from { opacity: 0; } }
 @keyframes sheetUp { from { transform: translateY(28px); } }

@@ -110,6 +110,8 @@
   `targetH = effVvh - sat + (260 + sat) * kbK`，卡片底部内边距 `18 + sab + 280*kbK`；
   端点校验：关态 956→targetH 894，开态 495→755。二值翻转会在收键盘尾段让输入框跳约 100px。
   聊天卡 max-height 必须 JS 实设 px（iOS flex 百分比 max-height 不生效）。
+  底边校正（delta）只在高度变化/首次落位/预测聚焦时做，纯滚动跟随时再校正会与视口平移互放大成抽搐（scrollY 被顶到千余 px）；
+  键盘打开时层底边高于物理屏底，`sheet()` 内置 `.sheet-underlay` 衬底向下补满（高度 `fullH-targetH`），否则键盘透出下层弹层内容。
 - **聚焦流程**：点开即弹键盘必须在点击手势里同步 `focus()`；聚焦前按预测键盘高（`mk_kb_vvh` 缓存，
   无缓存按屏高 52%）预缩弹层防 iOS 平移文档（「上滑一下再回弹」）。手动点输入框：touchstart 只记录，
   touchend（移动小于 10px、600ms 内、未聚焦）先缩层再聚焦并吞尾随 click——**touchstart 绝不能动布局**

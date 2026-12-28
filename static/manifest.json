@@ -1,6 +1,6 @@
 {
-  "name": "単語帳",
-  "short_name": "単語帳",
+  "name": "Miyaoki",
+  "short_name": "Miyaoki",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
