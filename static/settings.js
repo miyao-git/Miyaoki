@@ -60,7 +60,7 @@ async function viewSettings() {
       <label>モデル</label>
       <div class="row">
         <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts([], s.llm_model || '')}</select>
-        <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2">更新</button>
+        <button id="s-llm-refresh" type="button" class="set-btn" style="flex:none">更新</button>
       </div>
       <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
     </section>
@@ -73,7 +73,7 @@ async function viewSettings() {
       <label>目標記憶率（0.7–0.98）<span class="set-field"><input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"><span class="set-warn" id="s-ret-warn" role="alert"></span></span></label>
       <label>1 日の切り替わり<select id="s-day" class="set-select">${dayOpts}</select></label>
       <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
-      <button id="s-reset-rules" type="button" class="small ghost set-reset">学習ルールを既定に戻す</button>
+      <button id="s-reset-rules" type="button" class="set-btn set-reset">学習ルールを既定に戻す</button>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
     <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>`;
