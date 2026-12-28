@@ -761,9 +761,10 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .set-row.off { opacity: .45; }
 .set-row.off .set-pickerbtn { pointer-events: none; }
 .set-resetbtn { margin-top: 14px; height: 48px; padding: 0 4px; background: transparent; border: 0; color: var(--dim); font-size: 15px; }
-.s-savebar { flex: none; margin: 0 20px calc(8px + env(safe-area-inset-bottom, 0px)); display: none; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); border-radius: 26px; }   /* 保存バーは外殻 flex 列尾の兄弟要素：sticky は transform 祖先（滑动返却）で iOS が位置を誤算して飛ぶため使わない。radius は高さ52の半分＝見た目ピル形 */
+.set-scroll { display: flex; flex-direction: column; }   /* 保存バー粘底用（設定頁のみ） */
+.s-savebar { position: sticky; bottom: -28px; margin-top: auto; display: none; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); border-radius: 26px; box-shadow: 0 10px 28px rgb(0 0 0 / .16); }   /* バーはスクロール区の中：外殻直下だと iOS が滑动 transform 中に背景を落とす。radius は高さ52の半分＝見た目ピル形。bottom:-28 で画面下端寄りに粘る */
 .s-savebar.on { display: flex; animation: savebarIn .22s var(--ease-out); }
-.pop-layer .s-savebar { animation: none; }   /* 快照克隆时节点移动会重启入场动画，退场中横条会重新淡入变透明 */
+.pop-layer .s-savebar { animation: none; position: static !important; }   /* 快照克隆时节点移动会重启入场动画，退场中横条会重新淡入变透明；拖拽中の絶対配置インラインを克隆内で打ち消す */
 @keyframes savebarIn { from { opacity: 0; transform: translateY(8px); } }
 .s-save-count { flex: 1; text-align: center; color: var(--dim); font-size: 12.5px; }
 .s-savebtn { height: 38px; min-height: 38px; padding: 0 18px; border-radius: 999px; border: 0; background: var(--accent); color: var(--bg); font-size: 15px; font-weight: 600; flex: none; }

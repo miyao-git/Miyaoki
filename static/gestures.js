@@ -316,6 +316,8 @@ function undragSubScroll() {
   document.body.classList.remove('dragback');
   const sc = document.querySelector('.subscroll');
   if (sc) { sc.style.transform = ''; sc.style.overflow = ''; sc.scrollTop = dragScTop; }
+  const bar = document.querySelector('.s-savebar');
+  if (bar) { bar.style.position = ''; bar.style.left = ''; bar.style.right = ''; bar.style.bottom = ''; }   // 保存バーの絶対配置もここで戻す（頻度は undrag と同タイミング）
 }
 function dragStyles(x, w) {
   const p = w ? x / w : 0;
@@ -324,6 +326,9 @@ function dragStyles(x, w) {
     document.body.classList.add('dragback');
     const sc = document.querySelector('.subscroll');
     if (sc) { dragScTop = sc.scrollTop; sc.style.overflow = 'visible'; sc.style.transform = `translateY(${-dragScTop}px)`; }
+    // 保存バーはドラッグ中だけ絶対配置にする：底辺を scrollTop 分補正すれば、滚动区が -scrollTop へ移っても画面下端に正確に留まる（sticky は transform 下で scrollTop 分ずれて飛ぶ）
+    const bar = document.querySelector('.s-savebar');
+    if (bar) { bar.style.position = 'absolute'; bar.style.left = '20px'; bar.style.right = '20px'; bar.style.bottom = `calc(10px + env(safe-area-inset-bottom, 0px) - ${dragScTop}px)`; }   // 底辺は補正込みで scrollTop を引く（滚动区の見かけ底辺は -scrollTop へ移っているため）
   }
   applyDragCover();
   showHomeBehind();
