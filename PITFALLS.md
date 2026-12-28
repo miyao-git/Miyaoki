@@ -56,7 +56,7 @@
   （`body.swiping`）关 backdrop-filter：前者是「到顶不模糊」，后者是模糊每帧对着移动的列表重算会卡。
   这套统一在 `wireSubScroll()` 里处理，正文滚动监听不要各处重复写。
 - **筛选分页滑动**：
-  - `.pager` 必须全宽出血（`#app.subshell .pager { margin-inline: -14px }`）+ `.pager-page` 内侧
+  - `.pager` 必须全宽出血（`#app.subshell .pager { margin-inline: -20px }`）+ `.pager-page` 内侧
     padding 14px，否则裁剪线离屏缘 14px，滑出动画没到边就被截断。
   - 着色是相邻边锚定（旧按钮靠相邻边退色、新按钮从相邻边长大，中间空白不涂）；fill 层之下要露出
     未选中态浅底（baseBg），按钮自身底色在着色期间设为浅底而不是透明。
@@ -89,9 +89,9 @@
 - **快照层复现外壳（pop-sub）**：子页面被 `snapshotLayer()` 移进层时（直接把原节点搬进层），层内要按外壳复现——
   `.pop-inner` flex 列 + `height:100vh`（不要 dvh，独立版下快照底部同样会被截 62px）+
   `padding-top: calc(14px + var(--sat))`，wl-fixed/topbar 改 `position:relative; top:auto; flex:none`，
-  且 `#app.subshell` 的后代规则要逐条在 `.pop-layer.pop-sub` 下复现（topbar/wl-head 的左右 14px、
-  設定/記録の `.topbar + .subscroll` 的 `-84px`、`.pager` 出血 `-14px`）；`.pop-inner` 本身左右 padding 必须为 0，
-  否则与子要素的 14px 二重叠加、内容右移 14px 且 `.subscroll` 只剩 `-52px` 时下跳 32px——都是中途动画的闪动源。
+  且 `#app.subshell` 的后代规则要逐条在 `.pop-layer.pop-sub` 下复现（topbar/wl-head/subscroll 的左右 20px、
+  設定/記録の `.topbar + .subscroll` 的 `-84px`、`.pager` 出血 `-20px`）；`.pop-inner` 本身左右 padding 必须为 0，
+  否则与子要素规则二重叠加、内容右移且 `.subscroll` 只剩 `-52px` 时下跳 32px——都是中途动画的闪动源。
   恢复 `.subscroll.scrollTop` 必须在层 append 到 body 之后（detach 中赋值会被浏览器丢弃归 0）；
   层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
 - **动效曲线对齐令牌（五批已落地，入口指引见 ANIMATIONS.md）**：曲线/时长统一定义在 `style.css` `:root` 的 `--ease-*`/`--duration-*`，按角色选（入场 `--ease-out`、退场 `--ease-in` 且更短、滞留移动 `--ease-in-out`、手放回弹才用 `--ease-spring`；`linear()` 不支持时 `@supports` 回退 `--ease-out-strong`）。过渡的进/出必须靠「后变更侧」规则区分（基底=退场、` .on`=入场），只写一条 transition 则进出同曲线；默认 `ease` 不是选择、要显式写令牌。已验收的筛选分页双时钟（CSS .38s + rAF 380ms + 405ms 下限）是例外，不为对齐令牌重构。
