@@ -58,6 +58,8 @@ body {
    避免「外壳高度减安全区 + body padding 再减一次」导致评分栏悬空。 */
 html.studymode, body.studymode { overflow: hidden; height: 100%; }
 body.studymode { padding: 0; }
+html.subshellmode, body.subshellmode { overflow: hidden; height: 100%; }
+body.subshellmode { padding: 0; }   /* 外壳内での安全区は #app.subshell の padding-top だけで処理する（二重にすると窓が滚げる） */
 /* 弹层打开时锁住背景滚动（sheet() 加/去这个类），否则滑弹层会把列表一起拖着滚 */
 body.sheet-open { overflow: hidden; }
 #app.study {
@@ -120,7 +122,7 @@ button:disabled { opacity: .5; }
 .pop-layer.pop-study .pop-inner { display: flex; flex-direction: column; height: 100vh; padding: calc(14px + var(--sat)) 0 0; }
 .pop-layer.pop-study .topbar { position: relative; top: auto; flex: none; --tfade: 40px; --sext: 0px; margin-bottom: calc(-1 * var(--tfade)); padding-inline: 16px; }
 .pop-layer.pop-study .scroller { overflow: hidden; }
-.pop-layer.pop-sub .pop-inner { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: 14px 14px 0; }
+.pop-layer.pop-sub .pop-inner { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: calc(14px + var(--sat)) 14px 0; }
 .pop-layer.pop-sub .wl-fixed { position: relative; top: auto; flex: none; }
 .pop-layer.pop-sub .topbar { position: relative; top: auto; flex: none; }
 .pop-layer.pop-sub .subscroll { overflow: hidden; }
@@ -456,7 +458,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
    wl-head はその内側で32px上拉し、検索周りの帯を実色で覆う（透明帯から一覧が透けないように）。 */
 .wl-fixed { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; }
 /* 子ページも学習頁と同じ外壳構造にする（sticky は iOS でスクロール時に数pxずれるため使わない） */
-#app.subshell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: 14px; padding-bottom: 0; padding-inline: 0; }
+#app.subshell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); padding-bottom: 0; padding-inline: 0; }
 html.standalone #app.subshell { height: 100vh; }
 #app.subshell .wl-fixed { position: relative; top: auto; flex: none; }
 #app.subshell .wl-fixed .topbar::before { display: none; }   /* 一覧のぼかしは wl-head 側（胶囊の上から）だけが担う */

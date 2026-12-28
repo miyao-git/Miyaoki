@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v158';
+const APP_VERSION = 'v159';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -271,6 +271,8 @@ function setMode(study, subshell) {
   app.className = study ? 'study' : (subshell ? 'subshell' : '');
   document.documentElement.classList.toggle('studymode', study);
   document.body.classList.toggle('studymode', study);
+  document.documentElement.classList.toggle('subshellmode', subshell && !study);
+  document.body.classList.toggle('subshellmode', subshell && !study);
   if (!study) app.onclick = null;   // 学习页的「点空白披露」不能带到别的页面
 }
 
@@ -1426,7 +1428,7 @@ function openAsk(c, firstMsg) {
 }
 
 /* ---------- 補充待ち ---------- */
-let pendObserver = null, pendLoading = false;
+let pendObserver = null, pendLoading = false, pendingAutoDone = false;
 
 const pendItemHTML = it => `
       <div class="item">
@@ -1439,7 +1441,6 @@ const pendItemHTML = it => `
         </div>
       </div>`;
 const pendPageHTML = (items, total) => `
-    <div class="dim small" style="margin-bottom:8px">全 ${total} 件</div>
     <div class="list">${items.map(pendItemHTML).join('') || '<div class="empty-state">なし</div>'}</div>`;
 
 async function viewPending(kind, append, preset) {
@@ -1450,6 +1451,11 @@ async function viewPending(kind, append, preset) {
   if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
   const r = preset || await api(`/api/pending?kind=${kind}&limit=60&offset=${S.pendItems.length}`);
   if (S.view !== 'pending') return;   // 加载中に戻った場合は描き直さない
+  if (!append && !preset && !pendingAutoDone) {
+    pendingAutoDone = true;
+    const other = kind === 'no_dict' ? 'no_example' : 'no_dict';
+    if (r.total === 0 && r.counts && r.counts[other] > 0) return viewPending(other);
+  }
   S.pendItems = append ? S.pendItems.concat(r.items) : r.items;
   setMode(false, true);
   app.innerHTML = `
@@ -1550,7 +1556,6 @@ const wordRowHTML = it => `
         ${it.audio ? `<button class="small ghost" data-play="/${it.audio}">${ic('speaker')}</button>` : ''}
       </div>`;
 const wordPageHTML = (items, total) => `
-    <div class="dim small" style="margin-bottom:8px">${total} 件</div>
     <div class="list">${items.map(wordRowHTML).join('') || '<div class="empty-state">該当なし</div>'}</div>`;
 
 async function viewWords(append, preset) {

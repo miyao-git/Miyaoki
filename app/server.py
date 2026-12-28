@@ -860,6 +860,10 @@ def pending(kind: str = "no_dict", limit: int = 100, offset: int = 0):
         (limit, offset),
     ).fetchall()
     total = con.execute(f"select count(*) from words w where {where} and w.archived=0").fetchone()[0]
+    counts = {
+        "no_dict": con.execute("select count(*) from words w where w.status='no_dict' and w.archived=0").fetchone()[0],
+        "no_example": con.execute("select count(*) from words w where w.has_example=0 and w.archived=0").fetchone()[0],
+    }
     con.close()
     items = []
     for r in rows:
@@ -867,7 +871,7 @@ def pending(kind: str = "no_dict", limit: int = 100, offset: int = 0):
         d["manual"] = jload(r["manual"], {}) or {}
         d["monokakido"] = "mkdictionaries:///?text=" + urllib.parse.quote(r["primary_form"])
         items.append(d)
-    return {"items": items, "total": total}
+    return {"items": items, "total": total, "counts": counts}
 
 
 class ManualIn(BaseModel):
