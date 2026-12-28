@@ -115,13 +115,14 @@
 - **每日通知走 Web Push**：VAPID 密钥存 settings 表（`vapid_public`/`vapid_private`），
   私密鍵は raw の base64url で保存（PEM だと pywebpush の `from_string` が受け付けない）。
   换密钥会让既存購読全部失効するので気軽に初期化しない。pywebpush 只装在 VPS 的 .venv，缺了只是通知不可用。
-  iOS はホーム画面 PWA（16.4+）からしか受けられない。送信は常駐 `_notify_loop` が1分ごとに自查し、
-  `notify_last_sent`（庫内のみ）で二重送信を防ぐ。
+  iOS はホーム画面 PWA（16.4+）からしか受けられない（設定 UI の状態出し分けはコード参照）。
+  送信は常駐 `_notify_loop` が1分ごとに自查し、`notify_last_sent`（庫内のみ）で二重送信を防ぐ。
 
 ## 构建、部署与运维
 
 - **书签导出需要完全磁盘访问权限**：launchd 拉起的进程要给 `.venv/bin/python` 指向的真实二进制授权
-  （ueber 的 cpython 路径，见 `docs/` 或 launchd plist 注释），已授权好。授权掉了也不会整体失败：
+  （当前是 `~/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none/bin/python3.12`，已授权好）。
+  授权掉了也不会整体失败：
   `run_export.py` 的导出是 optional，失败沿用上次 `bookmarks.json` 继续推送，日志打 `!!! 导出书签 失败…`。
 - **测试用数据库副本**：`data/app.db`（Mac）只是构建临时库、可能有用户复习记录；测试请复制一份用
   `MONOKAKIDO_DB=... uvicorn ... --port 8799`，不要往正式库写。正式库在 VPS `/opt/monokakido/data/app.db`。
