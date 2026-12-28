@@ -35,7 +35,8 @@ async function viewWords(append, preset) {
   const restoreClick = !!S.restoreScrollNext; S.restoreScrollNext = false;   // 点页签回切同样恢复（搜索重绘不置位、仍回顶部）
   const targetSaved = !append ? byKind[S.wkind] : undefined;
   const restoreY = append ? prevSubScroll : keepScroll ? (targetSaved ?? prevSubScroll) : restoreClick ? (targetSaved ?? 0) : 0;
-  const prevSearchHidden = restoreY > 8 && ($('.wl-head.has-search')?.classList.contains('search-hidden') || targetSaved != null);
+  const hadHidden = $('.wl-head.has-search')?.classList.contains('search-hidden');
+  const prevSearchHidden = (keepScroll && hadHidden) || (restoreY > 8 && (hadHidden || targetSaved != null));   // 横滑落地无条件带过隐藏态（短页恢复到顶部也一样）
   S.view = 'words';   // 外壳クラスは描画直前まで付けない（取得中のホームが flex 化して放大して見えるため）
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
   const keepFocus = document.activeElement && document.activeElement.id === 'wq';

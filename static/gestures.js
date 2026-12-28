@@ -90,11 +90,15 @@ function clearTabPaint() {
     if (f) { f.style.transform = ''; f.style.background = ''; }
   });
 }
-function renderPeek(data, step) {
+function renderPeek(data, step, kind) {
   const peek = $('#pager-peek'); if (!peek || !data) return;
   peek.style.left = step > 0 ? '100%' : '-100%';
   peek.innerHTML = S.view === 'words' ? wordPageHTML(data.items, data.total) : pendPageHTML(data.items, data.total);
   peek.hidden = false;
+  // peek 按目标页签记着的位置显示（纵向偏移到目标位置）：跟手阶段看到的切片与落地恢复位置一致，不先重置再跳回
+  const saved = kind ? (S.view === 'words' ? S.scrollByKind : S.pendScrollByKind)?.[kind] : undefined;
+  const curY = $('.subscroll')?.scrollTop || 0;
+  peek.style.transform = saved != null && curY !== saved ? `translateY(${curY - saved}px)` : '';
   // 当前页短而邻页长时，strip 高度（当前页）会把绝对定位的 peek 裁掉（.pager overflow:hidden），落地重渲染时余下条目才长出来闪一下：撑到两页最大高度，回弹时清掉
   const strip = $('#pager-strip');
   if (strip) {
@@ -107,7 +111,7 @@ function startPeekPrefetch() {
   const step = touch.dx < 0 ? 1 : -1;
   const target = filterTarget(step);
   touch.peekKind = target; touch.peekData = null;
-  const peek = $('#pager-peek'); if (peek) peek.hidden = true;
+  const peek = $('#pager-peek'); if (peek) { peek.hidden = true; peek.style.transform = ''; }
   const strip0 = $('#pager-strip'); if (strip0) strip0.style.height = '';
   if (!target) return;
   // 目標タブがバー外なら最小限だけ入れる（中央揃えはドラッグ中にボタン列を跳ばせる）
@@ -126,7 +130,7 @@ function startPeekPrefetch() {
         ? await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${target}&limit=50&offset=0`)
         : await api(`/api/pending?kind=${target}&limit=60&offset=0`);
       touch.peekData = data;
-      if (sw === touch && touch.peekKind === target) renderPeek(data, step);
+      if (sw === touch && touch.peekKind === target) renderPeek(data, step, target);
     } catch {}
   })();
 }
@@ -144,7 +148,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
   const peekDone = (async () => {
     if (touch && touch.peekPromise) { try { await touch.peekPromise; } catch {} }
     const data = touch && touch.peekKind === next ? touch.peekData : null;
-    if (data) renderPeek(data, step);
+    if (data) renderPeek(data, step, next);
     return data;
   })();
   const [data] = await Promise.all([peekDone, paintDone]);

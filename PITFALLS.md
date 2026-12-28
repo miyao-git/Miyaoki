@@ -75,6 +75,9 @@
   - 各筛选页签的纵向位置要按 kind 记忆（A 滚到中段滑到 B、再滑回 A 应回中段）：切换入口把当前页
     `scrollTop` 存 `scrollByKind`（以实际渲染的 kind 为准、从别页进入时不存），落地/点页签回切时恢复；
     目标页签无记录时横滑落地仍用当前页位置对齐 peek。搜索打字重绘不恢复、回顶部。
+  - peek 跟手阶段要按目标页签记着的位置纵向偏移（`translateY(当前y-目标y)`）：只落地时恢复的话，
+    跟手看到的是当前页位置的切片、落地再跳到目标位置（先重置再跳回）。搜索隐藏态在横滑落地时无条件
+    带过来（短页恢复到顶部也一样），不按恢复位置判断。
   - 全量重绘会清掉新 DOM 的 `scrollLeft`/`scrollTop`：渲染前捕获 `prevTabScroll`/`prevSubScroll`，
     渲染后先恢复再做可见性检查；追加加载恢复纵向位置；sentinel 的 IntersectionObserver root 必须
     设为 `.subscroll`。
