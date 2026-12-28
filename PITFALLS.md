@@ -1,0 +1,119 @@
+# 踩过的坑（别再踩）
+
+从 AGENTS.md 拆出（2026-12 整理并精简）。按主题分类，动手前先扫相关分类；
+细节与行号以代码现状为准，这里只记结论和判据。
+
+## iOS 视口、安全区与外壳
+
+- **standalone 下 `100dvh` ≠ 屏幕高度**：实测屏高 956pt 时 dvh 只有 894（扣掉状态栏 62），vh 才是 956。
+  外壳在 standalone 下必须用 `100vh`，Safari 标签页才用 `dvh`；前端用 `html.standalone` 类区分。
+- **外壳结构，不要 sticky/fixed 套壳**：学习页与子页面（単語一覧/補充待ち/設定/学習記録）都是
+  flex 定高外壳（`#app.study`/`.scroller`、`#app.subshell`/`.subscroll`）+ 独立滚动区。sticky 在 iOS
+  滚动时会漂移十几 px（真机实测），fixed 在内容不足一屏时贴布局视口底部——都不要加回。
+- **subshellmode 三件套**（`setMode(false, true)` 同步切 html/body 的类，缺一不可）：
+  ① body 基础样式带安全区 padding，外壳模式必须 `body.subshellmode { padding: 0 }` 关掉，安全区改由
+  `#app.subshell` 的 `padding-top: calc(14px + var(--sat))` 承担一次；漏关会出现窗口能滚 62px、标题被顶走。
+  ② 不要给 html/body.subshellmode 加 `height: 100%`——iOS 独立版下这会把布局视口压成 dvh（894），
+  外壳按 vh（956）布局则底部 62px 落到屏幕外（列表截断/底部白边）。必须用
+  `html.standalone.subshellmode { height: 100vh }` 覆盖（与 studymode 同理）；
+  判据：设备端调试面板 innerH 正常 956，被压时 894。
+  ③ `classList.toggle(name, undefined)` 是翻转不是移除，`setMode` 里的开关一律传 `!!xxx` 布尔值
+  （曾因此冷启动进首页把模式翻开、标题顶进状态栏）。
+- **外壳类名在渲染那一刻才挂/才拆**：进子页面若在数据返回前就挂上外壳类，当前页面会被 flex 化变形
+  （首页会先「放大」再播动画）；离开时同理，等渲染首页时才拆（学习页同理，注释在 `setMode` 调用处）。
+- **底部控件要落在安全区里**：Face ID 机型底部安全区 34pt、屏幕圆角半径约 62pt，离底边 8pt 会被横向
+  切掉约 31pt。评分栏底部内边距 = `8px + env(safe-area-inset-bottom)`（离底边 42pt）。
+
+## 滚动、模糊与动效几何
+
+- **边缘滑动返回**：`applyDragCover` 的上拉补偿（`margin-top:-sat`）是给文档流页面的，外壳已全屏且
+  padding 已含安全区，再套用会整页上移一个安全区、结束再落回——对外壳（study/subshell）直接跳过。
+  下层首页克隆（`showHomeBehind`）的 `marginTop` 直接写 `var(--sat)`，不要读 body 的 paddingTop
+  （外壳模式下是 0，克隆会向上错位 62px）。另外带 transform 的祖先下，overflow 滚动区只画顶部瓷砖
+  （拖动时下半白）：拖动期间把 `.subscroll` 改 `overflow:visible` 并 `translateY(-scrollTop)`，
+  结束由 `undragSubScroll` 还原 overflow 与 scrollTop。
+- **模糊层几何（裁剪线）**：滚动区以 `margin-top:-52px` 探入顶栏下方，其上沿就是一条裁剪线；
+  渐变在裁剪线处必须完全不透明，否则裁剪边会露成一条直线切过色块/文字（实测两次）。
+  渐变起点放在裁剪线位置（标题下沿 `sext+44px`），再往下用多档 color-mix 停靠点做非线性淡出，
+  到顶栏下边缘外约 14px 全透明；筛选条同理（起点在胶囊上方，mask 尾巴可略长于渐变）。
+  模糊层（`::before`）必须 `pointer-events:none`，否则它探进滚动区的部分会拦截触摸、列表滚不动。
+  层级：单词一览/待补充的顶栏 `::before` 在 wl-fixed 内直接 `display:none`，模糊只由 wl-head 那层
+  负责且在胶囊层之下（空隙透出模糊的列表行）；不要提升 wl-head 的 z-index 把它压到顶栏之上——
+  它向上延伸的模糊层会连带盖住标题。列表在顶部（scrollTop ≤8，`#app.at-top`）与水平滑动期间
+  （`body.swiping`）关 backdrop-filter：前者是「到顶不模糊」，后者是模糊每帧对着移动的列表重算会卡。
+  这套统一在 `wireSubScroll()` 里处理，正文滚动监听不要各处重复写。
+- **筛选分页滑动**：
+  - `.pager` 必须全宽出血（`#app.subshell .pager { margin-inline: -14px }`）+ `.pager-page` 内侧
+    padding 14px，否则裁剪线离屏缘 14px，滑出动画没到边就被截断。
+  - 着色是相邻边锚定（旧按钮靠相邻边退色、新按钮从相邻边长大，中间空白不涂）；fill 层之下要露出
+    未选中态浅底（baseBg），按钮自身底色在着色期间设为浅底而不是透明。
+  - 全量重绘会清掉新 DOM 的 `scrollLeft`/`scrollTop`：渲染前捕获 `prevTabScroll`/`prevSubScroll`，
+    渲染后先恢复再做可见性检查；追加加载恢复纵向位置；sentinel 的 IntersectionObserver root 必须
+    设为 `.subscroll`。
+  - 目标按钮露出用最小滚动（ensure-visible），居中式定位会让按钮列在拖动中跳位；拖动中的露出滚动用 smooth。
+  - 收尾：松手即同时启动着色 tween 与纸片滑出，邻页数据并行等待，至少等满 405ms 再换页渲染
+    （CSS 过渡与 rAF 时钟不同步时以晚的为准），且渲染前不要 clearTabPaint（旧完成态直接由新 DOM 选中态接替）。
+- **快照层复现外壳（pop-sub）**：子页面被 `snapshotLayer()` 移进层时，层内要按外壳复现——
+  `.pop-inner` flex 列 + `height:100vh`（不要 dvh，独立版下快照底部同样会被截 62px）+
+  `padding-top: calc(14px + var(--sat))`，wl-fixed/topbar 改 static，并把 `.subscroll.scrollTop`
+  移交到克隆节点；层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
+- **弹层打开时背景必须锁住滚动**：底部弹层卡片滚到底后滚动链会传给背后的列表。`sheet()` 打开时给
+  body 加 `sheet-open`（`overflow:hidden`）、卡片加 `overscroll-behavior:contain`；iOS 上光靠
+  overflow:hidden 锁不住，靠 `app.js` 里一个非 passive 的 touchmove 守卫拦遮罩区的滑动。
+
+## 前端缓存与发布
+
+- **静态资源缓存策略与版本号同步**：无版本号时手机会一直用启发式缓存里的旧 `app.js`（SW 的 fetch 也走
+  HTTP 缓存）。现在 `/` 与无版本号资源发 `no-cache`，`/api/*` 发 `no-store`，带 `?v=N` 的发 `immutable`。
+  **改前端代码时把 `static/app.js` 的 `APP_VERSION`、`sw.js` 的 VERSION、`index.html` 的 `?v=N` 一起 +1**，
+  否则手机上一直拿旧文件；`tools/sync.py push` 推送前会自动校验，不一致拒绝推送。
+  首页渲染完会预取 `/api/session`，点「スタート」不用等。
+- **service worker 作用域**：默认是脚本所在目录，`/static/sw.js` 只管 `/static/`。注册要显式
+  `{scope:'/'}`，服务端给 `/static/sw.js` 发 `Service-Worker-Allowed: /`。
+
+## 数据管道与查词正确性
+
+- **例句匹配必须带假名读音**：Tatoeba 里很多词只写假名（切っ掛け 0 句，きっかけ 24 句）。
+  候选表记 = 书签表记 + 词典条目全部表记 + 假名读音；假名形式的左边界要放行助词、挡住汉字。
+  名词若是五段动词派生形（戸惑い←戸惑う）且词典里确有该动词，补动词活用匹配；>60 字条目按句拆分后
+  ≤60 字的片段也参选。这两类是次级候选，只补位不抢主候选名额；片段 id 用 `原id+f序号`
+  （共用原 id 会让不同片段的音频撞名串音）。
+- **open_jtalk 只用来取 trace**：`-u` 用户词典无效，mei 音色孤立短词音调晚一拍，所以单词音频换成
+  edge-tts（只在 VPS 生成）。`build_audio.py` 跑 open_jtalk 但音频丢 `/dev/null`，只解析 trace
+  拿振假名/朗读文本/音调，本地不再产 m4a、也不需要 afconvert。
+- **五段动词活用表不能混音便形**：促音便只属于 う/つ/る，イ音便只属于 く/ぐ，撥音便只属于 ぬ/む/ぶ，
+  す行没有音便形（写错会把「湿った」当成「湿す」的变形拉进错例句）。
+- **长按查词的还原候选宁缺毋滥**：一段动词的「+る」还原只对え段/汉字词干放行，`する/くる/いる`
+  这类一字词干的例外单独补；分词器把叠词切碎时（如ますます）靠相邻等值段合并兜底。
+  服务端只认精确命中，假阳性候选会顶掉「未登録」态。
+- **模型判定缓存（`verdicts.json`）的 key 不绑模型**：判定是关于数据的事实，换模型不丢缓存；
+  每条记 `_model`，复核过的把旧值留 `_prev`。模型不可达时只用缓存/规则，探活不要超时。
+  并发默认 3 + 全局 0.5s 间隔（硬上限 2 req/s），别调高（触发风控）。
+- **每日通知走 Web Push**：VAPID 密钥存 settings 表（`vapid_public`/`vapid_private`），
+  私密鍵は raw の base64url で保存（PEM だと pywebpush の `from_string` が受け付けない）。
+  换密钥会让既存購読全部失効するので気軽に初期化しない。pywebpush 只装在 VPS 的 .venv，缺了只是通知不可用。
+  iOS はホーム画面 PWA（16.4+）からしか受けられない。送信は常駐 `_notify_loop` が1分ごとに自查し、
+  `notify_last_sent`（庫内のみ）で二重送信を防ぐ。
+
+## 构建、部署与运维
+
+- **书签导出需要完全磁盘访问权限**：launchd 拉起的进程要给 `.venv/bin/python` 指向的真实二进制授权
+  （ueber 的 cpython 路径，见 `docs/` 或 launchd plist 注释），已授权好。授权掉了也不会整体失败：
+  `run_export.py` 的导出是 optional，失败沿用上次 `bookmarks.json` 继续推送，日志打 `!!! 导出书签 失败…`。
+- **测试用数据库副本**：`data/app.db`（Mac）只是构建临时库、可能有用户复习记录；测试请复制一份用
+  `MONOKAKIDO_DB=... uvicorn ... --port 8799`，不要往正式库写。正式库在 VPS `/opt/monokakido/data/app.db`。
+- **VPS 运维细节单独在本地 `VPS.md`**（已 gitignore、不入库；文件不在先问用户，不要自己重建）。
+  与本项目绑定的只有三条：服务以 `mk` 用户跑（`/opt/monokakido` 全归它）；`sync.py` 用 `rsync -rlptz`
+  （不能带 `-o/-g`，会把属主改坏）；VPS 端构建用 `sudo -u mk`。
+- **`sync.py push` 在 agent/手动跑时必须带 `--detach`**：构建链在 VPS 上是分钟到半小时级，挂前台等会被
+  命令时限杀掉、VPS 那步跟着中断，一重跑又从头来。`--detach` 让构建在 VPS 后台 `setsid+nohup` 跑完
+  （日志 `/tmp/mk-build.log`），本机立即返回，构建没跑完不要重复 push；launchd 无人值守跑不带它。
+  各步缓存都在 VPS `data/build/`、推送不覆盖（判定/复核/匹配/读音 sig/edge 音频的失效规则以 `tools/sync.py`
+  与各脚本头部注释为准）；`tomoshi.db` 的索引必须在本机先建好再靠同步带到 VPS（VPS 上文件属 root、mk 写不进去）。
+- **测构建的缓存『全命中』路径必须先删产物、再看退出码**：脚本中途崩了、旧产物还在盘上时拿旧文件比对会测出
+  假通过。同类坑：把变量挪进 `if misses:` 这类条件分支时，务必确认全命中时下游引用仍有定义。
+  验证看三样：退出码、产物 mtime 已更新、关键统计行（如含中文译文链接数）在。
+- **轮询 VPS 构建别用 `pgrep -f 'merge_pending|build_dict|…'` 裸模式**：`-f` 匹配完整命令行，远程 shell
+  自身的 cmdline 就含子串，构建跑完也永远 `RUNNING`。模式加中括号防自匹配：
+  `'[t]ools/(merge_pending|build_dict|build_examples|build_audio|build_db|merge_variants|build_audio_edge)\.py'`。
+  判断完成看三样：修正版 pgrep、`/tmp/mk-build.log` 的 mtime 与链尾输出、进程表为空。
