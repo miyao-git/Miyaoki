@@ -142,7 +142,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
   const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1, step);
   const strip = $('#pager-strip');
   if (strip) {
-    strip.style.transition = 'transform .38s cubic-bezier(.22,.61,.36,1)';
+    strip.style.transition = 'transform .38s var(--ease-out-strong)';   // 只換曲線：双時計（.38s+rAF380+405ms）と着地タイミングは不変
     strip.style.transform = `translate3d(${step > 0 ? -100 : 100}%,0,0)`;
   }
   const peekDone = (async () => {
@@ -355,7 +355,7 @@ function snapFollowBack(touch) {
   // 分页条回弹（过冲）＋着色退回原ボタン；端では目標が無くても着色だけ戻す
   const strip = $('#pager-strip');
   if (strip) {
-    strip.style.transition = 'transform .38s cubic-bezier(.34,1.45,.64,1)';
+    strip.style.transition = 'transform .38s var(--ease-overshoot)';
     strip.style.transform = '';
     setTimeout(() => {
       strip.style.transition = '';
