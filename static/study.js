@@ -260,6 +260,10 @@ function viewDone() {
   setMode(false);
   const news = S.cards.filter(c => c.is_new).length;
   app.innerHTML = `
+    <svg class="done-mark" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="26" pathLength="1"/>
+      <path d="M21.5 33.5 29 41l14-16" pathLength="1"/>
+    </svg>
     <h1>セット完了</h1>
     <div class="done-summary">
       <div class="done-count">全 ${S.cards.length} 枚（新規 ${news} 枚）</div>
