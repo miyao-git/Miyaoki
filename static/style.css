@@ -715,6 +715,15 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .set-group input[type="text"], .set-group input[type="password"] { max-width: 560px; }
 .set-group input:focus, .set-group select:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 /* 設定のスイッチ（通知）：label と track で1要素に見せ、ネイティブ checkbox は透明で重ねる */
+.set-field { display: flex; align-items: center; gap: 8px; }
+.set-field input { flex: 1; min-width: 0; }
+.set-field.below { flex-direction: column; align-items: stretch; gap: 0; }
+.set-warn { flex: none; max-width: 45%; margin-top: 6px; color: var(--bad); font-size: 12px; line-height: 1.35; text-align: right; }
+.set-field.below .set-warn { max-width: none; margin-top: 4px; text-align: left; }
+.set-warn:empty { display: none; }
+.shake { animation: shakeX .26s ease-in-out; }
+@keyframes shakeX { 0%, 100% { transform: none; } 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
 .set-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; min-height: 44px; }
 .set-switch-label { font-size: 15px; color: var(--fg); }
 .switch { position: relative; flex: none; width: 52px; height: 32px; margin: 0 !important; cursor: pointer; }

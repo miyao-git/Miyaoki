@@ -54,7 +54,7 @@ async function viewSettings() {
     </section>
     <section class="set-group">
       <h2 class="set-title">AI（質問・修正）</h2>
-      <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
+      <label>API URL<span class="set-field below"><input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></span></label>
       <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
       <label>モデル</label>
       <div class="row">
@@ -65,11 +65,11 @@ async function viewSettings() {
     </section>
     <section class="set-group">
       <h2 class="set-title">学習ルール</h2>
-      <label>1 日の新規の上限<input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"></label>
-      <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
-      <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
+      <label>1 日の新規の上限<span class="set-field"><input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"><span class="set-warn" id="s-new-warn" role="alert"></span></span></label>
+      <label>1 日の復習の上限<span class="set-field"><input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"><span class="set-warn" id="s-rev-warn" role="alert"></span></span></label>
+      <label>1 セットの枚数<span class="set-field"><input id="s-size" type="number" min="1" max="100" value="${s.session_size}"><span class="set-warn" id="s-size-warn" role="alert"></span></span></label>
       <div class="dim small set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。</div>
-      <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
+      <label>目標記憶率（0.7–0.98）<span class="set-field"><input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"><span class="set-warn" id="s-ret-warn" role="alert"></span></span></label>
       <label>1 日の切り替わり<select id="s-day" class="set-select">${dayOpts}</select></label>
       <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
     </section>
@@ -114,7 +114,21 @@ async function viewSettings() {
     });
     return saveChain;
   }
-  // 数値項目：空欄・範囲外は保存せず、前回の値に戻す（サーバー側の検証と同じ範囲）
+  // 入力欄は Enter で確定（失焦扱い）。保存・検証は各項目の focusout に集約する
+  app.querySelectorAll('.subscroll input:not([type=checkbox])').forEach(inp =>
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } }));
+  const warnField = (el, msg) => {
+    const w = document.getElementById(el.id + '-warn');
+    if (w) w.textContent = msg;
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.classList.add('shake');
+    clearTimeout(el._shakeTimer);
+    el._shakeTimer = setTimeout(() => el.classList.remove('shake'), animMs(320));
+  };
+  app.querySelectorAll('.set-field input').forEach(el =>
+    el.addEventListener('input', () => { const w = document.getElementById(el.id + '-warn'); if (w) w.textContent = ''; }));
+  // 数値項目：空欄・範囲外は保存せず、警告を出して前回の値に戻す（サーバー側の検証と同じ範囲）
   [['#s-new', 'new_per_day'], ['#s-rev', 'review_cap'], ['#s-size', 'session_size'],
    ['#s-ret', 'desired_retention']].forEach(([sel, key]) => {
     const el = $(sel);
@@ -122,8 +136,8 @@ async function viewSettings() {
       const raw = el.value.trim();
       const val = key === 'desired_retention' ? parseFloat(raw) : parseInt(raw, 10);
       if (!raw || Number.isNaN(val) || val < +el.min || val > +el.max) {
+        warnField(el, !raw ? '未入力' : `範囲外（${el.min}〜${el.max}）`);
         el.value = saved[key];
-        setStatus('範囲外の値は保存されません');
         return;
       }
       if (val === saved[key]) return;
@@ -134,6 +148,11 @@ async function viewSettings() {
   // URL は失焦で、モデルは選択確定（change）で保存
   $('#s-llm-url').addEventListener('focusout', e => {
     const v = e.target.value.trim();
+    if (v && !/^https?:\/\/\S+$/i.test(v)) {
+      warnField(e.target, 'http(s):// で始まる URL を入力してください');
+      e.target.value = saved.llm_url || '';
+      return;
+    }
     if (v === (saved.llm_url || '')) return;
     persist({ llm_url: v }, () => { e.target.value = saved.llm_url || ''; });
   });
