@@ -754,6 +754,7 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .set-timewrap:focus-within .set-input { border-color: var(--accent); }
 .set-stacklab { display: block; margin-top: 16px; font-size: 13px; color: var(--dim); }
 .set-stacklab .set-input { margin-top: 6px; }
+.set-stacklab .set-ctlwrap { margin-top: 6px; }
 .set-ctlcol { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
 .set-help { font-size: 12.5px; color: var(--dim); line-height: 1.65; margin-top: 10px; }
 .set-pickerbtn { cursor: pointer; font-family: inherit; }
