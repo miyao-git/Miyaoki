@@ -61,6 +61,29 @@
   body 加 `sheet-open`（`overflow:hidden`）、卡片加 `overscroll-behavior:contain`；iOS 上光靠
   overflow:hidden 锁不住，靠 `app.js` 里一个非 passive 的 touchmove 守卫拦遮罩区的滑动。
 
+### 弹层键盘几何（AI 对话页）
+
+- **standalone 弹层必须 absolute + JS 闭环定位，不要改 fixed**：fixed 走布局视口、原点差一个 `--sat`，
+  症状是底边漏 62pt 白边、光标比输入框低 62pt（桌面 Chrome 看不出来，必须真机验）。
+  容器高度要多伸一个 `--sat` 盖住状态栏区（只调底边不调顶边会反复漏白边）。
+  设备坐标实测（Face ID iPhone）：屏高 956、`--sat` 62、`--sab` 34、dvh 894、vh/innerHeight 956、
+  clientHeight 894、visualViewport 关态 956、拼音键盘开时 495。
+- **键盘几何连续渐变，改公式先验算两端点**：`kbK = clamp((fullH - effVvh)/80, 0, 1)`（仅最上层弹层），
+  `targetH = effVvh - sat + (260 + sat) * kbK`，卡片底部内边距 `18 + sab + 280*kbK`；
+  端点校验：关态 956→targetH 894，开态 495→755。二值翻转会在收键盘尾段让输入框跳约 100px。
+  聊天卡 max-height 必须 JS 实设 px（iOS flex 百分比 max-height 不生效）。
+- **聚焦流程**：点开即弹键盘必须在点击手势里同步 `focus()`；聚焦前按预测键盘高（`mk_kb_vvh` 缓存，
+  无缓存按屏高 52%）预缩弹层防 iOS 平移文档（「上滑一下再回弹」）。手动点输入框：touchstart 只记录，
+  touchend（移动小于 10px、600ms 内、未聚焦）先缩层再聚焦并吞尾随 click——**touchstart 绝不能动布局**
+  （会把输入框移出手指命中区，键盘唤不醒、尾随 click 还会误关弹层/误触评分按钮）。
+  发消息后收键盘、点空白收键盘都是预期行为，不要加防失焦。
+- **消息区锚定**：只有高度真实变化时才按可见下边界重锚（内容不足一屏时用末子元素底边兜底），
+  vv scroll/重复定位不回写 scrollTop，用户滚动中跳过；流式输出用 `nearBottom()` 判定再贴底。
+- **下拉关闭与消息滚动分工**：只在消息区滚到顶才接管，non-passive touchmove 仅接管时 preventDefault，
+  输入框上的触摸不接管，拖过 110px 松手关闭否则回弹；曾试「滚动冻结」对抗平移已明确失败，勿重走。
+- **长按选区手柄泄漏**：长按查词后系统选区蓝点可能在松手后浮到弹层上。松手后守候 2.5s 持续清选区
+  （`lpSession` 令牌防旧定时器关新会话），回归用例在 `tests/test_lookup.js`。
+
 ## 前端缓存与发布
 
 - **静态资源缓存策略与版本号同步**：无版本号时手机会一直用启发式缓存里的旧 `app.js`（SW 的 fetch 也走

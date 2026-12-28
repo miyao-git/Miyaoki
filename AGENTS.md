@@ -5,7 +5,7 @@
 ## UI 设计
 
 - **任何前端页面、组件或样式改动前，先读根目录 `DESIGN.md`**，沿用其中的视觉语言与按钮规范；新增 UI 内容时同步补充规范，不要另造页面专属风格。
-- 涉及 AI 对话页或弹层键盘几何时，再读 `docs/chat-sheet.md`。
+- 涉及 AI 对话页或弹层键盘几何时，先看 `PITFALLS.md` 的「弹层键盘几何」条目（旧 chat-sheet 文档已废止删除）。
 
 ## 这是什么
 
@@ -137,6 +137,9 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
   输入盒在菜单底部（外框一体型：左输入栏 + 右下圆形发送键），消息流在输入盒上方展开。
   単語一覧详情从按钮开同一套聊天部件（`askChatHTML`/`wireAsk`）。問題は背詞中・詳細のAIチャットでその場で直す運用に一本化したため、
   報告機能（ホーム入口・一覧・API・AI の resolve_report）は廃止した（`feedback` 表は既存DBに残るが未使用）。
+- **弹层键盘几何（standalone）**：弹层用 `position:absolute` + `positionSheets()` JS 闭环定位，不要改 fixed
+  （布局视口原点差一个 `--sat`，会漏白边+光标错位，必须真机验）；键盘余量连续渐变（kbK），改公式先验算开关两端点；
+  聚焦前按预测键盘高预缩、手动点输入框在 touchend 才缩层+聚焦（touchstart 不动布局）；发消息后收键盘是预期行为。细节见 PITFALLS.md。
 
 ## 踩过的坑（别再踩）
 
