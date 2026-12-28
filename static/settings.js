@@ -33,20 +33,16 @@ async function viewSettings() {
       + all.map(m => `<option value="${esc(m)}"${m === cur ? ' selected' : ''}>${esc(m)}</option>`).join('')
       || '<option value="">（取得できませんでした）</option>';
   };
-  const dayOpts = Array.from({ length: 24 }, (_, h) =>
-    `<option value="${h}"${h === s.day_start_hour ? ' selected' : ''}>${h}時</option>`).join('');
+  const numRow = (lab, id, val, min, max, step) => `
+      <div class="set-row"><span class="set-lab">${lab}</span><span class="set-ctlcol"><input id="${id}" class="set-input" type="number" min="${min}" max="${max}"${step ? ` step="${step}"` : ''} value="${val}"><span class="set-warn" id="${id}-warn" role="alert"></span></span></div>`;
   app.innerHTML = `
     ${subTopbar('設定')}
     <div class="subscroll"><section class="set-group">
       <h2 class="set-title">AI（質問・修正）</h2>
-      <label>API URL<span class="set-field below"><input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></span></label>
-      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
-      <label>モデル</label>
-      <div class="row">
-        <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts([], s.llm_model || '')}</select>
-        <button id="s-llm-refresh" type="button" class="set-btn" style="flex:none">更新</button>
-      </div>
-      <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
+      <label class="set-stacklab">API URL<input id="s-llm-url" class="set-input wfull" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></label>
+      <label class="set-stacklab">API キー<input id="s-llm-key" class="set-input wfull" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
+      <div class="set-row"><span class="set-lab">モデル</span><span class="set-ctlwrap"><select id="s-llm-model" class="set-input set-sel">${modelOpts([], s.llm_model || '')}</select><button id="s-llm-refresh" type="button" class="set-textbtn">更新</button></span></div>
+      <p class="set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</p>
     </section>
     <section class="set-group">
       <h2 class="set-title">テーマカラー</h2>
@@ -54,26 +50,20 @@ async function viewSettings() {
     </section>
     <section class="set-group">
       <h2 class="set-title">通知</h2>
-      <div class="set-switch-row">
-        <span class="set-switch-label">学習の残りのリマインダー</span>
-        <label class="switch" aria-label="通知のオンオフ"><input id="s-notify-switch" type="checkbox" role="switch"><span class="track"></span></label>
-      </div>
-      <div id="s-notify-time-row" style="display:none">
-        <label>通知時刻<input id="s-notify-time" type="time" value="${s.notify_time || '21:00'}"></label>
-        ${debugOn() ? '<div class="row" style="margin-top:14px"><button id="s-notify-test" type="button" class="ghost">テスト通知</button></div>' : ''}
-      </div>
-      <div class="dim small set-help" id="s-notify-state" style="display:none"></div>
+      <div class="set-row"><span class="set-lab">学習の残りのリマインダー</span><label class="switch" aria-label="通知のオンオフ"><input id="s-notify-switch" type="checkbox" role="switch"><span class="track"></span></label></div>
+      <div class="set-row off" id="s-notify-time-row"><span class="set-lab">通知時刻</span><button type="button" id="s-notify-time" class="set-input set-sel set-pickerbtn" disabled>${esc(s.notify_time || '21:00')}</button></div>
+      ${debugOn() ? '<div id="s-notify-test-row" style="display:none"><div class="row" style="margin-top:14px"><button id="s-notify-test" type="button" class="ghost">テスト通知</button></div></div>' : ''}
+      <p class="set-help" id="s-notify-state" style="display:none"></p>
     </section>
     <section class="set-group">
       <h2 class="set-title">学習ルール</h2>
-      <label>1 日の新規の上限<span class="set-field"><input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"><span class="set-warn" id="s-new-warn" role="alert"></span></span></label>
-      <label>1 日の復習の上限<span class="set-field"><input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"><span class="set-warn" id="s-rev-warn" role="alert"></span></span></label>
-      <label>1 セットの枚数<span class="set-field"><input id="s-size" type="number" min="1" max="100" value="${s.session_size}"><span class="set-warn" id="s-size-warn" role="alert"></span></span></label>
-      <div class="dim small set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。</div>
-      <label>目標記憶率（0.7–0.98）<span class="set-field"><input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"><span class="set-warn" id="s-ret-warn" role="alert"></span></span></label>
-      <label>1 日の切り替わり<select id="s-day" class="set-select">${dayOpts}</select></label>
-      <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
-      <button id="s-reset-rules" type="button" class="set-btn set-reset">学習ルールを既定に戻す</button>
+      ${numRow('1 日の新規の上限', 's-new', s.new_per_day, 0, 500)}
+      ${numRow('1 日の復習の上限', 's-rev', s.review_cap, 0, 2000)}
+      ${numRow('1 セットの枚数', 's-size', s.session_size, 1, 100)}
+      ${numRow('目標記憶率', 's-ret', s.desired_retention, '0.7', '0.98', '0.01')}
+      <p class="set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。切り替わり時刻より前に学習した分は前日扱いになります。</p>
+      <div class="set-row"><span class="set-lab">1 日の切り替わり</span><button type="button" id="s-day" class="set-input set-sel set-pickerbtn">${s.day_start_hour}時</button></div>
+      <button id="s-reset-rules" type="button" class="set-resetbtn">学習ルールを既定に戻す</button>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
     <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>`;
@@ -128,7 +118,7 @@ async function viewSettings() {
     clearTimeout(el._shakeTimer);
     el._shakeTimer = setTimeout(() => el.classList.remove('shake'), animMs(320));
   };
-  app.querySelectorAll('.set-field input').forEach(el =>
+  app.querySelectorAll('.set-row input, .set-stacklab input').forEach(el =>
     el.addEventListener('input', () => { const w = document.getElementById(el.id + '-warn'); if (w) w.textContent = ''; }));
   // 数値項目：空欄・範囲外は保存せず、入力値はそのまま残して警告だけ出す（サーバー側の検証と同じ範囲）
   [['#s-new', 'new_per_day'], ['#s-rev', 'review_cap'], ['#s-size', 'session_size'],
@@ -161,12 +151,42 @@ async function viewSettings() {
     if (v === (saved.llm_model || '')) return;
     persist({ llm_model: v }, () => { e.target.value = saved.llm_model || ''; });
   });
-  // 一日も切り替わり時刻もモデルと同じく、選択確定（change）で保存
-  $('#s-day').addEventListener('change', e => {
-    const v = parseInt(e.target.value, 10);
-    if (Number.isNaN(v) || v === saved.day_start_hour) return;
-    persist({ day_start_hour: v }, () => { e.target.value = saved.day_start_hour; });
-  });
+  // 時間輪盤：列をスクロールして中央の帯に合わせ「決定」で確定（系統の time input は分列を隠せないため自前で。44px刻みは CSS と揃える）
+  function openWheel(cols, title, onPick) {
+    const dlg = sheet(`
+      <h2 class="sheet-title">${title}</h2>
+      <div class="wheel"><div class="wheel-band"></div>${cols.map((c, ci) => `
+        <div class="wheel-col" data-col="${ci}">${c.values.map((v, vi) => `<div class="wheel-item${vi === c.init ? ' sel' : ''}" data-i="${vi}">${c.fmt(v)}</div>`).join('')}</div>`).join('')}
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="grow ghost" id="wheel-cancel">キャンセル</button>
+        <button class="grow primary" id="wheel-ok">決定</button>
+      </div>`);
+    const ITEM = 44;
+    const colEls = [...dlg.querySelectorAll('.wheel-col')];
+    const idxOf = (col, ci) => Math.min(cols[ci].values.length - 1, Math.max(0, Math.round(col.scrollTop / ITEM)));
+    colEls.forEach((col, ci) => {
+      col.scrollTop = cols[ci].init * ITEM;
+      col.addEventListener('scroll', () => {
+        const idx = idxOf(col, ci);
+        col.querySelectorAll('.wheel-item').forEach((el, vi) => el.classList.toggle('sel', vi === idx));
+      });
+      col.querySelectorAll('.wheel-item').forEach(el => el.onclick = () => col.scrollTo({ top: (+el.dataset.i) * ITEM, behavior: 'smooth' }));
+    });
+    $('#wheel-cancel', dlg).onclick = () => dlg.remove();
+    $('#wheel-ok', dlg).onclick = () => {
+      const vals = colEls.map((col, ci) => cols[ci].values[idxOf(col, ci)]);
+      dlg.remove();
+      onPick(vals);
+    };
+  }
+  $('#s-day').onclick = () => openWheel(
+    [{ values: [...Array(24).keys()], fmt: h => `${h}時`, init: saved.day_start_hour }],
+    '1 日の切り替わり', ([h]) => {
+      if (h === saved.day_start_hour) return;
+      $('#s-day').textContent = `${h}時`;
+      persist({ day_start_hour: h }, () => { $('#s-day').textContent = `${saved.day_start_hour}時`; });
+    });
   // キーは空欄では送らない（＝保持现状）。保存できたら入力欄を空に戻し「設定済み」表示にする
   $('#s-llm-key').addEventListener('focusout', e => {
     const v = e.target.value.trim();
@@ -194,7 +214,7 @@ async function viewSettings() {
       $('#s-rev').value = saved.review_cap;
       $('#s-size').value = saved.session_size;
       $('#s-ret').value = saved.desired_retention;
-      $('#s-day').value = saved.day_start_hour;
+      $('#s-day').textContent = saved.day_start_hour + '時';
       ['#s-new', '#s-rev', '#s-size', '#s-ret'].forEach(sel => {
         const w = document.getElementById(sel.slice(1) + '-warn');
         if (w) w.textContent = '';
@@ -221,6 +241,7 @@ async function viewSettings() {
   const notifyIosNoStandalone = /iPad|iPhone|iPod/.test(navigator.userAgent)
     && !(navigator.standalone === true || document.documentElement.classList.contains('standalone'));
   const notifySwitch = $('#s-notify-switch'), notifyTimeRow = $('#s-notify-time-row'),
+        notifyTimeBtn = $('#s-notify-time'), notifyTestRow = $('#s-notify-test-row'),
         notifyTestBtn = $('#s-notify-test'), notifyState = $('#s-notify-state');   // テスト通知ボタンは debug 時のみ DOM にある
   let curSub = null;
   const urlB64ToUint8 = b64 => Uint8Array.from(
@@ -231,8 +252,9 @@ async function viewSettings() {
     try { if (notifySupported) curSub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch {}
     const effectiveOn = !!(saved.notify_enabled && curSub);   // サーバー設定だけでなくこの端末の購読があって初めて「オン」
     notifySwitch.checked = effectiveOn;
-    notifyTimeRow.style.display = 'none';
-    if (notifyTestBtn) notifyTestBtn.style.display = 'none';
+    notifyTimeRow.classList.add('off');   // 時刻行は常駐させ、オフ時は置灰＋無効（行の出し入れで下が跳ねないように）
+    notifyTimeBtn.disabled = true;
+    if (notifyTestRow) notifyTestRow.style.display = 'none';
     // 状態文案は通常時は出さない（選択器の下に常駐させると煩いため）。
     // 使えない理由があるときだけ表示して、スイッチを無効化する。
     const setNotifyState = t => { notifyState.textContent = t; notifyState.style.display = t ? '' : 'none'; };
@@ -250,8 +272,9 @@ async function viewSettings() {
       setNotifyState('通知がブロックされています。iPhone の「設定」で単語帳の通知を許可してください。');
     } else if (effectiveOn) {
       notifySwitch.disabled = false;
-      notifyTimeRow.style.display = '';
-      if (notifyTestBtn) notifyTestBtn.style.display = '';
+      notifyTimeRow.classList.remove('off');
+      notifyTimeBtn.disabled = false;
+      if (notifyTestRow) notifyTestRow.style.display = '';
       setNotifyState('');
     } else {
       notifySwitch.disabled = false;
@@ -289,12 +312,20 @@ async function viewSettings() {
     const r = await api('/api/push/test', { method: 'POST', body: {} });
     toast(r && r.sent ? `テスト通知を送信しました（${r.sent} 件）` : 'テスト通知を送信できませんでした');
   });
-  $('#s-notify-time').addEventListener('change', e => {
-    const v = e.target.value;
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { e.target.value = saved.notify_time; setStatus('時刻の形式が不正です'); return; }
-    if (v === saved.notify_time) return;
-    persist({ notify_time: v }, () => { e.target.value = saved.notify_time; }).then(r => { if (r) refreshNotifyUI(); });
-  });
+  // 通知時刻も輪盤で選ぶ（分は5分刻み。表示は他項目と揃えて右寄せの箱）
+  $('#s-notify-time').onclick = () => {
+    const [ch, cm] = (saved.notify_time || '21:00').split(':').map(Number);
+    openWheel([
+      { values: [...Array(24).keys()], fmt: h => `${h}時`, init: Number.isNaN(ch) ? 21 : ch },
+      { values: [...Array(12).keys()].map(i => i * 5), fmt: m => `${m}分`, init: Number.isNaN(cm) ? 0 : Math.round(cm / 5) },
+    ], '通知時刻', ([h, m]) => {
+      const v = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      if (v === saved.notify_time) return;
+      const btn = $('#s-notify-time');
+      btn.textContent = v;
+      persist({ notify_time: v }, () => { btn.textContent = saved.notify_time; }).then(r => { if (r) refreshNotifyUI(); });
+    });
+  };
   refreshNotifyUI();
   fetchModels({}).then(r => {
     if (!r.models || !r.models.length) return;
