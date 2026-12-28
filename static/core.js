@@ -30,6 +30,11 @@ const IC = {
   x: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 const ic = n => IC[n] || '';
+/* 完了の一筆描きマーク（円＋対勾）。CSS の .done-mark で線を引くアニメーション。 */
+const doneMarkHTML = () => `<svg class="done-mark" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="26" pathLength="1"/>
+      <path d="M21.5 33.5 29 41l14-16" pathLength="1"/>
+    </svg>`;
 
 async function api(path, opts) {
   busy(true);

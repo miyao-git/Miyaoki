@@ -285,10 +285,7 @@ function viewDone() {
       <div class="dim small done-rest">残り ${S.dueLeft} 枚が復習待ち</div>
     </div>
     <div class="done-actions">
-      <svg class="done-mark" viewBox="0 0 64 64" aria-hidden="true">
-        <circle cx="32" cy="32" r="26" pathLength="1"/>
-        <path d="M21.5 33.5 29 41l14-16" pathLength="1"/>
-      </svg>
+      ${doneMarkHTML()}
       <button id="again" class="done-again">もう 1 セット</button>
       <button class="primary done-home" id="home">ホーム</button>
       ${S.done.length ? `<button id="last" class="done-back">${ic('back')}<span>直前の語に戻る</span></button>` : ''}

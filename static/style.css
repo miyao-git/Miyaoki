@@ -231,7 +231,7 @@ a { color: var(--accent); }
 /* 学習完了表示（今日の分が済んだときだけ、数字表示と差し替え） */
 .done-box { text-align: center; margin-bottom: 20px; }
 .done-line { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 20px; font-weight: 650; color: var(--fg); line-height: 1.4; }
-.done-line .ic { width: 51px; height: 51px; color: var(--accent); flex: none; }
+.done-line .done-mark { width: 51px; height: 51px; margin: 0; flex: none; }
 .done-sub { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
 /* 首页下の入口カード2枚（単語一覧／補充待ち） */
 .entry-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }   /* 左右间距与上方热力图卡的 margin-bottom(26px) 保持一致 */
@@ -416,7 +416,7 @@ mark { background: none; color: var(--mark); font-weight: 600; }
 .sense .pos { color: var(--dim); font-size: 13px; margin-right: 6px; }
 .sense .note { color: var(--warn); font-size: 13px; }
 details { border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent); margin-top: 14px; padding-top: 10px; }
-.done-mark { display: block; width: 72px; height: 72px; margin: 4px auto 10px; color: var(--accent); }
+.done-mark { display: block; width: 72px; height: 72px; margin: 4px auto 10px; color: var(--accent); flex: none; }
 .done-mark circle, .done-mark path { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .done-mark circle, .done-mark path { stroke-dashoffset: 1; }
