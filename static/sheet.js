@@ -199,17 +199,17 @@ function sheetDragEnd(commit) {
   const { card, sheet, dy } = sheetDrag;
   sheetDrag = null;
   if (commit && dy > 110) {
-    card.style.transition = 'transform .22s ease-out';
-    sheet.style.transition = 'opacity .22s';
+    card.style.transition = 'transform .18s var(--ease-in)';   // 退場は短く加速して出ていく（入場は sheetUp の strong ease-out）
+    sheet.style.transition = 'opacity .18s var(--ease-in)';
     void card.offsetWidth;
     card.style.transform = `translateY(${card.clientHeight}px)`;
     sheet.style.opacity = '0';
     setTimeout(() => sheet.remove(), animMs(230));
   } else if (dy > 0) {
-    card.style.transition = 'transform .25s cubic-bezier(.2,.8,.25,1)';
+    card.style.transition = 'transform .3s var(--ease-spring)';   // 松手回弹：过冲几 px 再落定（静止位以上は背景が一瞬見える) 
     void card.offsetWidth;
     card.style.transform = '';
-    setTimeout(() => { card.style.transition = ''; }, animMs(280));
+    setTimeout(() => { card.style.transition = ''; }, animMs(320));
   }
 }
 document.addEventListener('touchend', () => sheetDragEnd(true), { passive: true });
