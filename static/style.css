@@ -219,7 +219,7 @@ a { color: var(--accent); }
 .startcard { padding: 8px 2px 28px; }
 #start {
   width: 100%; min-height: 68px; border-radius: 16px;
-  background: transparent; border: 2px solid var(--accent); color: var(--accent);   /* ホームの主ボタンだけ不填充：テーマ色の太描边＋文字（「もう 1 セット」も同ボタン） */
+  background: transparent; border: 2.55px solid var(--accent); color: var(--accent);   /* ホームの主ボタンだけ不填充：テーマ色の太描边＋文字（「もう 1 セット」も同ボタン）。太さは完了对号の线（stroke-width 3.2・viewBox 64・ホーム表示51pxで実効2.55px）に合わせる */
   font-size: 18px; font-weight: 650;
 }
 .startcard .progress-line {
