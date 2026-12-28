@@ -192,6 +192,7 @@ app.addEventListener('touchmove', e => {
 }, { passive: true });
 app.addEventListener('touchcancel', () => {
   mkLog(`tcancel drag=${!!(sw && sw.dragging)} foll=${!!(sw && sw.following)} swb=${swipingBack}`);
+  if (swipingBack) { sw = null; return; }   // 返回途中の cancel は回弹しない（収起→弾回の競態防止）
   if (sw && sw.dragging) resetAppDrag();
   else if (sw && sw.following) snapFollowBack(sw);
   sw = null;
@@ -367,20 +368,19 @@ function swipeBackHome() {
   swipingBack = true;
   showHomeBehind();   // 学習中からの縁スワイプでは下層がまだ無いためここで用意する（子ページでは拖拽時に作成済み）
   const w = app.clientWidth || innerWidth;
-  app.style.transition = 'transform .22s ease-out, opacity .22s ease-out, box-shadow .22s';
+  app.style.transition = 'transform .22s ease-out, box-shadow .22s';   // 淡出しない：半透明の重なりが「弾回」ように見えるため不透明のまま滑らせる
   void app.offsetWidth;
   app.style.transform = `translate3d(${document.documentElement.clientWidth || innerWidth}px,0,0)`;
   if (bgLayer) {   // 下層の視差（左へのずれ）を、上層が滑り出る間に同じ時間で戻しておく。戻さないと新ホームへの置き換えで右へ跳ねる
     bgLayer.style.transition = 'transform .22s ease-out';
     bgLayer.style.transform = 'translateX(0px)';
   }
-  app.style.opacity = '0';
   setTimeout(() => {
-    app.style.transition = '';
+    app.style.transition = 'none';
+    app.style.boxShadow = '';
     undragSubScroll();
-    clearDragStyles();
     clearDragCover();
-    app.style.opacity = '0';   // viewHome 末尾で戻る入場と一緒に復帰させる
+    mkLog('swipeBackHome timeout -> viewHome (transform kept offscreen)');
     viewHome().catch(() => {
       swipingBack = false;
       app.style.opacity = '';

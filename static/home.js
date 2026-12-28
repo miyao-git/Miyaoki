@@ -158,7 +158,8 @@ async function viewHome() {
   S.view = 'home';
   S.wq = ''; S.wkind = 'all'; S.witems = []; S.wsel = null;   // 离开单词一覧时清掉搜索与筛选
   app.onclick = null;   // 外壳的类名要等渲染首页时才拆（见下方 setMode）：先拆的话，接口返回前学习页会塌成半屏状态闪一下
-  app.style.transform = ''; app.style.transition = '';   // 筛选跟手滑动中断时残った変形を持ち越さない
+  const hadBg = !!bgLayer;   // 右滑中に下へ敷いた旧ホーム（スワイプ帰り）。transform 維持の分岐に使うため fetch 前に判定する
+  if (!hadBg) { app.style.transform = ''; app.style.transition = ''; }   // 筛选跟手滑动中断时残った変形を持ち越さない（スワイプ帰りは画面外に維持し落地で戻す）
   const h = await api('/api/home');
   S.sessionSize = h.settings.session_size;
   S.dayStartHour = h.settings.day_start_hour;
@@ -168,7 +169,6 @@ async function viewHome() {
   const { nothing, nextN } = sessionCounts(h, resumable);
   // 子ページから戻るときは旧ページを層として残し、ホームを下に敷いてから層を右へ滑らせる。
   // 右滑帰りは既に旧ページが滑り出た後なので層は作らず、ホーム側の入場で足りる。
-  const hadBg = !!bgLayer;   // 右滑中に下へ敷いた旧ホーム（スワイプ帰り）
   if (hadBg) hideHomeBehind();   // 新ホームを描く前に外す（下層の複製とIDが重なり #start を取り違えるため）
   const popLayer = back && !swipingBack && (SUB_VIEWS.includes(prev) || prev === 'study' || prev === 'done') ? snapshotLayer() : null;
   mkLog(`viewHome landed hadBg=${hadBg} pop=${!!popLayer}`);
@@ -204,6 +204,7 @@ async function viewHome() {
         <span class="entry-sub">${h.pending_total ? `あと ${h.pending_total} 件を補充中` : '不足はありません'}</span>
       </button>
     </div>`;
+  app.style.transform = ''; app.style.transition = '';   // 落地の瞬間に旧ページの位移を戻す（描画と同一タスクで原子的に）
   $('#start').onclick = e => act(e.currentTarget, () => resumable ? resumeSession(resumable) : startSession());
   const freshBtn = $('#start-fresh');
   if (freshBtn) freshBtn.onclick = e => act(e.currentTarget, async () => {
