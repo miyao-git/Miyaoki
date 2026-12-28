@@ -14,3 +14,6 @@ __pycache__/
 
 # VPS 运维笔记（通用，换应用也能用；含运维细节，不进公开仓库）
 VPS.md
+
+# 本地 skill（项目级发现用，不进仓库）
+.agents/skills/kubai-icons/
