@@ -348,6 +348,15 @@ def diversify(rows, limit, used=None, cap=2):
     return out
 
 
+def interleave_new(reviews, news):
+    """把新词均匀插回复习之间（不再整组新词堆在末尾）。"""
+    out = list(reviews)
+    for i, w in enumerate(news):
+        pos = round((i + 1) * (len(out) + 1) / (len(news) + 1))
+        out.insert(min(pos, len(out)), w)
+    return out
+
+
 def new_query(con, limit, used=None, cap=2):
     rows = con.execute(
         """select * from words w join cards c using(identifier)
@@ -499,12 +508,20 @@ def session(n: int = Query(0, ge=0, le=100), extra: bool = False):
         "where c.state!=0 and c.suspended=0 and w.archived=0 and c.due<?",
         (iso(due_end),),
     ).fetchone()[0]
-    rows = list(due_query(con, due_end, min(n, rev_quota)))
-    due_left = max(0, due_total - len(rows))
-    if len(rows) < n and new_quota > 0:
+    due_rows = list(due_query(con, due_end, min(n, rev_quota)))
+    # 每组给新词留出名额（15 张 → 3 张）：复习积压时新词也照常推进
+    reserve = -(-n // 5) if new_quota > 0 else 0
+    due_taken = due_rows[:n - reserve]
+    new_rows = []
+    if new_quota > 0 and len(due_taken) < n:
         # 同一行开头的词一组里最多 1/8（15 张 → 2 个）；已经排进来的复习卡也算数
-        rows += list(new_query(con, min(n - len(rows), new_quota),
-                               used=count_rows(rows), cap=max(2, -(-n // 8))))
+        new_rows = list(new_query(con, min(n - len(due_taken), new_quota),
+                                  used=count_rows(due_taken), cap=max(2, -(-n // 8))))
+    # 新词挑不满预留名额（词库已全学完/额度用完）时用剩下的复习补满整组
+    due_short = max(0, n - len(due_taken) - len(new_rows))
+    due_taken += due_rows[len(due_taken):len(due_taken) + due_short]
+    rows = interleave_new(due_taken, new_rows)
+    due_left = max(0, due_total - len(due_taken))
 
     pf, rd = prompt_counts(con)
     cards = []
