@@ -5,7 +5,7 @@ async function viewSettings() {
   setMode(false, true);
   app.innerHTML = `
     ${subTopbar('設定')}
-    <div class="subscroll set-scroll"><div class="set-skel" aria-hidden="true">
+    <div class="subscroll"><div class="set-skel" aria-hidden="true">
       <div class="skel skel-title"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div>
       <div class="skel skel-title"></div><div class="skel"></div><div class="skel short"></div>
     </div>
@@ -39,7 +39,7 @@ async function viewSettings() {
       <div class="set-row"><span class="set-lab">${lab}</span><span class="set-ctlcol"><input id="${id}" class="set-input" type="number" min="${min}" max="${max}"${step ? ` step="${step}"` : ''} value="${val}"><span class="set-warn" id="${id}-warn" role="alert"></span></span></div>`;
   app.innerHTML = `
     ${subTopbar('設定')}
-    <div class="subscroll set-scroll"><section class="set-group">
+    <div class="subscroll"><section class="set-group">
       <h2 class="set-title">AI（質問・修正）</h2>
       <label class="set-stacklab">API URL<input id="s-llm-url" class="set-input wfull" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></label>
       <label class="set-stacklab">API キー<input id="s-llm-key" class="set-input wfull" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
@@ -68,8 +68,8 @@ async function viewSettings() {
       <button id="s-reset-rules" type="button" class="set-resetbtn">学習ルールを既定に戻す</button>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
-    <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div>
-    <div class="s-savebar" id="s-savebar"><button type="button" id="s-save-cancel" class="set-textbtn cancel">キャンセル</button><span class="s-save-count" id="s-save-count"></span><button type="button" id="s-save-btn" class="s-savebtn">保存する</button></div></div>`;
+    <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>
+    <div class="s-savebar" id="s-savebar"><button type="button" id="s-save-cancel" class="set-textbtn cancel">キャンセル</button><span class="s-save-count" id="s-save-count"></span><button type="button" id="s-save-btn" class="s-savebtn">保存する</button></div>`;
   wireSubScroll();
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
   $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
