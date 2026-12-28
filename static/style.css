@@ -761,6 +761,14 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .set-row.off { opacity: .45; }
 .set-row.off .set-pickerbtn { pointer-events: none; }
 .set-resetbtn { margin-top: 14px; height: 48px; padding: 0 4px; background: transparent; border: 0; color: var(--dim); font-size: 15px; }
+.set-scroll { display: flex; flex-direction: column; }   /* 保存バー粘底用（設定頁のみ） */
+.s-savebar { position: sticky; bottom: 0; margin-top: auto; display: none; align-items: center; gap: 12px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.s-savebar.on { display: flex; animation: savebarIn .22s var(--ease-out); }
+@keyframes savebarIn { from { opacity: 0; transform: translateY(8px); } }
+.s-save-count { flex: 1; text-align: center; color: var(--dim); font-size: 12.5px; }
+.s-savebtn { height: 48px; padding: 0 22px; border-radius: 12px; border: 1.5px solid var(--accent); background: transparent; color: var(--accent); font-size: 15px; font-weight: 600; flex: none; }
+.set-textbtn.cancel { color: var(--dim); font-weight: 400; padding: 0 8px 0 0; }
+@media (prefers-reduced-motion: reduce) { .s-savebar.on { animation: none; } }
 /* 設定のスイッチ（通知）：label と track で1要素に見せ、ネイティブ checkbox は透明で重ねる */
 .set-warn { color: var(--bad); font-size: 12px; line-height: 1.35; text-align: right; margin-top: 4px; }
 .set-warn:empty { display: none; }

@@ -5,7 +5,7 @@ async function viewSettings() {
   setMode(false, true);
   app.innerHTML = `
     ${subTopbar('設定')}
-    <div class="subscroll"><div class="set-skel" aria-hidden="true">
+    <div class="subscroll set-scroll"><div class="set-skel" aria-hidden="true">
       <div class="skel skel-title"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div>
       <div class="skel skel-title"></div><div class="skel"></div><div class="skel short"></div>
     </div>
@@ -33,14 +33,13 @@ async function viewSettings() {
       + all.map(m => `<option value="${esc(m)}"${m === cur ? ' selected' : ''}>${esc(m)}</option>`).join('')
       || '<option value="">（取得できませんでした）</option>';
   };
-  const DAY_HOURS = [22, 23, 0, 1, 2, 3, 4, 5, 6];   // 切り替わりは夜間〜早朝しか選ばせない（既定4時。範囲外の保存値がある場合は先頭に補って消えないようにする）
-  const dayOpts = [...(DAY_HOURS.includes(s.day_start_hour) ? [] : [s.day_start_hour]), ...DAY_HOURS]
-    .map(h => `<option value="${h}"${h === s.day_start_hour ? ' selected' : ''}>${h}時</option>`).join('');
+  const DAY_HOURS = [22, 23, 0, 1, 2, 3, 4, 5, 6];   // 切り替わりは夜間〜早朝しか選ばせない（既定4時）
+  const dayOpts = DAY_HOURS.map(h => `<option value="${h}"${h === s.day_start_hour ? ' selected' : ''}>${h}時</option>`).join('');
   const numRow = (lab, id, val, min, max, step) => `
       <div class="set-row"><span class="set-lab">${lab}</span><span class="set-ctlcol"><input id="${id}" class="set-input" type="number" min="${min}" max="${max}"${step ? ` step="${step}"` : ''} value="${val}"><span class="set-warn" id="${id}-warn" role="alert"></span></span></div>`;
   app.innerHTML = `
     ${subTopbar('設定')}
-    <div class="subscroll"><section class="set-group">
+    <div class="subscroll set-scroll"><section class="set-group">
       <h2 class="set-title">AI（質問・修正）</h2>
       <label class="set-stacklab">API URL<input id="s-llm-url" class="set-input wfull" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></label>
       <label class="set-stacklab">API キー<input id="s-llm-key" class="set-input wfull" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
@@ -69,7 +68,8 @@ async function viewSettings() {
       <button id="s-reset-rules" type="button" class="set-resetbtn">学習ルールを既定に戻す</button>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
-    <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>`;
+    <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div>
+    <div class="s-savebar" id="s-savebar"><button type="button" id="s-save-cancel" class="set-textbtn cancel">キャンセル</button><span class="s-save-count" id="s-save-count"></span><button type="button" id="s-save-btn" class="s-savebtn">保存する</button></div></div>`;
   wireSubScroll();
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
   $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
@@ -109,7 +109,53 @@ async function viewSettings() {
     });
     return saveChain;
   }
-  // 入力欄は Enter で確定（失焦扱い）。保存・検証は各項目の focusout に集約する
+  // 変更は即時保存せず pending に攒め、下部バーからまとめて保存する（通知と既定リセットだけ即時）
+  const pending = {};
+  const saveBar = $('#s-savebar');
+  function updateSaveBar() {
+    const n = Object.keys(pending).length;
+    saveBar.classList.toggle('on', n > 0);
+    const c = $('#s-save-count');
+    if (c) c.textContent = n ? `${n} 件の変更` : '';
+  }
+  function markDirty(key, val) {
+    const sv = key === 'llm_url' ? (saved.llm_url || '') : key === 'theme' ? (saved.theme || '') : saved[key];
+    if (val === sv) delete pending[key]; else pending[key] = val;
+    updateSaveBar();
+  }
+  function revertPending() {
+    $('#s-new').value = saved.new_per_day;
+    $('#s-rev').value = saved.review_cap;
+    $('#s-size').value = saved.session_size;
+    $('#s-ret').value = saved.desired_retention;
+    $('#s-llm-url').value = saved.llm_url || '';
+    $('#s-llm-key').value = '';
+    $('#s-llm-model').value = saved.llm_model || '';
+    $('#s-day').value = saved.day_start_hour;
+    $('#s-notify-time').textContent = saved.notify_time;
+    $('#s-notify-time-input').value = saved.notify_time;
+    pendingTheme = saved.theme || '';
+    applyTheme(pendingTheme);
+    app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x.dataset.themeVal === pendingTheme));
+    app.querySelectorAll('.theme-item').forEach(x => x.classList.toggle('on', x.querySelector('.theme-sw')?.dataset.themeVal === pendingTheme));
+    ['#s-new', '#s-rev', '#s-size', '#s-ret'].forEach(sel => {
+      const w = document.getElementById(sel.slice(1) + '-warn');
+      if (w) w.textContent = '';
+    });
+    for (const k of Object.keys(pending)) delete pending[k];
+    updateSaveBar();
+  }
+  $('#s-save-cancel').onclick = revertPending;
+  $('#s-save-btn').onclick = e => act(e.currentTarget, async () => {
+    const patch = { ...pending };
+    const r = await persist(patch);
+    if (!r) return;   // 失敗時は pending を残して再試せるようにする
+    for (const k of Object.keys(patch)) delete pending[k];
+    updateSaveBar();
+    if ('llm_key' in patch) { const kEl = $('#s-llm-key'); kEl.value = ''; kEl.placeholder = '•'.repeat(24); }
+    toast('保存しました');
+  });
+  // 入力欄は Enter で確定（失焦扱い）。検証は各項目の focusout に集約する
   app.querySelectorAll('.subscroll input:not([type=checkbox])').forEach(inp =>
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } }));
   const warnField = (el, msg) => {
@@ -134,9 +180,8 @@ async function viewSettings() {
         warnField(el, !raw ? '未入力' : `範囲外（${el.min}〜${el.max}）`);
         return;
       }
-      if (val === saved[key]) return;
       el.value = val;
-      persist({ [key]: val }, () => { el.value = saved[key]; });
+      markDirty(key, val);
     });
   });
   // URL は失焦で、モデルは選択確定（change）で保存
@@ -146,27 +191,23 @@ async function viewSettings() {
       warnField(e.target, 'http(s):// で始まる URL を入力してください');
       return;
     }
-    if (v === (saved.llm_url || '')) return;
-    persist({ llm_url: v }, () => { e.target.value = saved.llm_url || ''; });
+    markDirty('llm_url', v);
   });
   $('#s-llm-model').addEventListener('change', e => {
     const v = e.target.value;
-    if (v === (saved.llm_model || '')) return;
-    persist({ llm_model: v }, () => { e.target.value = saved.llm_model || ''; });
+    markDirty('llm_model', v);
   });
   // 切り替わりは系統の下拉で小時だけ（22〜6時の9択。原生 time 輪盤では時だけにできないため）
   $('#s-day').addEventListener('change', e => {
     const v = parseInt(e.target.value, 10);
-    if (Number.isNaN(v) || v === saved.day_start_hour) return;
-    persist({ day_start_hour: v }, () => { e.target.value = saved.day_start_hour; });
+    if (Number.isNaN(v)) return;
+    markDirty('day_start_hour', v);
   });
   // キーは空欄では送らない（＝保持现状）。保存できたら入力欄を空に戻し「設定済み」表示にする
   $('#s-llm-key').addEventListener('focusout', e => {
     const v = e.target.value.trim();
     if (!v) return;
-    persist({ llm_key: v }).then(r => {   // 失敗時は入力を残し、再タップで再試行できるようにする
-      if (r) { e.target.value = ''; e.target.placeholder = '•'.repeat(24); }
-    });
+    markDirty('llm_key', v);   // 欄を空に戻すのは保存成功時（保存ハンドラ参照）
   });
   // 学習ルールを既定値へ一括リセット（二次確認つき）
   $('#s-reset-rules').onclick = () => {
@@ -187,13 +228,13 @@ async function viewSettings() {
       $('#s-rev').value = saved.review_cap;
       $('#s-size').value = saved.session_size;
       $('#s-ret').value = saved.desired_retention;
-      const daySel = $('#s-day');
-      if (![...daySel.options].some(o => +o.value === saved.day_start_hour)) daySel.add(new Option(saved.day_start_hour + '時', saved.day_start_hour));
-      daySel.value = saved.day_start_hour;
+      $('#s-day').value = saved.day_start_hour;
       ['#s-new', '#s-rev', '#s-size', '#s-ret'].forEach(sel => {
         const w = document.getElementById(sel.slice(1) + '-warn');
         if (w) w.textContent = '';
       });
+      ['new_per_day', 'review_cap', 'session_size', 'desired_retention', 'day_start_hour'].forEach(k => delete pending[k]);
+      updateSaveBar();
     });
   };
   // テーマはクリック即プレビュー＋即保存。失敗時はプレビュー前のテーマに戻す
@@ -202,13 +243,7 @@ async function viewSettings() {
     applyTheme(pendingTheme);
     app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x === b));
     app.querySelectorAll('.theme-item').forEach(x => x.classList.toggle('on', x.contains(b)));
-    if (pendingTheme === (saved.theme || '')) return;
-    persist({ theme: pendingTheme }, () => {
-      pendingTheme = saved.theme || '';
-      applyTheme(pendingTheme);
-      app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x.dataset.themeVal === pendingTheme));
-      app.querySelectorAll('.theme-item').forEach(x => x.classList.toggle('on', x.querySelector('.theme-sw')?.dataset.themeVal === pendingTheme));
-    });
+    markDirty('theme', pendingTheme);   // プレビューは即時だが保存はバーから（キャンセルで元テーマへ戻す）
   });
   // 通知：許可の確認はユーザー操作の中でしかできないので、ボタンクリック時に
   // requestPermission → subscribe → サーバー登録 → 有効化、の順にまとめて行う。
@@ -289,17 +324,14 @@ async function viewSettings() {
     const r = await api('/api/push/test', { method: 'POST', body: {} });
     toast(r && r.sent ? `テスト通知を送信しました（${r.sent} 件）` : 'テスト通知を送信できませんでした');
   });
-  // 通知時刻も系統の輪盤で選ぶ。分は原生輪盤の刻みが端末依存なので、保存時に5分単位へ丸める
+  // 通知時刻も系統の輪盤で選ぶ（保留して保存バーでまとめて保存する）
   notifyTimeInput.addEventListener('change', e => {
     const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(e.target.value || '');
     if (!m) { e.target.value = saved.notify_time; return; }
-    const tot = (+m[1]) * 60 + Math.round((+m[2]) / 5) * 5;
-    const v = `${String(Math.floor(tot / 60) % 24).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
-    if (v === saved.notify_time) { e.target.value = v; return; }
-    const btn = $('#s-notify-time');
-    btn.textContent = v;
-    e.target.value = v;
-    persist({ notify_time: v }, () => { btn.textContent = saved.notify_time; e.target.value = saved.notify_time; }).then(r => { if (r) refreshNotifyUI(); });
+    const v = `${m[1]}:${m[2]}`;
+    if (v === saved.notify_time) return;
+    $('#s-notify-time').textContent = v;
+    markDirty('notify_time', v);
   });
   refreshNotifyUI();
   fetchModels({}).then(r => {
