@@ -36,7 +36,8 @@ function wireSubScroll() {
   onScr();
 }
 function paintTabFills(p, curKind, tgtKind, step) {
-  // 着色は相邻辺に锚く：旧ボタンはその辺を残して退色、新ボタンはその辺から着色（間は涂らない）
+  // 上色 = 同形胶囊平移与按钮胶囊的交集：两胶囊同向行（滑向下一页向右）——旧胶囊从重合向右滑出（自左侧起退色、残部靠右）、新胶囊自左侧滑入与按钮重合（自左侧起上色、間は涂らない）
+  const dir = step > 0 ? -1 : 1;   // 页面行进方向（下一页向左）；胶囊行进方向取反
   const fillBg = S.view === 'words'
     ? 'color-mix(in srgb, var(--wc) 20%, var(--card))'
     : 'color-mix(in srgb, var(--accent) 16%, var(--card))';
@@ -49,21 +50,17 @@ function paintTabFills(p, curKind, tgtKind, step) {
       b.style.background = baseBg;   // 浅い底色に戻し、その上に強い色の fill を残す（退色が見える）
       if (f) {
         f.style.background = fillBg;
-        f.style.borderRadius = '0';   // 先端の丸みは ::after キャップ側（本体の角丸は幅で半径が潰れる）
-        if (step > 0) { f.style.left = 'auto'; f.style.right = '0'; f.style.width = ((1 - p) * 100) + '%'; f.dataset.cap = 'l'; }
-        else { f.style.right = 'auto'; f.style.left = '0'; f.style.width = ((1 - p) * 100) + '%'; f.dataset.cap = 'r'; }
+        f.style.transform = `translateX(${-dir * p * 100}%)`;
       }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 78%, var(--fg))';
     } else if (k === tgtKind) {
       b.style.background = baseBg;
       if (f) {
         f.style.background = fillBg;
-        f.style.borderRadius = '0';
-        if (step > 0) { f.style.right = 'auto'; f.style.left = '0'; f.style.width = (p * 100) + '%'; f.dataset.cap = 'r'; }
-        else { f.style.left = 'auto'; f.style.right = '0'; f.style.width = (p * 100) + '%'; f.dataset.cap = 'l'; }
+        f.style.transform = `translateX(${dir * (1 - p) * 100}%)`;
       }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
-    } else if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; delete f.dataset.cap; b.style.color = ''; }
+    } else if (f) { f.style.transform = ''; f.style.background = ''; b.style.color = ''; }
   }
 }
 function updateTabPaint() {
@@ -89,7 +86,7 @@ function clearTabPaint() {
   document.querySelectorAll('.filter-tabs.has-ind button[data-kind]').forEach(b => {
     b.style.background = ''; b.style.color = '';
     const f = b.querySelector('.ht-fill');
-    if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; delete f.dataset.cap; }
+    if (f) { f.style.transform = ''; f.style.background = ''; }
   });
 }
 function renderPeek(data, step) {

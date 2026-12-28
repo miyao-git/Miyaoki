@@ -60,8 +60,10 @@
     padding 14px，否则裁剪线离屏缘 14px，滑出动画没到边就被截断。
   - 着色是相邻边锚定（旧按钮靠相邻边退色、新按钮从相邻边长大，中间空白不涂）；fill 层之下要露出
     未选中态浅底（baseBg），按钮自身底色在着色期间设为浅底而不是透明。
-  - fill 先端不能靠本体 `border-radius:999px`：片宽小于按钮高时 CSS 按比例缩放半径，先端变直角竖线。
-    先端恒定半円靠 `.ht-fill::after` 固定幅（幅=高さ）キャップ（`data-cap` 切替、背景は inherit）。
+  - 上色は「同形胶囊平移 × 按钮胶囊」的交集：fill 本体不能靠宽度+单边角丸（片宽<高时半径被缩放、先端变直；
+    固定半圆帽又会凸出成镜片）。fill 做成与按钮同尺寸的胶囊按 `translateX(±p/∓p)` 平移，溢出由按钮
+    `overflow:hidden` 裁掉，裁剩自然是交集、边界恒为圆弧。两胶囊同向行：旧胶囊从重合滑出（自远离目标侧起退色）、
+    新胶囊自目标反侧滑入重合（v181；旧胶囊若与页面同向滑会从目标侧退色，是错的）。
   - 全量重绘会清掉新 DOM 的 `scrollLeft`/`scrollTop`：渲染前捕获 `prevTabScroll`/`prevSubScroll`，
     渲染后先恢复再做可见性检查；追加加载恢复纵向位置；sentinel 的 IntersectionObserver root 必须
     设为 `.subscroll`。
