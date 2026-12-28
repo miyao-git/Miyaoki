@@ -376,7 +376,9 @@ function swipeBackHome() {
     bgLayer.style.transform = 'translateX(0px)';
   }
   setTimeout(() => {
-    app.style.transition = 'none';
+    // 不冻结 transition：到点时过渡可能还没跑完（慢动作缩放/掉帧），冻结会把子页面半截留在右缘，
+    // 请求等待期间可见、落地时又被清掉——即「消失后弹回残影再闪一下」的根源。让它自己跑完停在屏外，
+    // viewHome 落地渲染的同一任务里才清 transform 原子替换。
     app.style.boxShadow = '';
     undragSubScroll();
     clearDragCover();

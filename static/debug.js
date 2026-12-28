@@ -19,14 +19,21 @@ const mkLog = m => {
   mkLogBuf.push(`${(performance.now() / 1000).toFixed(1)} ${m}`);
   if (mkLogBuf.length > 40) mkLogBuf.shift();
 };
+const slowScaledKeys = new WeakMap();   // WebKit 的 getAnimations 可能返回新包装对象，expando 标记会丢导致重复乘倍率
 const scaleSlowAnims = () => {
   const f = slowFactor(); if (f <= 1) return;
   document.getAnimations().forEach(a => {
-    if (a._slowScaled) return;
-    const t = a.effect && a.effect.getTiming();
+    const eff = a.effect; if (!eff) return;
+    const t = eff.getTiming();
     if (!t || !t.duration || t.duration === Infinity || t.iterations === Infinity) return;
+    const target = eff.target;
+    const key = (a.transitionProperty || a.animationName || '') + '@' + a.startTime;
+    let set = target && slowScaledKeys.get(target);
+    if (set && set.has(key)) return;
+    if (a._slowScaled) return;
+    if (target) { if (!set) { set = new Set(); slowScaledKeys.set(target, set); } set.add(key); }
     a._slowScaled = true;
-    a.effect.updateTiming({ duration: t.duration * f });
+    eff.updateTiming({ duration: t.duration * f });
   });
 };
 document.addEventListener('transitionrun', scaleSlowAnims, true);
