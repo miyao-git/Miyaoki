@@ -1077,7 +1077,7 @@ class LookupIn(BaseModel):
 @app.post("/api/lookup")
 def lookup(body: LookupIn):
     """长按例句/释义里的词查词：一次传多个候选子串，返回在库词的命中（按候选顺序）。
-    只认身份命中：主表记/读音相等，或标题【】里列的某个表记相等。释义全文 LIKE 会把
+    只认身份命中：主表记/读音相等，或表記列表（forms 列 / 标题【】里的任一个）相等。释义全文 LIKE 会把
     「女性」这种词配到一堆释义里提到它的无关词上（内、素人、色気…），所以 senses/
     jpn_defs 的包含匹配只在 mention=True（点在中文层、且没有任何身份命中）时兜底。"""
     con = db()
@@ -1090,10 +1090,11 @@ def lookup(body: LookupIn):
                       c.state, c.reps
                from words w join cards c using(identifier)
                where w.archived=0 and (w.primary_form=? or w.reading=?
+                       or w.forms like ?
                        or w.headline like ? or w.headline like ? or w.headline like ?)
                order by (w.primary_form=?) desc, (w.reading=?) desc, (w.freq_rank is null), w.freq_rank asc
                limit 3""",
-            (t, t, f"%【{t}】%", f"%・{t}】%", f"%【{t}・%", t, t),
+            (t, t, f'%"{t}"%', f"%【{t}】%", f"%・{t}】%", f"%【{t}・%", t, t),
         ).fetchall()
         for r in rows:
             if r["identifier"] in seen:
