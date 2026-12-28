@@ -55,7 +55,7 @@ function popOut(layer) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove();
   void layer.offsetWidth;   // 初始位置先算定，避免和最终 transform 同帧跳变
   requestAnimationFrame(() => {
-    layer.style.transition = 'transform .26s cubic-bezier(.2,.8,.25,1)';
+    layer.style.transition = 'transform .22s var(--ease-in)';   // 子ページ退場：入場.view-* と逆に短く加速して出る
     layer.style.transform = 'translateX(100%)';
   });
   setTimeout(() => layer.remove(), animMs(300));

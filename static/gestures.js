@@ -344,7 +344,7 @@ function clearDragStyles() {
   app.style.overflow = '';
 }
 function resetAppDrag() {
-  app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1), opacity .28s, box-shadow .28s, border-radius .28s';
+  app.style.transition = 'transform .28s var(--ease-overshoot), opacity .28s var(--ease-out), box-shadow .28s var(--ease-out), border-radius .28s var(--ease-out)';   // 回弹过冲用 overshoot 小峰值（spring token 1.2 按拖动距离20%对整页过量）
   void app.offsetWidth;
   const bg = app.style.background;
   clearDragStyles();
@@ -376,11 +376,11 @@ function swipeBackHome() {
   swipingBack = true;
   showHomeBehind();   // 学習中からの縁スワイプでは下層がまだ無いためここで用意する（子ページでは拖拽時に作成済み）
   const w = app.clientWidth || innerWidth;
-  app.style.transition = 'transform .22s ease-out, box-shadow .22s';   // 淡出しない：半透明の重なりが「弾回」ように見えるため不透明のまま滑らせる
+  app.style.transition = 'transform .22s var(--ease-in), box-shadow .22s var(--ease-out)';   // 淡出しない：半透明の重なりが「弾回」ように見えるため不透明のまま滑らせる。退場は ease-in で加速
   void app.offsetWidth;
   app.style.transform = `translate3d(${document.documentElement.clientWidth || innerWidth}px,0,0)`;
   if (bgLayer) {   // 下層の視差（左へのずれ）を、上層が滑り出る間に同じ時間で戻しておく。戻さないと新ホームへの置き換えで右へ跳ねる
-    bgLayer.style.transition = 'transform .22s ease-out';
+    bgLayer.style.transition = 'transform .22s var(--ease-in)';
     bgLayer.style.transform = 'translateX(0px)';
   }
   setTimeout(() => {

@@ -132,8 +132,8 @@ button:disabled { opacity: .5; }
   #app.home:not(.study) > :not(.filter-tabs) { touch-action: pan-y; }
 }
 /* 前進（ホーム→子ページ）は右から、戻る（子ページ→ホーム）は左から入ってくる。260ms 前後で収まる。 */
-#app.view-fwd { animation: viewFwd .26s cubic-bezier(.2,.8,.25,1); }
-#app.view-back { animation: viewBack .26s cubic-bezier(.2,.8,.25,1); }
+#app.view-fwd { animation: viewFwd .26s var(--ease-out-strong); }
+#app.view-back { animation: viewBack .26s var(--ease-out-strong); }
 @keyframes viewFwd { from { transform: translateX(36px); } }
 @keyframes viewBack { from { transform: translateX(-36px); } }
 /* 子ページ→ホーム：旧ページの層。ホームを下に敷き、層を右へ滑らせて退場させる */
