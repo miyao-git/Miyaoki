@@ -58,7 +58,7 @@ body {
    避免「外壳高度减安全区 + body padding 再减一次」导致评分栏悬空。 */
 html.studymode, body.studymode { overflow: hidden; height: 100%; }
 body.studymode { padding: 0; }
-html.subshellmode, body.subshellmode { overflow: hidden; height: 100%; }
+html.subshellmode, body.subshellmode { overflow: hidden; }   /* height:100% を付けると入退場で iOS の視口高が跳ぶため付けない（外壳自体の高さで足りる） */
 body.subshellmode { padding: 0; }   /* 外壳内での安全区は #app.subshell の padding-top だけで処理する（二重にすると窓が滚げる） */
 /* 弹层打开时锁住背景滚动（sheet() 加/去这个类），否则滑弹层会把列表一起拖着滚 */
 body.sheet-open { overflow: hidden; }
@@ -460,7 +460,6 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 /* 子ページも学習頁と同じ外壳構造にする（sticky は iOS でスクロール時に数pxずれるため使わない） */
 #app.subshell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); padding-bottom: 0; padding-inline: 0; }
 html.standalone #app.subshell { height: 100vh; }
-html.standalone.subshellmode, body.standalone.subshellmode { height: 100vh; }   /* height:100% 会把 iOS 布局视口压成 dvh，独立版必须按 vh 算（同 studymode） */
 #app.subshell .wl-fixed { position: relative; top: auto; flex: none; }
 #app.subshell .wl-fixed .topbar::before { display: none; }   /* 一覧のぼかしは wl-head 側（胶囊の上から）だけが担う */
 .pop-layer.pop-sub .wl-fixed .topbar::before { display: none; }
