@@ -123,9 +123,11 @@ async function openWord(identifier) {
   }
   const paint = fadeIn => {
     const card = el.firstElementChild;
-    if (fadeIn) {   // 首填淡入：先瞬时隐藏整卡再换内容并淡回，短转圈卡变长内容卡（86vh）的高度跳变藏进不可见期（同任务内设0再恢复会被合并，必须重排隔开）
+    if (fadeIn) {   // 首填淡入＋长高：先瞬时隐藏整卡并锁住转圈卡高度，换内容后以 .26s 长到实际高度并淡入，顶边平滑上移而非瞬间跳变（同任务内设0再恢复会被合并，必须重排隔开）
       card.style.transition = 'none';
       card.style.opacity = '0';
+      card.style.height = card.offsetHeight + 'px';
+      card.style.overflow = 'hidden';
       void card.offsetWidth;
     }
     const keys = ['word', 'examples', 'jpn', 'zh'].filter(k =>
@@ -145,9 +147,11 @@ async function openWord(identifier) {
       </div>`;
     el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play, b));
     if (fadeIn) {
-      card.style.transition = 'opacity .18s var(--ease-out)';
-      requestAnimationFrame(() => { card.style.opacity = '1'; });
-      setTimeout(() => { card.style.transition = ''; card.style.opacity = ''; }, animMs(220));
+      const maxH = parseFloat(getComputedStyle(card).maxHeight) || Infinity;
+      const targetH = Math.min(card.scrollHeight, maxH);
+      card.style.transition = 'height .26s var(--ease-out), opacity .18s var(--ease-out)';
+      requestAnimationFrame(() => { card.style.height = targetH + 'px'; card.style.opacity = '1'; });
+      setTimeout(() => { card.style.transition = ''; card.style.opacity = ''; card.style.height = ''; card.style.overflow = ''; }, animMs(300));
     }
     $('#w-ask', el).onclick = () => openAsk(c, null, refresh);
     $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
