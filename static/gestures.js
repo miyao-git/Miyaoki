@@ -94,6 +94,12 @@ function renderPeek(data, step) {
   peek.style.left = step > 0 ? '100%' : '-100%';
   peek.innerHTML = S.view === 'words' ? wordPageHTML(data.items, data.total) : pendPageHTML(data.items, data.total);
   peek.hidden = false;
+  // 当前页短而邻页长时，strip 高度（当前页）会把绝对定位的 peek 裁掉（.pager overflow:hidden），落地重渲染时余下条目才长出来闪一下：撑到两页最大高度，回弹时清掉
+  const strip = $('#pager-strip');
+  if (strip) {
+    const h = Math.max(strip.querySelector('#pager-cur')?.offsetHeight || 0, peek.scrollHeight || 0);
+    if (h) strip.style.height = `${h}px`;
+  }
 }
 function startPeekPrefetch() {
   const touch = sw;
@@ -101,6 +107,7 @@ function startPeekPrefetch() {
   const target = filterTarget(step);
   touch.peekKind = target; touch.peekData = null;
   const peek = $('#pager-peek'); if (peek) peek.hidden = true;
+  const strip0 = $('#pager-strip'); if (strip0) strip0.style.height = '';
   if (!target) return;
   // 目標タブがバー外なら最小限だけ入れる（中央揃えはドラッグ中にボタン列を跳ばせる）
   const tabs = $('.filter-tabs.has-ind');
@@ -346,6 +353,7 @@ function snapFollowBack(touch) {
     strip.style.transform = '';
     setTimeout(() => {
       strip.style.transition = '';
+      strip.style.height = '';
       document.body.classList.remove('swiping');
       const pk = $('#pager-peek');
       if (pk && (!sw || !sw.following)) pk.hidden = true;
