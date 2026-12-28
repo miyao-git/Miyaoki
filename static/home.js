@@ -156,6 +156,7 @@ async function viewHome() {
   const back = prev !== 'home';   // 他の画面から戻る場合は左から入ってくる
   S.view = 'home';
   S.wq = ''; S.wkind = 'all'; S.witems = []; S.wsel = null;   // 离开单词一覧时清掉搜索与筛选
+  S.scrollByKind = {}; S.pendScrollByKind = {}; S.wRenderedKind = null; S.pendRenderedKind = null;   // 子页面内的滚动进度记忆只活在本页内，回主页即清
   app.onclick = null;   // 外壳的类名要等渲染首页时才拆（见下方 setMode）：先拆的话，接口返回前学习页会塌成半屏状态闪一下
   const hadBg = !!bgLayer;   // 右滑中に下へ敷いた旧ホーム（スワイプ帰り）。transform 維持の分岐に使うため fetch 前に判定する
   if (!hadBg) { app.style.transform = ''; app.style.transition = ''; }   // 筛选跟手滑动中断时残った変形を持ち越さない（スワイプ帰りは画面外に維持し落地で戻す）
