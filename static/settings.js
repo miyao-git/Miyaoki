@@ -21,6 +21,7 @@ async function viewSettings() {
   // （端点が落ちているとサーバー側で最大8秒待たされ、設定を開くたびに待たされていた）
   const fetchModels = body => api('/api/llm/models', { method: 'POST', body }).catch(() => ({ models: [] }));
   const s = home.settings;
+  const ruleDefaults = home.learning_defaults;
   const THEMES = [['', '#3b5bdb', '藍'], ['violet', '#7c3aed', '紫'], ['green', '#059669', '緑'], ['rose', '#e11d48', '赤'], ['orange', '#ea580c', '橙'], ['cyan', '#0891b2', '青']];
   let pendingTheme = s.theme || '';
   // 模型做成下拉：已存的模型不在拉回来的列表里（端点没通 / 自定义模型名）时也保留为一个选项，
@@ -72,6 +73,7 @@ async function viewSettings() {
       <label>目標記憶率（0.7–0.98）<span class="set-field"><input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"><span class="set-warn" id="s-ret-warn" role="alert"></span></span></label>
       <label>1 日の切り替わり<select id="s-day" class="set-select">${dayOpts}</select></label>
       <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
+      <button id="s-reset-rules" type="button" class="small ghost set-reset">学習ルールを既定に戻す</button>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
     <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>`;
@@ -128,7 +130,7 @@ async function viewSettings() {
   };
   app.querySelectorAll('.set-field input').forEach(el =>
     el.addEventListener('input', () => { const w = document.getElementById(el.id + '-warn'); if (w) w.textContent = ''; }));
-  // 数値項目：空欄・範囲外は保存せず、警告を出して前回の値に戻す（サーバー側の検証と同じ範囲）
+  // 数値項目：空欄・範囲外は保存せず、入力値はそのまま残して警告だけ出す（サーバー側の検証と同じ範囲）
   [['#s-new', 'new_per_day'], ['#s-rev', 'review_cap'], ['#s-size', 'session_size'],
    ['#s-ret', 'desired_retention']].forEach(([sel, key]) => {
     const el = $(sel);
@@ -137,7 +139,6 @@ async function viewSettings() {
       const val = key === 'desired_retention' ? parseFloat(raw) : parseInt(raw, 10);
       if (!raw || Number.isNaN(val) || val < +el.min || val > +el.max) {
         warnField(el, !raw ? '未入力' : `範囲外（${el.min}〜${el.max}）`);
-        el.value = saved[key];
         return;
       }
       if (val === saved[key]) return;
@@ -150,7 +151,6 @@ async function viewSettings() {
     const v = e.target.value.trim();
     if (v && !/^https?:\/\/\S+$/i.test(v)) {
       warnField(e.target, 'http(s):// で始まる URL を入力してください');
-      e.target.value = saved.llm_url || '';
       return;
     }
     if (v === (saved.llm_url || '')) return;
@@ -175,6 +175,32 @@ async function viewSettings() {
       if (r) { e.target.value = ''; e.target.placeholder = '•'.repeat(24); }
     });
   });
+  // 学習ルールを既定値へ一括リセット（二次確認つき）
+  $('#s-reset-rules').onclick = () => {
+    const d = ruleDefaults;
+    const dlg = sheet(`
+      <h2 class="sheet-title">学習ルールを既定に戻しますか？</h2>
+      <p class="dim small" style="margin:8px 0 0">新規 ${d.new_per_day} 枚・復習 ${d.review_cap} 枚・1 セット ${d.session_size} 枚・目標記憶率 ${d.desired_retention}・切り替わり ${d.day_start_hour} 時に戻します。</p>
+      <div class="row" style="margin-top:14px">
+        <button class="grow ghost" id="reset-cancel">キャンセル</button>
+        <button class="grow primary" id="reset-ok">既定に戻す</button>
+      </div>`);
+    $('#reset-cancel', dlg).onclick = () => dlg.remove();
+    $('#reset-ok', dlg).onclick = e => act(e.currentTarget, async () => {
+      const r = await persist({ ...d });
+      if (!r) return;
+      dlg.remove();
+      $('#s-new').value = saved.new_per_day;
+      $('#s-rev').value = saved.review_cap;
+      $('#s-size').value = saved.session_size;
+      $('#s-ret').value = saved.desired_retention;
+      $('#s-day').value = saved.day_start_hour;
+      ['#s-new', '#s-rev', '#s-size', '#s-ret'].forEach(sel => {
+        const w = document.getElementById(sel.slice(1) + '-warn');
+        if (w) w.textContent = '';
+      });
+    });
+  };
   // テーマはクリック即プレビュー＋即保存。失敗時はプレビュー前のテーマに戻す
   app.querySelectorAll('.theme-sw').forEach(b => b.onclick = () => {
     pendingTheme = b.dataset.themeVal;

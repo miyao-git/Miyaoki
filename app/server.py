@@ -424,6 +424,9 @@ def home():
         "activity": [{"d": d, "n": len(ids)} for d, ids in sorted(activity.items())],
         "activity_end": activity_end,
         "settings": public_settings(s),
+        "learning_defaults": {k: DEFAULTS[k] for k in
+                              ("new_per_day", "review_cap", "session_size",
+                               "desired_retention", "day_start_hour")},
     }
 
 

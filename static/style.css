@@ -707,6 +707,7 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .set-group:first-of-type { padding-top: 6px; }
 .set-title { font-size: 15px; font-weight: 650; color: var(--fg); margin: 0 0 2px; }
 .set-help { margin-top: 10px; line-height: 1.75; }
+.set-reset { margin-top: 14px; }
 .set-group label { margin-top: 14px; }
 .set-group label input { display: block; }
 .set-group input[type="number"], .set-group input[type="time"] { max-width: 180px; }
