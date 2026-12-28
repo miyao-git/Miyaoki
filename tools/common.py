@@ -24,7 +24,7 @@ def _first_path(candidates):
 
 
 # open_jtalk の居場所は環境で違う（Mac は brew、VPS は apt の open-jtalk）ため、あるものを探す。
-# 音色の違いは accent フィールドにしか出ず（未使用）、分詞・読みは辞書側で決まるため同じ結果になる。
+# 音色の違いは accent フィールドにしか出ず（仅存库，界面/发音不用），分詞・読みは辞書側で決まるため同じ結果になる。
 OJT_BIN = _first_path([os.environ.get("OPEN_JTALK_BIN"), "/opt/homebrew/bin/open_jtalk", "/usr/bin/open_jtalk"])
 OJT_DIC = _first_path([os.environ.get("OPEN_JTALK_DIC"), "/opt/homebrew/opt/open-jtalk/dic",
                        "/var/lib/mecab/dic/open-jtalk/naist-jdic"])

@@ -1,7 +1,7 @@
 // 长按查词的回归测试：node tests/test_lookup.js
 // 前端是原生 JS 单文件、没有构建步骤，直接从 app.js 里截 segmentAt..contextmenu 代码块测
 // （含长按计时/系统选区清理的手势逻辑，用假 DOM + 假时钟驱动）。
-// 背景（AGENTS.md 第 17 条）：deinflectForms 对落点附近每个子串都做活用还原，
+// 背景（见 PITFALLS.md 长按查词条目）：deinflectForms 对落点附近每个子串都做活用还原，
 // 会拼出真实存在的无关词（如「はます→はる」），这里的用例就是守住不让假阳性回来。
 const fs = require('fs');
 const path = require('path');

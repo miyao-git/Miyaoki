@@ -40,7 +40,7 @@ DEFAULTS = {
     "desired_retention": 0.9,
     "day_start_hour": 4,
     "theme": "",   # 主题色（空=默认蓝；其余值对应前端 style.css 的 data-theme 预设，保存时校验）
-    # LLM 端点（設置页里改；空 = 用 llm_client 的回退链：magpie.json / 本机默认）
+    # LLM 端点（設置页里改；空 = 用 llm_client 的回退链：环境变量 > magpie.json > 本机默认）
     "llm_url": "",
     "llm_key": "",
     "llm_model": "",
@@ -642,8 +642,8 @@ class AddWordIn(BaseModel):
 @app.post("/api/add-word")
 def add_word(body: AddWordIn):
     """长按查到未登录的词时直接追加：先建待处理词条（归档停用，不会进当前组），
-    清单留在 data/pending_additions.json，Mac 下次取り込み（merge_pending）で
-    ブックマークに統合して読み・意味・例文を補う。"""
+    清单留在 VPS 的 data/pending_additions.json；下次 sync.py push 时 VPS 上用
+    merge_pending.py 合并进 bookmarks.json，再走构建补齐读音・意味・例文并激活。"""
     text = body.text.strip()
     if not text or len(text) > 40 or any(ch.isspace() for ch in text):
         raise HTTPException(400, "invalid text")
@@ -720,6 +720,7 @@ def ask_context(con, ident):
     ctx = {
         "headline": row["headline"],
         "reading": row["reading"],
+        "accent": row["accent"],
         "alt_readings": [a.get("r") for a in jload(row["alt_readings"], [])],
         "examples": [{"id": e.get("id"), "ja": e.get("ja")} for e in jload(row["examples"], [])],
         "jpn_defs": [d.get("text") for d in jload(row["jpn_defs"], [])],
@@ -743,7 +744,7 @@ def spawn_audio_build():
 
 
 def run_actions(con, ident, actions):
-    """执行模型给出的修复动作（入口处校验过形状，这里只做白名单分发）。"""
+    """执行模型给出的修复动作（actions 已在入口过滤成 dict 列表，这里按 do 白名单分发）。"""
     done, audio_touched = [], False
     for a in actions:
         do = a.get("do") or a.get("type")   # 模型偶尔把 do 写成 type
@@ -772,7 +773,7 @@ def _nd(obj):
 def ask(body: AskIn):
     """流式响应（NDJSON）：{"t":"d","v":增量} … {"t":"end","reply":..,"done":[..]}。
 
-    普通回答边生成边流；动作模式的回复以 { 开头，流原始 JSON 没意义，收完解析
+    普通回答边生成边流；动作模式的回复以 { 或 ``` 开头，流原始 JSON 没意义，收完解析
     执行后一次性给 reply + done。占位/空回复静默重试一轮，再不行发 err。
     """
     con = db()
@@ -824,8 +825,9 @@ def ask(body: AskIn):
         if m:
             try:
                 obj = json.loads(m.group(0))
-                if isinstance(obj, dict) and "actions" in obj:
-                    actions, reply = obj["actions"], obj.get("reply", "")
+                if isinstance(obj, dict) and isinstance(obj.get("actions"), list):
+                    actions = [x for x in obj["actions"] if isinstance(x, dict)]
+                    reply = obj.get("reply", "")
             except ValueError:
                 pass
         done = []
@@ -915,9 +917,8 @@ def save_manual(body: ManualIn):
 
 @app.middleware("http")
 async def cache_headers(request, call_next):
-    """静态资源每次都重新验证（带 ETag，未变就 304），API 永不缓存。
-
-    没有 Cache-Control 时浏览器按启发式规则直接用缓存，service worker 的
+    """静态资源默认 no-cache 每次重新验证（带 ETag，未变就 304）；带 ?v= 的长期 immutable；
+    API 永不缓存。没有 Cache-Control 时浏览器按启发式规则直接用缓存，service worker 的
     fetch() 也会拿到旧文件——手机上表现为「改了代码刷新几次都不生效」。
     """
     response = await call_next(request)

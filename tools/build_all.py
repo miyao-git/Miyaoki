@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""一条命令跑完整构建：词典内容 -> 例句 -> 音频 -> app.db。
+"""本地调试用的简化构建：词典内容 -> 例句 -> 读音 meta -> app.db
+（不含 merge_pending / edge 音频 / merge_variants；正式链路在 VPS 上跑，见 tools/sync.py）。
 
 书签先自己导出（需要能读词典 App 容器的权限）：
     python3 extract_bookmarks.py
@@ -26,4 +27,4 @@ STEPS = [
 for script, extra in STEPS:
     print(f"\n=== {script} ===", flush=True)
     subprocess.run([sys.executable, os.path.join(HERE, script), *extra], check=True)
-print("\n完成。构建是增量的：复习状态、反馈、人工补的内容都不会丢。")
+print("\n完成。构建是增量的：复习状态、人工补的内容都不会丢。")

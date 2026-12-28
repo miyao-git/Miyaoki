@@ -100,7 +100,6 @@ button.small, .btn.small { min-height: 36px; padding: 6px 10px; font-size: 14px;
 button:disabled { opacity: .5; }
 [data-open] { cursor: pointer; }
 
-/* 加载指示：页面转圈 / 按钮忙（顶部细条已去掉） */
 /* 子页面右滑返回：非筛选区域的横向手势交给 JS，纵向滚动归浏览器；
    filter-tabs 自己原生横滑。背词页自有滑动判定，不受此条影响。 */
 #app:not(.study) { touch-action: auto; }
@@ -371,7 +370,6 @@ a { color: var(--accent); }
 .question .big.sentence { font-size: 24px; line-height: 1.8; }
 .question .sub { color: var(--dim); margin-top: 10px; }
 .question .sub + button { margin-top: 16px; }
-.blank { display: inline-block; min-width: 2.2em; border-bottom: 3px solid var(--accent); color: transparent; padding: 0 4px; }
 /* 层文本不可选：touch-callout 只压放大镜，压不住 iOS 长按发起的选区+系统菜单，
    查词弹层盖上来后蓝手柄还会留在底下那句例句上。用 user-select:none 让选区根本起不来
    （层内没有输入框，弹层里的 textarea/select 单独恢复可选）。 */
@@ -411,7 +409,8 @@ details { border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent)
 .done-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
 .done-again { width: 100%; height: 54px; border-radius: 14px; font-size: 15px; font-weight: 600; background: var(--card); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
 .done-home { width: 100%; height: 58px; border-radius: 14px; border-color: transparent; font-size: 17px; font-weight: 650; margin-top: 12px; }   /* 与下方小ボタンの間隔（gap10＋margin-top2）と視覚的に揃える */
-.done-back { align-self: center; height: 46px; padding: 6px 16px; border: 0; background: transparent; color: var(--dim); font-size: 14px; font-weight: 500; border-radius: 12px; margin-top: 2px; }
+.done-back { align-self: center; display: inline-flex; align-items: center; gap: 2px; height: 46px; padding: 6px 16px; border: 0; background: transparent; color: var(--dim); font-size: 14px; font-weight: 500; border-radius: 12px; margin-top: 2px; }
+.done-back .ic { width: 19px; height: 19px; vertical-align: middle; }
 .done-back:active { background: var(--card2); transform: none; }
 summary { cursor: pointer; color: var(--dim); }
 .extra { margin-top: 10px; font-size: 14px; line-height: 1.8; }
@@ -449,7 +448,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 #toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); background: #000c; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; }
 #toast.on { opacity: 1; }
 
-/* 単語一覧・報告・補充待ち：連続した一覧。外枠のカードは置かず、必要な細い区切りだけ残す */
+/* 単語一覧・補充待ち：連続した一覧。外枠のカードは置かず、必要な細い区切りだけ残す */
 .list { padding: 0 2px; }
 .empty-state { padding: 40px 16px; text-align: center; color: var(--dim); font-size: 14px; line-height: 1.8; }
 .search { margin-bottom: 10px; }
@@ -496,9 +495,6 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .item .btn.small:active, .item button.small:active { background: var(--card2); }
 .item:last-child { border-bottom: none; }
 .item .hl { font-size: 18px; font-weight: 600; }
-/* 報告列表的词条行：点开词卡详情（› 是提示） */
-.hl[data-word] { cursor: pointer; -webkit-tap-highlight-color: rgba(124,156,255,.25); }
-.hl[data-word]:active { opacity: .55; }
 .dbg {
   position: fixed; left: 8px; top: 70px; z-index: 60; pointer-events: none;
   background: rgba(0,0,0,.55); color: #7dff7d; border-radius: 8px; padding: 8px 10px;

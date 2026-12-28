@@ -17,7 +17,7 @@
 ## 构建与推送
 
 ```bash
-python3 extract_bookmarks.py     # 导出书签到 bookmarks.json（需完全磁盘访问权限；launchd 每 6 小时自动跑）
+python3 extract_bookmarks.py     # 导出书签到 bookmarks.json（需完全磁盘访问权限；launchd 每 6 小时经 tools/run_export.py 自动导出并推送）
 python3 tools/sync.py push       # 推代码+bookmarks+sources 到 VPS，构建全在 VPS 上跑完
 python3 tools/sync.py pull-db    # 把 VPS 线上库备份拉回本地 data/vps_backup/（留 3 份）
 ```
@@ -30,7 +30,7 @@ python3 tools/sync.py pull-db    # 把 VPS 线上库备份拉回本地 data/vps_
 |---|---|---|
 | 读音 / 词性 / 中文释义 / 日文释义 / 辨析 / 词频 | [Tomoshi 开放数据层](https://github.com/tomoshi-app/tomoshi-dict-data)（基于 JMdict） | CC BY-SA 4.0 |
 | 日语例句 | [Tatoeba](https://tatoeba.org/)（部分来自公有领域的 Tanaka Corpus） | CC BY 2.0 FR |
-| 读音元数据（振假名 / 朗读文本 / 音调） | [Open JTalk](https://open-jtalk.sourceforge.net/) + mei 音色（只取 trace） | BSD-3-Clause / CC BY 3.0 |
+| 读音元数据（振假名 / 朗读文本 / 音调） | [Open JTalk](https://open-jtalk.sourceforge.net/)（只取 trace；voice 按环境探测，见 `tools/common.py`） | BSD-3-Clause / CC BY 3.0 |
 | 发音（现用） | edge-tts `ja-JP-NanamiNeural`（微软在线服务，非官方接口） | 需自行确认服务条款 |
 | 音调（备用） | [Kanjium](https://github.com/mifunetoshiro/kanjium) | CC BY-SA 4.0 |
 
@@ -40,7 +40,7 @@ python3 tools/sync.py pull-db    # 把 VPS 线上库备份拉回本地 data/vps_
 
 - 约两成词没有例句，卡片跳过例句层（模型复核会剔除误配例句，有少数词因此没例句）。
 - 少数书签在开源数据里找不到（复合词、连语、固有名词），走「補充待ち」手工补充。
-- edge-tts 是在线服务，批量生成限速（并发 2–3 + 间隔 + 退避重试），中断可续跑；现在跑在 VPS 上生成完直接可用。
+- edge-tts 是在线服务，批量生成限速（默认并发 2 + 间隔 + 退避重试），中断可续跑；现在跑在 VPS 上生成完直接可用。
 - 模型复核只判「是不是这个词」，语义型误配能筛掉，个别同词形不同感的情况可能误判；例句剔除后不补，宁可少一句。
 
 ## 文档

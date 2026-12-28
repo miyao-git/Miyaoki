@@ -59,13 +59,15 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
 - 管线入口只有两条：`extract_bookmarks.py`（书签导出）→ `tools/sync.py push` 推代码+bookmarks+sources
   到 VPS，由 VPS 跑完整构建链（顺序以 sync.py 为准）；本地 `build_all.py` 只剩调试用。
 - `build_audio.py` 取 trace 元数据，`build_audio_edge.py`（仅 VPS）生成音频（已缓存跳过）。
-- 模型端点配置优先级：设置页 settings 表（llm_url/llm_key/llm_model）> 环境变量 MAGPIE_* >
-  `data/magpie.json/.key`（历史兜底）> 本机 magpie。key 只进库不回传前端（接口只报 llm_key_set）。
-- `tools/overrides.py` 是词条修复的持久层（`data/overrides.json`，VPS 上）：直接改库活不过下一次全量重导，
-  修复记在这里由 `build_db.py` 套用（幂等）；改读音连带重取 meta、旧读音保留为异读、旧音频可复用则改名复用。
-- `app/server.py`：FastAPI + SQLite + FSRS；`/api/ask` 流式 NDJSON，动作模式（回复以 `{` 开头）
+- 模型端点配置优先级：环境变量 MAGPIE_*（测试/临时覆盖用）> 设置页 settings 表（llm_url/llm_key/llm_model）>
+  `data/magpie.json/.key`（magpie 配置兜底）> 本机 magpie。key 不回传前端（接口只报 llm_key_set）。
+- `tools/overrides.py` 是 AI 修复动作（改读音 / 加异读 / 删例句）的持久层（VPS 上 `data/overrides.json`，
+  测试可用 `MONOKAKIDO_OVERRIDES` 改路径）：这些词条内容列每次 `build_db.py` 重导都会被重写，所以修复记在这里、
+  导入后套用（幂等）；改读音连带重取 meta、旧读音保留为异读、旧音频可复用则改名复用。
+  人工补录写在 `words.manual`、异读合并写 `alt_readings`、归档状态写 `archive_reason`，这几列重导时保留。
+- `app/server.py`：FastAPI + SQLite + FSRS；`/api/ask` 流式 NDJSON，动作模式（回复以 `{` 或三反引号围栏开头）
   收完执行修复（set_reading / add_alt_reading / drop_example）后在 end 里回 reply + done。
-- `static/`：无框架 PWA，`app.js` 单文件；`launchd/` 只有导出推送那个 plist 在用（服务常驻已停用）。
+- `static/`：无框架 PWA，`app.js` 单文件；`launchd/` 里只有导出推送 plist 在用（服务常驻 plist 不使用）。
 
 ## 关键设计决定（改之前先确认要不要动）
 
@@ -76,35 +78,36 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
 - **同音词/同字异读要避让题型**（`allowed_modes`）：提示会撞车的题型不出（读音撞车只出 kanji，
   汉字撞车只出 reading/audio）；两边都撞的少数词给例句提示（`hint`，例句里目标词换成读音）。
 - **异读合并**：同一个词的异读合成一张卡（`alt_readings` 存其它读音 + 音频），重复项归 `duplicate`。
-- **直接追加单词**：长按未登录词可弹窗追加 → `POST /api/add-word` 在 VPS 建 pending 词条并写入
-  `data/pending_additions.json`；下次 push 时 VPS 先用 `merge_pending.py` 合并进 `bookmarks.json`
-  （清单保留、去重幂等）再走正常构建激活（含汉字词用 open_jtalk 读音作 reading）。
+- **直接追加单词**：长按查到未登录词时，查词弹层里可直接「単語帳に追加」→ `POST /api/add-word` 在 VPS 建
+  pending 词条（`archived=1, archive_reason='pending'`，不进当前组）并写入 `data/pending_additions.json`；
+  下次 push 时 VPS 先用 `merge_pending.py` 合并进 `bookmarks.json`（清单保留、去重幂等）再走正常构建激活
+  （含汉字词用 open_jtalk 读音作 reading）。
 - **例句不带译文**：用户不想依赖母语。
 - **FSRS 学习步长 = 1 天**（不是默认的 1 分钟/10 分钟）：一次一组，不逼一天刷好几轮。
-- **到期按天整批**：卡片可用与否看 FSRS due 落在哪个学习日（due < 下一学习日起点即今日到期，学习日 04:00 起整批可用），
+- **到期按天整批**：卡片可用与否看 FSRS due 落在哪个学习日（due < 下一学习日起点即今日到期，学习日默认 04:00 起整批可用），
   不按具体时刻；否则昨夜评为「忘れた」的卡会在次日凌晨陆续到点冒出、破坏「学完」状态。存储的 due 时间不动。
-- **每天上限**（新词 20 / 复习 200 / 一组 15）是保护机制，不是硬限制：额度用完后首页按钮会变成
-  「上限を無視してもう 1 セット」，带 `extra=1` 突破上限。
+- **每天上限**（新词 20 / 复习 200 / 一组 15）是保护机制，不是硬限制：额度用完后 `startSession()`
+  发现 `/api/session` 返回空组会自动带 `extra=1` 重调一次突破上限，没有单独的按钮文案。
 - **每日切分点默认凌晨 4 点**（`day_start_hour`，可在设置里改）：4 点之前算前一天。
   不要改回 0 点——用户经常半夜背词，0 点切分会把一次学习劈成两天。
 - **揭示层只追加 DOM，不要整页重绘**。`.layer` 带 `fade` 动画，整页 `innerHTML` 重画会让
   已经出来的层重播一遍淡入，用户看到的现象是「出第三层时第二层闪一下」。
-- **归档分四种**：`words.archive_reason` = `manual`（用户手工归档）/ `missing`（书签里没了，
-  构建脚本自动归档）/ `duplicate`（异读合并归档）/ `restored`（用户恢复过）。构建脚本导入时只重新激活
-  非 manual/duplicate 的词，手工归档和合并归档不会被下一次导入冲掉。
+- **归档与 pending 状态**：`words.archive_reason` = `manual`（用户手工归档）/ `missing`（书签里没了，
+  构建脚本自动归档）/ `duplicate`（异读合并归档）/ `restored`（用户恢复过）/ `pending`（直接追加、尚未合并进书签）。
+  构建脚本导入时只保留 manual/duplicate 的归档，其余（missing/restored/pending）重新激活。
 - **返回上一词是回退进度**（不是只读回看）：右滑（或完成页「直前の語に戻る」）调 `POST /api/undo-review`
   按 `reviews.state_before` 还原并删该日志，再当当前卡重答；归档跳过的卡记在 `S.skipped`（含快照）防回退落到已归档卡。
   左縁（28px以内）起手的右滑例外：直接回首页（子页面同理）。
-- **加载指示不要自己另外写 spinner**：页面切换不再显示转圈（旧页面下方会出现转圈块，已废止）；
-  入口按钮靠按钮忙（`act(btn, fn)`，点下去立刻禁用 + 转圈），设置/学习记录用骨架屏，单词详情用弹层内转圈。
-  顶部细条（光效）已去掉，用户嫌干扰，别加回来。
+- **加载指示不要自己另外写 spinner**：入口按钮靠按钮忙（`act(btn, fn)`，点下去立刻禁用 + 转圈）；
+  设置/学习记录骨架屏下方、列表追加加载 sentinel 仍用 `.pageload` 转圈，单词详情/查词弹层用弹层内转圈。
   **新加会发请求的按钮要用 `act()` 包起来**——用户公网访问延迟 500ms+，不防连点会重复提交。
 - 单词详情弹层是「先开弹层转圈、请求回来再填内容」，不要等 fetch 完才 `sheet()`。
 - **UI 全日文**，只有「中国語の意味」层里的词性标签是中文（属于该层内容，用户确认保持现状）。
-- **AI 助手入口直埋在卡片 ⋯ 菜单里**（不另开 sheet、无关闭按钮——点遮罩/下拉关闭）：
-  输入盒在菜单底部（外框一体型：左输入栏 + 右下圆形发送键），消息流在输入盒上方展开。
-  単語一覧详情从按钮开同一套聊天部件（`askChatHTML`/`wireAsk`）。問題は背詞中・詳細のAIチャットでその場で直す運用に一本化したため、
-  報告機能（ホーム入口・一覧・API・AI の resolve_report）は廃止した（`feedback` 表は既存DBに残るが未使用）。
+- **AI 助手入口**：卡片 ⋯ 按钮直接打开全屏 AI 聊天层（`sheet()` + `chat-sheet chat-full`，
+  头部带归档与关闭按钮；点遮罩或下拉也能关）。输入盒在外框一体型里（左输入栏 + 右侧圆形发送键），
+  消息流在输入盒上方展开。単語一覧详情从按钮开同一套聊天部件（`askChatHTML`/`wireAsk`）。
+  問題は背詞中・詳細のAIチャットでその場で直す運用に一本化したため、
+  没有報告機能（ホーム入口・一覧・API・AI の resolve_report 都不提供）；`feedback` 表未使用。
 - **弹层键盘几何（standalone）**：弹层用 `position:absolute` + `positionSheets()` JS 闭环定位，不要改 fixed，改后必须真机验。
 
 ## 踩过的坑与调试
@@ -112,8 +115,8 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
 - **前端改动前**：先读根目录 `DESIGN.md`（视觉与按钮规范，新增 UI 同步补充规范）。
 - **踩过的坑全表在根目录 `PITFALLS.md`**（按主题分类：iOS 视口与外壳 / 滚动·模糊·动效几何 / 前端缓存与发布 /
   数据管道与查词正确性 / 构建·部署·运维），改 UI、动效、构建或部署前先扫相关分类，细节以该表为准。
-- 设备端测量面板：首页连点标题 5 次（或 URL 加 `?debug=1`）打开，含 innerHeight / 100dvh / 100vh /
-  safe-area / 评分栏位置 / standalone。iOS 布局问题靠这个定位，不要猜。
+- 设备端测量面板：首页连点标题 5 次（或 URL 加 `?debug=1`）打开，显示 build、vv、innerH/clientH、
+  dvh/vh、safe-area、底栏与屏幕位置、scrollY、弹层 rect、active 元素。iOS 布局问题靠这个定位，不要猜。
 - 改了构建管线/查词逻辑后跑回归测试：`node tests/test_lookup.js`、`node tests/test_md.js`、
   `.venv/bin/python tests/test_build_caches.py`、`.venv/bin/python tests/test_notify.py`。
   改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。

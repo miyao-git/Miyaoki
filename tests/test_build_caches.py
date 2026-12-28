@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """构建管线缓存的回归测试：.venv/bin/python tests/test_build_caches.py
-覆盖（AGENTS.md 第 15/16 条的教训）：
+覆盖（PITFALLS.md 构建/缓存条目）：
   - sync.py push --detach 的远程命令确实是 setsid+nohup、默认路径仍是前台直跑
   - build_dict 跑完后 tomoshi.db 的 forms/jpn_defs 索引存在
   - build_audio 的 _sig 跳过：未变全跳过、headline 变了只重算那词
@@ -180,7 +180,7 @@ def test_common_and_build_db(tmp):
 
 
 def test_overrides(tmp):
-    """修复持久层：改读音（音频普后）/删例句记进 overrides.json，重建不被冲掉，
+    """修复持久层：改读音（音频善后）/删例句记进 overrides.json，重建不被冲掉，
     merge_variants 后续并入的异读也不丢。隔离用 MONOKAKIDO_OVERRIDES 指到 tmp。"""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import overrides
@@ -323,6 +323,40 @@ def test_manual_example_audio(tmp):
     check("manual例句进音频队列且键为文本哈希", ("examples_edge", common.manual_example_key(text), text) in jobs, jobs)
 
 
+def test_restored_stays_restored(tmp):
+    """手动恢复的异读（archive_reason='restored'）：build_db 重建要保留标记，merge_variants 不再合回去。"""
+    bm = os.path.join(tmp, "bm-restored.json")
+    rows = [
+        {"identifier": "test-kan-a", "headline": "かん【漢】", "kanji": "漢"},
+        {"identifier": "test-kan-b", "headline": "かん2【漢】", "kanji": "漢"},
+    ]
+    with open(bm, "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False)
+    empty = os.path.join(tmp, "empty-restored.json")
+    with open(empty, "w") as f:
+        f.write("{}")
+    db = os.path.join(tmp, "restored.db")
+    build = [PY, "tools/build_db.py", "--bookmarks", bm, "--dict", empty, "--examples", empty,
+             "--audio-meta", empty, "--audio-dir", os.path.join(tmp, "noaudio"), "--db", db]
+    run(build)
+    con = sqlite3.connect(db)
+    con.execute("update words set archived=0, archive_reason='restored', jpn_defs=? where identifier='test-kan-b'",
+                (json.dumps([{"text": "同じ意味"}], ensure_ascii=False),))
+    con.execute("update words set jpn_defs=? where identifier='test-kan-a'",
+                (json.dumps([{"text": "同じ意味"}], ensure_ascii=False),))
+    con.commit(); con.close()
+    r = run(build)
+    con = sqlite3.connect(db)
+    b = con.execute("select archived, archive_reason from words where identifier='test-kan-b'").fetchone()
+    con.close()
+    check("restored: build_db 重建后保留 restored 标记", r.returncode == 0 and b == (0, "restored"), (r.returncode, b))
+    r = run([PY, "tools/merge_variants.py", "--db", db, "--apply", "--no-llm"])
+    con = sqlite3.connect(db)
+    b = con.execute("select archived from words where identifier='test-kan-b'").fetchone()
+    con.close()
+    check("restored: merge_variants 不再合并恢复过的词", r.returncode == 0 and b == (0,), (r.returncode, b, r.stdout[-120:]))
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="mk-test-") as tmp:
         test_sync_detach()
@@ -331,6 +365,7 @@ def main():
         test_common_and_build_db(tmp)
         test_build_examples_cache(tmp)
         test_overrides(tmp)
+        test_restored_stays_restored(tmp)
         test_examples_pool_diversity()
         test_manual_example_audio(tmp)
     print("\n" + (f"{len(fails)} FAILURES: {fails}" if fails else "ALL PASS"))

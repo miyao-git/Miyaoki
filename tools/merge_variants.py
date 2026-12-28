@@ -161,12 +161,16 @@ def main():
     for r in con.execute("select * from words where archived=0 and kanji is not null and kanji != ''"):
         groups.setdefault(r["kanji"], []).append(r)
 
+    # 手动恢复过的词（archive_reason='restored'，build_db 重导会保留）不自动再合并
+    def restored(rows):
+        return any("archive_reason" in r.keys() and r["archive_reason"] == "restored" for r in rows)
+
     # 先把每组的问题一次问完（缓存里有的不会重复问）
     llm = {}
     if not a.no_llm:
         tasks = []
         for kanji, rows in sorted(groups.items()):
-            if len({r["reading"] for r in rows}) < 2:
+            if len({r["reading"] for r in rows}) < 2 or restored(rows):
                 continue
             defs = "\n".join(
                 "读音 %s 的释义：%s" % (r["reading"], "；".join(sorted(def_texts(r)))[:200] or "（无）")
@@ -179,6 +183,11 @@ def main():
     for kanji, rows in sorted(groups.items()):
         if len({r["reading"] for r in rows}) < 2:
             continue                    # 只有一个读音，不是异读
+        if restored(rows):
+            skipped += 1
+            print("跳过（手动恢复过）：%s  %s" % (
+                kanji, " / ".join(r["reading"] for r in rows)), flush=True)
+            continue
         if a.verdicts_only:
             continue
         v = llm.get(vkey(kanji, rows)) or {}

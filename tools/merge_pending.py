@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""把本机的直接追加清单合并进 bookmarks.json（在 VPS 上随构建管线跑）。
+"""把 VPS 上的直接追加清单合并进 bookmarks.json（随 push 构建管线跑）。
 
-追加动作发生在 /api/add-word，清单在 data/pending_additions.json；
-sync.py push 时在 VPS 构建前先跑本脚本：按 identifier 与見出しで去重后追加到
-bookmarks.json，之后 build_dict / build_examples / build_audio 照常补齐内容。
-清单不删除：导出覆盖 bookmarks.json 后再合并也能靠去重幂等补回（用户从词典里删掉的词除外）。
+追加动作发生在 /api/add-word，清单在 VPS 的 data/pending_additions.json；
+sync.py push 时在 VPS 构建前先跑本脚本：按 identifier、見出し、以及（汉字词）同表記+同读音
+去重后追加到 bookmarks.json，之后 build_dict / build_examples / build_audio 照常补齐内容。
+清单不删除：导出覆盖 bookmarks.json 后再合并也能靠去重幂等补回；因此从物書堂书签里删掉的
+待合并词，下次 push 仍会被清单补回。
 """
 import json
 import os

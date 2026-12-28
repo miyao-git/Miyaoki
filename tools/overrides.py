@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""词条修复的持久层：data/overrides.json。
+"""AI 修复动作的持久层：data/overrides.json。
 
-背景：words 表每次构建都被 build_db 从 bookmarks.json 全量重导，书签本身又每 6 小时
-从物書堂重新导出——直接改库里的词条活不过下一轮构建（之前「自动修」修不好的根源）。
-所以修复（AI / 人工）都记录在 overrides.json，build_db 导入完之后套用一遍（幂等），
-修复才持久。服务端 /api/ask 执行修复动作时也走这里：先记录、再对线上库当场套用。
+背景：words 表的内容列（reading / tts_* / ruby / accent / examples）每次构建都被 build_db
+从 bookmarks.json + 构建产物重写，书签本身又每 6 小时从物書堂重新导出——直接改库里这些
+列活不过下一轮构建。所以 AI 修复动作（/api/ask 的
+set_reading / add_alt_reading / drop_example）记录在 overrides.json，build_db 导入完之后
+套用一遍（幂等），修复才持久；执行动作时也走这里：先记录、再对线上库当场套用。
+人工补录（補充待ち）写在 words.manual，异读合并写 alt_readings，这两列重导时保留，不走
+overrides。
 
 记录格式（按 identifier，只存被改的字段）：
   {"reading": "こっきょう", "tts_text": ..., "tts_source": ..., "ruby": [...], "accent": ...,

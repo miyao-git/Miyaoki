@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """本地模型（magpie）判「规则拿不准」的东西，结果缓存到 data/build/verdicts.json。
 
-端点配置见 tools/llm_client.py（设置页 / 环境变量 / magpie.json，三家共用）。
-环境变量：MAGPIE_URL / MAGPIE_MODEL
+端点配置见 tools/llm_client.py（环境变量 > 设置页 > magpie.json，共用同一入口）。
+环境变量：MAGPIE_URL / MAGPIE_KEY / MAGPIE_MODEL（另 MAGPIE_WORKERS / MAGPIE_MIN_INTERVAL 调并发与间隔）
 
 约定（都为了不让模型变成流水线的单点故障）：
 

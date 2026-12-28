@@ -1,9 +1,9 @@
-/* 単語帳フロント：フレームワークなし、ビューは ホーム / 学習 / 補充待ち / 設定 */
+/* 単語帳フロント：フレームワークなし、ビューは ホーム / 学習 / 単語一覧 / 補充待ち / 学習記録 / 設定 */
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v168';
+const APP_VERSION = 'v169';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -48,9 +48,7 @@ async function api(path, opts) {
 }
 
 /* ---------- 加载指示 ----------
-   页面转圈已废止（旧页面下方会出现转圈块）：入口按钮靠 act() 的按钮忙，
-   设置／学习记录用骨架屏，单词详情用弹层内转圈。
-   busy() 留空实现，api() 的调用点不用动。 */
+   busy() 留空实现：入口按钮靠 act() 的忙碌态，api() 调用点不用动。 */
 function busy() {}
 
 
@@ -410,7 +408,6 @@ async function viewActivity() {
   S.view = 'activity';
   setMode(false, true);
   if (actObserver) { actObserver.disconnect(); actObserver = null; }
-  // 先進骨架ページ（首页下方不再显示转圈），數據回来再填时间线
   const skel = `<div class="set-skel" aria-hidden="true"><div class="skel"></div><div class="skel short"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div></div><div class="pageload"><i class="spin"></i></div>`;
   app.innerHTML = `${subTopbar('学習記録')}<div class="subscroll">${skel}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
@@ -425,8 +422,9 @@ async function viewActivity() {
   }
   if (S.view !== 'activity') return;   // 加载中に戻った場合は描き直さない
   let nextOffset = r.next_offset;
+  // cloze（穴埋め）仅用于显示背词记录里的旧数据
   const modeLabels = { kanji: '漢字', reading: '読み', audio: '聴解', cloze: '穴埋め' };
-  const modeOrder = ['kanji', 'reading', 'audio', 'cloze'];
+  const modeOrder = ['kanji', 'reading', 'audio'];
   const itemHTML = d => {
     const [y, m, dd] = d.date.split('-').map(Number);
     const wd = ['日', '月', '火', '水', '木', '金', '土'][new Date(Date.UTC(y, m - 1, dd)).getUTCDay()];
@@ -605,7 +603,6 @@ function resumeSession(snap) {
 document.addEventListener('pagehide', saveSession);
 
 async function startSession() {
-  // 页面转圈不显示：调用方的按钮 busy 转圈够了（act 包裹）
   if (!S.sessionSize) {
     const h0 = await api('/api/home');
     S.sessionSize = h0.settings.session_size;
@@ -856,7 +853,7 @@ function chatHeaderHTML(c, withArchive) {
   </header>`;
 }
 
-/* ⋯ メニュー：アーカイブ + AI チャット直埋め */
+/* ⋯ ボタン：全画面 AI チャット（ヘッダーにアーカイブ） */
 function openMore(c) {
   const el = sheet(`${chatHeaderHTML(c, true)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
@@ -894,7 +891,7 @@ function viewDone() {
     <div class="done-actions">
       <button id="again" class="done-again">もう 1 セット</button>
       <button class="primary done-home" id="home">ホーム</button>
-      ${S.done.length ? '<button id="last" class="done-back">‹ 直前の語に戻る</button>' : ''}
+      ${S.done.length ? `<button id="last" class="done-back">${ic('back')}<span>直前の語に戻る</span></button>` : ''}
     </div>`;
   $('#home').onclick = () => viewHome();
   $('#again').onclick = e => act(e.currentTarget, () => startSession());
@@ -2003,7 +2000,6 @@ document.addEventListener('touchcancel', () => sheetDragEnd(false), { passive: t
 async function viewSettings() {
   S.view = 'settings';
   setMode(false, true);
-  // 先描骨架進設定ページ（首页下方不再显示转圈），データが来たら実内容に差し替える
   app.innerHTML = `
     ${subTopbar('設定')}
     <div class="subscroll"><div class="set-skel" aria-hidden="true">

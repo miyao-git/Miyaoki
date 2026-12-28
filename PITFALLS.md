@@ -53,10 +53,10 @@
   - 目标按钮露出用最小滚动（ensure-visible），居中式定位会让按钮列在拖动中跳位；拖动中的露出滚动用 smooth。
   - 收尾：松手即同时启动着色 tween 与纸片滑出，邻页数据并行等待，至少等满 405ms 再换页渲染
     （CSS 过渡与 rAF 时钟不同步时以晚的为准），且渲染前不要 clearTabPaint（旧完成态直接由新 DOM 选中态接替）。
-- **快照层复现外壳（pop-sub）**：子页面被 `snapshotLayer()` 移进层时，层内要按外壳复现——
+- **快照层复现外壳（pop-sub）**：子页面被 `snapshotLayer()` 移进层时（直接把原节点搬进层），层内要按外壳复现——
   `.pop-inner` flex 列 + `height:100vh`（不要 dvh，独立版下快照底部同样会被截 62px）+
-  `padding-top: calc(14px + var(--sat))`，wl-fixed/topbar 改 static，并把 `.subscroll.scrollTop`
-  移交到克隆节点；层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
+  `padding-top: calc(14px + var(--sat))`，wl-fixed/topbar 改 `position:relative; top:auto; flex:none`，
+  恢复 `.subscroll.scrollTop`；层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
 - **弹层打开时背景必须锁住滚动**：底部弹层卡片滚到底后滚动链会传给背后的列表。`sheet()` 打开时给
   body 加 `sheet-open`（`overflow:hidden`）、卡片加 `overscroll-behavior:contain`；iOS 上光靠
   overflow:hidden 锁不住，靠 `app.js` 里一个非 passive 的 touchmove 守卫拦遮罩区的滑动。
@@ -90,7 +90,7 @@
   HTTP 缓存）。现在 `/` 与无版本号资源发 `no-cache`，`/api/*` 发 `no-store`，带 `?v=N` 的发 `immutable`。
   **改前端代码时把 `static/app.js` 的 `APP_VERSION`、`sw.js` 的 VERSION、`index.html` 的 `?v=N` 一起 +1**，
   否则手机上一直拿旧文件；`tools/sync.py push` 推送前会自动校验，不一致拒绝推送。
-  首页渲染完会预取 `/api/session`，点「スタート」不用等。
+  没有可恢复会话时，首页渲染完会预取 `/api/session`，点「スタート」不用等。
 - **service worker 作用域**：默认是脚本所在目录，`/static/sw.js` 只管 `/static/`。注册要显式
   `{scope:'/'}`，服务端给 `/static/sw.js` 发 `Service-Worker-Allowed: /`。
 
@@ -125,15 +125,18 @@
   授权掉了也不会整体失败：
   `run_export.py` 的导出是 optional，失败沿用上次 `bookmarks.json` 继续推送，日志打 `!!! 导出书签 失败…`。
 - **测试用数据库副本**：`data/app.db`（Mac）只是构建临时库、可能有用户复习记录；测试请复制一份用
-  `MONOKAKIDO_DB=... uvicorn ... --port 8799`，不要往正式库写。正式库在 VPS `/opt/monokakido/data/app.db`。
+  `MONOKAKIDO_DB=... MONOKAKIDO_OVERRIDES=... MONOKAKIDO_AUDIO=... uvicorn ... --port 8799`，
+  不要往正式库写。正式库在 VPS `/opt/monokakido/data/app.db`。
+  `MONOKAKIDO_DB` 只切服务端库；AI 修复动作的 overrides 路径仍按 `common.APP_DB` 推 `data/overrides.json`，
+  务必同时设 `MONOKAKIDO_OVERRIDES`（否则会污染本地 `data/overrides.json`）。
 - **VPS 运维细节单独在本地 `VPS.md`**（已 gitignore、不入库；文件不在先问用户，不要自己重建）。
   与本项目绑定的只有三条：服务以 `mk` 用户跑（`/opt/monokakido` 全归它）；`sync.py` 用 `rsync -rlptz`
   （不能带 `-o/-g`，会把属主改坏）；VPS 端构建用 `sudo -u mk`。
 - **`sync.py push` 在 agent/手动跑时必须带 `--detach`**：构建链在 VPS 上是分钟到半小时级，挂前台等会被
   命令时限杀掉、VPS 那步跟着中断，一重跑又从头来。`--detach` 让构建在 VPS 后台 `setsid+nohup` 跑完
   （日志 `/tmp/mk-build.log`），本机立即返回，构建没跑完不要重复 push；launchd 无人值守跑不带它。
-  各步缓存都在 VPS `data/build/`、推送不覆盖（判定/复核/匹配/读音 sig/edge 音频的失效规则以 `tools/sync.py`
-  与各脚本头部注释为准）；`tomoshi.db` 的索引必须在本机先建好再靠同步带到 VPS（VPS 上文件属 root、mk 写不进去）。
+  构建产物/缓存都在 VPS `data/` 下（`data/build/` 判定/复核/匹配/读音 meta，`data/audio/` 音频），推送不覆盖；
+  各步失效规则以各脚本头部注释为准；`tomoshi.db` 的索引必须在本机先建好再靠同步带到 VPS（VPS 上文件属 root、mk 写不进去）。
 - **测构建的缓存『全命中』路径必须先删产物、再看退出码**：脚本中途崩了、旧产物还在盘上时拿旧文件比对会测出
   假通过。同类坑：把变量挪进 `if misses:` 这类条件分支时，务必确认全命中时下游引用仍有定义。
   验证看三样：退出码、产物 mtime 已更新、关键统计行（如含中文译文链接数）在。

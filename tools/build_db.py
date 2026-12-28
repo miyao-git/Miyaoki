@@ -96,7 +96,8 @@ CREATE TABLE IF NOT EXISTS imports (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
-# upsert 时要写的列（不含 identifier / manual / created_at / archived）
+# upsert 时要写的列（不含 identifier / manual / created_at / archived / archive_reason / alt_readings——
+# 后几列重导时保留，archive_reason 的 manual/duplicate 归档也由 write_word 维持）
 UPDATE_COLS = [
     "headline", "reading", "kanji", "forms", "primary_form", "has_kanji",
     "tts_text", "tts_source", "ruby", "accent", "audio", "entry_id", "match_kind",
@@ -174,7 +175,7 @@ def write_word(con, v, is_known, now):
         con.execute(
             f"UPDATE words SET {sets}, "
             f"archived=(case when archive_reason in ('manual','duplicate') then 1 else 0 end), "
-            f"archive_reason=(case when archive_reason in ('manual','duplicate') then archive_reason else null end) "
+            f"archive_reason=(case when archive_reason in ('manual','duplicate','restored') then archive_reason else null end) "
             f"WHERE identifier=:identifier", v)
         return False
     v.update({"manual": None, "archived": 0, "archive_reason": None, "created_at": now})
@@ -258,7 +259,7 @@ def main():
             updated += 1
 
     archived = archive_missing(con, known, seen, now)
-    # 修复套用后的导入之后套用：不这样会被上面的全量重导冲掉。幂等，音频文件在才挂路径。
+    # 导入后套用 overrides：不这样会被上面的重导冲掉。幂等；主读音音频只在文件存在时挂路径。
     fixed = overrides.apply_all(con, args.audio_dir)
     if fixed:
         print(f"  修复套用 {fixed} 条（overrides.json）")
