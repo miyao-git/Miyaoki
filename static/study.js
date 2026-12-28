@@ -1,0 +1,269 @@
+/* 学習画面：5層開示・评分・戻る・完了（renderCard / rate / back / viewDone）とチャットヘッダー。 */
+/* ---------- 学習 ---------- */
+function layersOf(c) {
+  const L = [{ key: 'word' }];
+  if (c.examples.length) L.push({ key: 'examples' });
+  if (c.jpn_defs.length) L.push({ key: 'jpn' });
+  if (c.senses.length) L.push({ key: 'zh' });
+  return L;
+}
+
+function questionHTML(c) {
+  // 同音/同字撞车时后端给一句例句提示（目标词换成读音，不露汉字）
+  const hint = c.hint ? `<div class="qhint">${ic('hint')} ${esc(c.hint)}</div>` : '';
+  if (c.mode === 'audio') {
+    return `<div class="big audio">${ic('speaker')}</div><div class="sub">発音を聞いて答える</div>
+            <button class="small ghost" data-play="/${c.audio}">もう一度</button>${hint}`;
+  }
+  if (c.mode === 'kanji') return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>${hint}`;
+  // 异读合并过的词，提示把两个读音都列出来，答哪个都算对
+  const rd = [c.reading, ...(c.alt_readings || []).map(a => a.r)].filter(Boolean).join('／');
+  return `<div class="big">${esc(rd)}</div><div class="sub">漢字と意味は？</div>${hint}`;
+}
+
+function layerHTML(c, key) {
+  if (key === 'word') {
+    // open_jtalk 对纯假名的 TTS 文本不给振假名，这时退回「汉字 + 读音」，
+    // 否则表记层会只显示假名（くにざかい 而不是 国境）
+    const rb = c.ruby || [];
+    // ruby は TTS 用に選ばれた表記（variant）の trace のこともある（例: 雄 は単独だと ゆう と読まれるため牡 が選ばれる）。
+    // そのまま使うと表記層が primary_form と食い違うので、拼合が primary_form と一致するときだけ ruby を使う。
+    const useRuby = rb.some(s => s.r) && rb.map(s => s.t).join('') === c.primary_form;
+    const baseBody = useRuby ? rubyHTML(rb)
+      : c.has_kanji ? `<ruby>${esc(c.primary_form)}<rt>${esc(c.reading)}</rt></ruby>`
+      : esc(c.reading || c.primary_form);
+    const alts = (c.alt_readings || []).map(a =>
+      `<div class="reading">${esc(a.r)} ${a.audio ? `<button class="small ghost" data-play="/${a.audio}">${ic('speaker')}</button>` : ''}</div>`).join('');
+    // 同じ読みの異表記も主表記と同じ大きさで並べる（雄・牡）。題干には出さず、揭示後の表記層だけ。
+    const variants = (c.forms || []).filter(f => f && f !== c.primary_form);
+    const body = baseBody + (variants.length
+      ? '・' + variants.map(f => /[\u3400-\u9fff]/.test(f)
+          ? `<ruby>${esc(f)}<rt>${esc(c.reading)}</rt></ruby>` : esc(f)).join('・')
+      : '');
+    return `<div class="card layer">
+      <div class="wordline">${body}</div>
+      <div class="reading">${esc(c.reading)} ${c.audio ? `<button class="small ghost" data-play="/${c.audio}">${ic('speaker')}</button>` : ''}</div>
+      ${alts}
+      <div class="row wrap" style="justify-content:center;margin-top:6px">
+        ${c.jlpt ? `<span class="chip">${esc(c.jlpt)}</span>` : ''}
+        ${c.freq_rank ? `<span class="chip">頻度 ${c.freq_rank}</span>` : ''}
+        ${c.is_new ? '<span class="chip">新規</span>' : `<span class="chip">学習 ${c.reps} 回</span>`}
+      </div></div>`;
+  }
+  if (key === 'examples') {
+    return `<div class="card layer"><h2>例文</h2>${c.examples.map(exampleHTML).join('')}</div>`;
+  }
+  if (key === 'jpn') {
+    return `<div class="card layer"><h2>日本語の意味</h2>` +
+      c.jpn_defs.map((d, i) =>
+        `<div class="jpn-def"><span class="dim">${i + 1}.</span> ${tokensHTML(d.tokens, d.text)}</div>`).join('') + `</div>`;
+  }
+  if (key === 'zh') {
+    return `<div class="card layer"><h2>中国語の意味</h2>${sensesHTML(c.senses)}${extrasHTML(c.extras)}</div>`;
+  }
+  return '';
+}
+
+/* 子页面顶栏：返回 + 标题。返回按钮统一 data-go="home"。
+   背词页顶栏结构不同（进度/枚数/⋯），仍用 topbarHTML，两者不合并。 */
+function subTopbar(title) {
+  return `<div class="topbar"><button class="nav-back" data-go="home">${ic('back')}<span>ホーム</span></button><h1 style="margin:0">${title}</h1></div>`;
+}
+
+/* 顶栏：学習中と見直し中で表示する位置だけ違う */
+function topbarHTML(c, idx, total, pct, modeLabel) {
+  return `
+    <div class="topbar">
+      <button class="nav-back" id="quit">${ic('back')}<span>ホーム</span></button>
+      <div class="progress"><i style="width:${pct}%"></i></div>
+      <span class="dim small">${idx + 1}/${total}</span>
+      <span class="chip mode">${modeLabel}</span>
+      <button class="small ghost" id="more">⋯</button>
+    </div>`;
+}
+
+function bindCard(c) {
+  $('#quit').onclick = () => viewHome();
+  $('#more').onclick = e => { e.stopPropagation(); openMore(c); };
+  app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
+    e.stopPropagation(); play(b.dataset.play);
+  });
+  app.querySelectorAll('[data-rate]').forEach(b => b.onclick = e => {
+    e.stopPropagation(); act(b, () => rate(+b.dataset.rate));
+  });
+  // 空白でもカードでも、次の層を出す（ボタン・リンク・details・顶栏・底栏は除く）
+  app.onclick = e => {
+    if (S.swiped) return;   // スワイプ直後のクリックはタップ扱いしない
+    if (e.target.closest('button, a, summary, details, input, textarea, select, .topbar, .bottombar')) return;
+    nextLayer();
+  };
+}
+
+function renderCard(resume) {
+  S.view = 'study';
+  setMode(true);
+  const c = S.cards[S.i];
+  S.layer = resume ? (S.savedLayer || 0) : 0;
+  if (!resume) S.t0 = Date.now();
+  const layers = layersOf(c);
+  app.innerHTML = `
+    ${topbarHTML(c, S.i, S.cards.length, Math.round((S.i / S.cards.length) * 100), MODE_LABEL[c.mode] || c.mode)}
+    <div class="scroller" id="scroller">
+      <div class="question card">${questionHTML(c)}</div>
+      ${layers.slice(0, S.layer).map(l => layerHTML(c, l.key)).join('')}
+    </div>
+    <div class="bottombar">
+      <div class="rates">
+        <button class="r1" data-rate="1">忘れた</button>
+        <button class="r2" data-rate="2">むずかしい</button>
+        <button class="r3" data-rate="3">できた</button>
+        <button class="r4" data-rate="4">かんたん</button>
+      </div>
+    </div>`;
+  bindCard(c);
+  if (debugOn()) app.insertAdjacentHTML('beforeend', debugPanel());
+  const sc = $('#scroller');
+  if (sc) sc.scrollTop = resume ? sc.scrollHeight : 0;
+  if (!resume) {
+    preloadAudio(c);
+    if (c.mode === 'audio' && c.audio) play('/' + c.audio);
+  }
+  saveSession();
+}
+
+/* 層は足すだけ。全部描き直すと、既に出た層まで fade が再生されてチラつく。 */
+function nextLayer() {
+  if (S.view !== 'study') return;
+  const c = S.cards[S.i];
+  const layers = layersOf(c);
+  if (S.layer >= layers.length) return;
+  const key = layers[S.layer].key;
+  S.layer++;
+  const sc = $('#scroller');
+  sc.insertAdjacentHTML('beforeend', layerHTML(c, key));
+  const el = sc.lastElementChild;
+  if (el) {
+    el.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
+      e.stopPropagation(); play(b.dataset.play);
+    });
+    el.scrollIntoView({ block: 'nearest' });
+  }
+  if (key === 'word') playSequence(wordAudioSeq(c));
+  if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio));
+  if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();
+  saveSession();
+}
+
+/* 次のカードへ進む。操作中にアーカイブして飛ばしたカードは除く */
+function nextCard() {
+  while (S.i < S.cards.length && S.skipped.has(S.i)) S.i++;
+  if (S.i >= S.cards.length) { viewDone(); return false; }
+  renderCard();
+  return true;
+}
+
+async function rate(rating) {
+  if (S.rating) return;   // 请求还没回来就不再记第二次
+  const c = S.cards[S.i];
+  S.rating = true;
+  try {
+    await api('/api/review', {
+      method: 'POST',
+      body: { identifier: c.identifier, rating, mode: c.mode, duration_ms: Date.now() - S.t0 },
+    });
+  } catch (e) {
+    S.rating = false;
+    return toast('保存に失敗：' + e.message);
+  }
+  S.rating = false;
+  S.done.push({ card: c, rating });
+  S.revIdx = S.done.length;
+  S.i++;
+  if (nextCard() && S.done.length === 1) toast('右スワイプで前の語に戻れます');
+}
+
+/* 前の語に戻る＝進度を巻き戻す。サーバで直前の評定を取り消してから、その語を当前カードとして出し直す。
+   取り消しに失敗したら本地の進度は変えない。 */
+async function back() {
+  if (S.rating || S.undoing) return;
+  if (!['study', 'done'].includes(S.view)) return;
+  const entry = S.done[S.done.length - 1];
+  if (!entry) return;
+  S.undoing = true;
+  try {
+    await api('/api/undo-review', {method: 'POST', body: {identifier: entry.card.identifier}});
+  } catch (e) {
+    S.undoing = false;
+    return toast('巻き戻しに失敗：' + e.message);
+  }
+  S.undoing = false;
+  S.done.pop();
+  S.i = S.cards.indexOf(entry.card);
+  if (S.i < 0) S.i = S.done.length;
+  S.revIdx = S.done.length;
+  S.savedLayer = 0;
+  renderCard();
+}
+
+function chatHeaderHTML(c, withArchive) {
+  return `<header class="chat-header">
+    <div class="chat-heading">
+      <div class="chat-eyebrow">AIアシスタント</div>
+      <h2>${esc(c.headline || c.identifier)}</h2>
+    </div>
+    <div class="chat-actions">
+      <div class="ask-tools" id="ask-tools" hidden></div>
+      ${withArchive ? `<button class="chat-icon" id="m-arch" type="button" aria-label="アーカイブ" title="アーカイブ">${ic('archive')}</button>` : ''}
+      <button class="chat-icon" id="ask-close" type="button" aria-label="閉じる" title="閉じる">${ic('x')}</button>
+    </div>
+  </header>`;
+}
+
+/* ⋯ ボタン：全画面 AI チャット（ヘッダーにアーカイブ） */
+function openMore(c) {
+  const el = sheet(`${chatHeaderHTML(c, true)}${askChatHTML()}`);
+  el.firstElementChild.classList.add('chat-sheet', 'chat-full');
+  wireAsk(el, c);
+  positionSheets(kbPredictedHeight());
+  $('#ask-in', el).focus();   // 背词页 ⋯ 点开即问，键盘直接弹出来（同步在点击手势里调，iOS 才放行）
+  $('#m-arch', el).onclick = e => act(e.currentTarget, async () => {
+    try {
+      await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
+        { method: 'POST', body: { archived: true } });
+    } catch (err) {
+      return toast('失敗：' + err.message);
+    }
+    el.remove();
+    toast('アーカイブしました');
+    if (S.view === 'study') {   // 復習には数えずに次の語へ（巻き戻しでもこのカードは飛ばす）
+      S.skipped.add(S.i);
+      S.i++;
+      nextCard();
+    }
+  });
+}
+
+function viewDone() {
+  localStorage.removeItem(SESSION_KEY);
+  S.view = 'done';
+  setMode(false);
+  const news = S.cards.filter(c => c.is_new).length;
+  app.innerHTML = `
+    <h1>セット完了</h1>
+    <div class="done-summary">
+      <div class="done-count">全 ${S.cards.length} 枚（新規 ${news} 枚）</div>
+      <div class="dim small done-rest">残り ${S.dueLeft} 枚が復習待ち</div>
+    </div>
+    <div class="done-actions">
+      <button id="again" class="done-again">もう 1 セット</button>
+      <button class="primary done-home" id="home">ホーム</button>
+      ${S.done.length ? `<button id="last" class="done-back">${ic('back')}<span>直前の語に戻る</span></button>` : ''}
+    </div>`;
+  $('#home').onclick = () => viewHome();
+  $('#again').onclick = e => act(e.currentTarget, () => startSession());
+  const last = $('#last');
+  if (last) last.onclick = () => back();
+}
+
+/* standalone 下弹层走绝对定位 + 文档坐标落位（理由见 style.css 里 .sheet 的注释）。
+   先按可视视口粗定位，再实测底边差值闭环修正；非 standalone 交给 CSS fixed inset:0。 */

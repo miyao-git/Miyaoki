@@ -1,0 +1,259 @@
+/* 設定ページ（viewSettings 単独関数）。 */
+/* ---------- 設定 ---------- */
+async function viewSettings() {
+  S.view = 'settings';
+  setMode(false, true);
+  app.innerHTML = `
+    ${subTopbar('設定')}
+    <div class="subscroll"><div class="set-skel" aria-hidden="true">
+      <div class="skel skel-title"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div>
+      <div class="skel skel-title"></div><div class="skel"></div><div class="skel short"></div>
+    </div>
+    <div class="pageload"><i class="spin"></i></div></div>`;
+  app.querySelector('[data-go]').onclick = () => viewHome();
+  playEnter('fwd');
+  const [home, pushCfg] = await Promise.all([
+    api('/api/home'),
+    api('/api/push/config').catch(() => ({ available: false, public_key: '' })),
+  ]);
+  if (S.view !== 'settings') return;   // 加载中に戻った場合は描き直さない
+  // モデル一覧は表示をブロックしない：保存済みモデルだけで先に描画し、裏で取得して差し替える
+  // （端点が落ちているとサーバー側で最大8秒待たされ、設定を開くたびに待たされていた）
+  const fetchModels = body => api('/api/llm/models', { method: 'POST', body }).catch(() => ({ models: [] }));
+  const s = home.settings;
+  const THEMES = [['', '#3b5bdb', '藍'], ['violet', '#7c3aed', '紫'], ['green', '#059669', '緑'], ['rose', '#e11d48', '赤'], ['orange', '#ea580c', '橙'], ['cyan', '#0891b2', '青']];
+  let pendingTheme = s.theme || '';
+  // 模型做成下拉：已存的模型不在拉回来的列表里（端点没通 / 自定义模型名）时也保留为一个选项，
+  // 保存不会把它弄丢；还没选过（空）时放占位项，保存仍是空 = 用服务端默认模型。
+  const modelOpts = (list, cur) => {
+    const all = [...(list || [])];
+    if (cur && !all.includes(cur)) all.unshift(cur);
+    return (cur ? '' : '<option value="" selected>（未選択・既定のモデル）</option>')
+      + all.map(m => `<option value="${esc(m)}"${m === cur ? ' selected' : ''}>${esc(m)}</option>`).join('')
+      || '<option value="">（取得できませんでした）</option>';
+  };
+  const dayOpts = Array.from({ length: 24 }, (_, h) =>
+    `<option value="${h}"${h === s.day_start_hour ? ' selected' : ''}>${h}時</option>`).join('');
+  app.innerHTML = `
+    ${subTopbar('設定')}
+    <div class="subscroll"><section class="set-group">
+      <h2 class="set-title">テーマカラー</h2>
+      <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<span class="theme-item${(s.theme || '') === v ? ' on' : ''}"><button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>${n}</span>`).join('')}</div>
+    </section>
+    <section class="set-group">
+      <h2 class="set-title">通知</h2>
+      <div class="set-switch-row">
+        <span class="set-switch-label">学習の残りのリマインダー</span>
+        <label class="switch" aria-label="通知のオンオフ"><input id="s-notify-switch" type="checkbox" role="switch"><span class="track"></span></label>
+      </div>
+      <div id="s-notify-time-row" style="display:none">
+        <label>通知時刻<input id="s-notify-time" type="time" value="${s.notify_time || '21:00'}"></label>
+        ${debugOn() ? '<div class="row" style="margin-top:14px"><button id="s-notify-test" type="button" class="ghost">テスト通知</button></div>' : ''}
+      </div>
+      <div class="dim small set-help" id="s-notify-state" style="display:none"></div>
+    </section>
+    <section class="set-group">
+      <h2 class="set-title">AI（質問・修正）</h2>
+      <label>API URL<input id="s-llm-url" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"></label>
+      <label>API キー<input id="s-llm-key" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
+      <label>モデル</label>
+      <div class="row">
+        <select id="s-llm-model" style="flex:1;height:48px;margin-top:0">${modelOpts([], s.llm_model || '')}</select>
+        <button id="s-llm-refresh" type="button" style="flex:none;height:48px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;line-height:1.2">更新</button>
+      </div>
+      <div class="dim small set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</div>
+    </section>
+    <section class="set-group">
+      <h2 class="set-title">学習ルール</h2>
+      <label>1 日の新規の上限<input id="s-new" type="number" min="0" max="500" value="${s.new_per_day}"></label>
+      <label>1 日の復習の上限<input id="s-rev" type="number" min="0" max="2000" value="${s.review_cap}"></label>
+      <label>1 セットの枚数<input id="s-size" type="number" min="1" max="100" value="${s.session_size}"></label>
+      <div class="dim small set-help">上限は保護のための仕組みです。新規カードは最初の数回の間隔が短いので、上限がないと初回に全単語が期限切れになってしまいます。いつでも変更できます。</div>
+      <label>目標記憶率（0.7–0.98）<input id="s-ret" type="number" step="0.01" min="0.7" max="0.98" value="${s.desired_retention}"></label>
+      <label>1 日の切り替わり<select id="s-day" class="set-select">${dayOpts}</select></label>
+      <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
+    </section>
+    <div class="s-status" id="s-status" aria-live="polite"></div>
+    <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>`;
+  wireSubScroll();
+  app.querySelector('[data-go]').onclick = () => viewHome();
+  $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
+    const body = {};
+    const url = $('#s-llm-url').value.trim();
+    const key = $('#s-llm-key').value.trim();
+    if (url) body.url = url;
+    if (key) body.key = key;   // 空欄ならサーバー側の保存済み設定で引く
+    const r = await api('/api/llm/models', { method: 'POST', body });
+    const sel = $('#s-llm-model');
+    sel.innerHTML = modelOpts(r.models, sel.value);
+    if (!r.models || !r.models.length) toast('モデル一覧を取得できませんでした');
+    else toast(`モデル ${r.models.length} 件を取得しました`);
+  });
+  // 自動保存：入力欄はフォーカス外れ（失焦）で、その項目だけを部分保存する。
+  // 保存は直列キューで1つずつ流す（連打しても古い値が新しい値を上書きしない）。
+  const statusEl = $('#s-status');
+  const saved = { ...s };   // 最後に保存できた値。失敗時は入力をこの値へ戻す
+  let saveChain = Promise.resolve();
+  let statusTimer;
+  const setStatus = m => { if (statusEl) statusEl.textContent = m; };
+  function persist(patch, revert) {
+    setStatus('保存中…');
+    saveChain = saveChain.then(async () => {
+      try {
+        const r = await api('/api/settings', { method: 'POST', body: patch });
+        Object.assign(saved, r.settings || {});
+        setStatus('保存しました');
+        clearTimeout(statusTimer);
+        statusTimer = setTimeout(() => setStatus(''), 2500);   // 成功表示は短く残して自動で消す（常駐文案は置かない）
+        return r;
+      } catch (e) {
+        setStatus('保存に失敗しました');
+        if (revert) revert();
+        toast('保存に失敗：' + e.message);
+      }
+    });
+    return saveChain;
+  }
+  // 数値項目：空欄・範囲外は保存せず、前回の値に戻す（サーバー側の検証と同じ範囲）
+  [['#s-new', 'new_per_day'], ['#s-rev', 'review_cap'], ['#s-size', 'session_size'],
+   ['#s-ret', 'desired_retention']].forEach(([sel, key]) => {
+    const el = $(sel);
+    el.addEventListener('focusout', () => {
+      const raw = el.value.trim();
+      const val = key === 'desired_retention' ? parseFloat(raw) : parseInt(raw, 10);
+      if (!raw || Number.isNaN(val) || val < +el.min || val > +el.max) {
+        el.value = saved[key];
+        setStatus('範囲外の値は保存されません');
+        return;
+      }
+      if (val === saved[key]) return;
+      el.value = val;
+      persist({ [key]: val }, () => { el.value = saved[key]; });
+    });
+  });
+  // URL は失焦で、モデルは選択確定（change）で保存
+  $('#s-llm-url').addEventListener('focusout', e => {
+    const v = e.target.value.trim();
+    if (v === (saved.llm_url || '')) return;
+    persist({ llm_url: v }, () => { e.target.value = saved.llm_url || ''; });
+  });
+  $('#s-llm-model').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v === (saved.llm_model || '')) return;
+    persist({ llm_model: v }, () => { e.target.value = saved.llm_model || ''; });
+  });
+  // 一日も切り替わり時刻もモデルと同じく、選択確定（change）で保存
+  $('#s-day').addEventListener('change', e => {
+    const v = parseInt(e.target.value, 10);
+    if (Number.isNaN(v) || v === saved.day_start_hour) return;
+    persist({ day_start_hour: v }, () => { e.target.value = saved.day_start_hour; });
+  });
+  // キーは空欄では送らない（＝保持现状）。保存できたら入力欄を空に戻し「設定済み」表示にする
+  $('#s-llm-key').addEventListener('focusout', e => {
+    const v = e.target.value.trim();
+    if (!v) return;
+    persist({ llm_key: v }).then(r => {   // 失敗時は入力を残し、再タップで再試行できるようにする
+      if (r) { e.target.value = ''; e.target.placeholder = '•'.repeat(24); }
+    });
+  });
+  // テーマはクリック即プレビュー＋即保存。失敗時はプレビュー前のテーマに戻す
+  app.querySelectorAll('.theme-sw').forEach(b => b.onclick = () => {
+    pendingTheme = b.dataset.themeVal;
+    applyTheme(pendingTheme);
+    app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x === b));
+    app.querySelectorAll('.theme-item').forEach(x => x.classList.toggle('on', x.contains(b)));
+    if (pendingTheme === (saved.theme || '')) return;
+    persist({ theme: pendingTheme }, () => {
+      pendingTheme = saved.theme || '';
+      applyTheme(pendingTheme);
+      app.querySelectorAll('.theme-sw').forEach(x => x.classList.toggle('on', x.dataset.themeVal === pendingTheme));
+      app.querySelectorAll('.theme-item').forEach(x => x.classList.toggle('on', x.querySelector('.theme-sw')?.dataset.themeVal === pendingTheme));
+    });
+  });
+  // 通知：許可の確認はユーザー操作の中でしかできないので、ボタンクリック時に
+  // requestPermission → subscribe → サーバー登録 → 有効化、の順にまとめて行う。
+  const notifySupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const notifyIosNoStandalone = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    && !(navigator.standalone === true || document.documentElement.classList.contains('standalone'));
+  const notifySwitch = $('#s-notify-switch'), notifyTimeRow = $('#s-notify-time-row'),
+        notifyTestBtn = $('#s-notify-test'), notifyState = $('#s-notify-state');   // テスト通知ボタンは debug 時のみ DOM にある
+  let curSub = null;
+  const urlB64ToUint8 = b64 => Uint8Array.from(
+    atob(b64.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(b64.length / 4) * 4, '=')),
+    c => c.charCodeAt(0));
+  async function refreshNotifyUI() {
+    curSub = null;
+    try { if (notifySupported) curSub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch {}
+    const effectiveOn = !!(saved.notify_enabled && curSub);   // サーバー設定だけでなくこの端末の購読があって初めて「オン」
+    notifySwitch.checked = effectiveOn;
+    notifyTimeRow.style.display = 'none';
+    if (notifyTestBtn) notifyTestBtn.style.display = 'none';
+    // 状態文案は通常時は出さない（選択器の下に常駐させると煩いため）。
+    // 使えない理由があるときだけ表示して、スイッチを無効化する。
+    const setNotifyState = t => { notifyState.textContent = t; notifyState.style.display = t ? '' : 'none'; };
+    if (!pushCfg.available || !pushCfg.public_key) {
+      notifySwitch.disabled = true;
+      setNotifyState('サーバー側で通知の準備ができていません。');
+    } else if (!notifySupported) {
+      notifySwitch.disabled = true;
+      setNotifyState('このブラウザは通知に対応していません。');
+    } else if (notifyIosNoStandalone) {
+      notifySwitch.disabled = true;
+      setNotifyState('iPhone ではホーム画面に追加したアプリからのみ通知できます。「共有」→「ホーム画面に追加」してから開いてください。');
+    } else if (Notification.permission === 'denied') {
+      notifySwitch.disabled = true;
+      setNotifyState('通知がブロックされています。iPhone の「設定」で単語帳の通知を許可してください。');
+    } else if (effectiveOn) {
+      notifySwitch.disabled = false;
+      notifyTimeRow.style.display = '';
+      if (notifyTestBtn) notifyTestBtn.style.display = '';
+      setNotifyState('');
+    } else {
+      notifySwitch.disabled = false;
+      setNotifyState('');
+    }
+  }
+  notifySwitch.addEventListener('change', async e => {
+    const sw = e.target;
+    sw.disabled = true;   // 処理中は連打で二重に許可を求めない（act() はボタン用なので手動で無効化）
+    try {
+      if (sw.checked) {
+        if (await Notification.requestPermission() !== 'granted') {
+          toast('通知が許可されませんでした');
+          return;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription()
+          || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(pushCfg.public_key) });
+        await api('/api/push/subscribe', { method: 'POST', body: { ...sub.toJSON(), origin: location.origin } });
+        if (await persist({ notify_enabled: true })) toast('通知を有効にしました');
+      } else {
+        const endpoint = curSub && curSub.endpoint;
+        await persist({ notify_enabled: false });
+        try { if (curSub) await curSub.unsubscribe(); } catch {}
+        if (endpoint) await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint } }).catch(() => {});
+        toast('通知を切りました');
+      }
+    } catch (err) {
+      toast('通知の切り替えに失敗：' + err.message);
+    } finally {
+      refreshNotifyUI();   // saved と実購読からスイッチ位置を描き直すので、失敗時は自動で戻る
+    }
+  });
+  if (notifyTestBtn) notifyTestBtn.onclick = e => act(e.currentTarget, async () => {
+    const r = await api('/api/push/test', { method: 'POST', body: {} });
+    toast(r && r.sent ? `テスト通知を送信しました（${r.sent} 件）` : 'テスト通知を送信できませんでした');
+  });
+  $('#s-notify-time').addEventListener('change', e => {
+    const v = e.target.value;
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { e.target.value = saved.notify_time; setStatus('時刻の形式が不正です'); return; }
+    if (v === saved.notify_time) return;
+    persist({ notify_time: v }, () => { e.target.value = saved.notify_time; }).then(r => { if (r) refreshNotifyUI(); });
+  });
+  refreshNotifyUI();
+  fetchModels({}).then(r => {
+    if (!r.models || !r.models.length) return;
+    const sel = $('#s-llm-model');
+    if (sel) sel.innerHTML = modelOpts(r.models, sel.value || saved.llm_model || '');
+  });
+}

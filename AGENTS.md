@@ -67,7 +67,7 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
   人工补录写在 `words.manual`、异读合并写 `alt_readings`、归档状态写 `archive_reason`，这几列重导时保留。
 - `app/server.py`：FastAPI + SQLite + FSRS；`/api/ask` 流式 NDJSON，动作模式（回复以 `{` 或三反引号围栏开头）
   收完执行修复（set_reading / add_alt_reading / drop_example）后在 end 里回 reply + done。
-- `static/`：无框架 PWA；`app.js` 主体 + 已拆出的 `md.js`（esc/迷你 markdown）、`lookup.js`（长按查词/活化还原），三者按序加载、共用同一版本号（`sync.py` 校验）。后续按叶子优先继续拆（各视图 → 最后才上手势/弹层几何）。`launchd/` 里只有导出推送 plist 在用（服务常驻 plist 不使用）。
+- `static/`：无框架 PWA，JS 已按章节拆分（加载顺序即依赖顺序：`md → core → lookup → audio → debug → parts → shell → home → study → sheet → chat → pending → words → settings → gestures → app`，`app.js` 只剩启动代码），共用同一版本号（`sync.py` 校验 core 的 APP_VERSION + index 全部 `?v=` + sw）。`launchd/` 里只有导出推送 plist 在用（服务常驻 plist 不使用）。
 
 ## 关键设计决定（改之前先确认要不要动）
 

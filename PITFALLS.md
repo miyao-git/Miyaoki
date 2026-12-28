@@ -53,6 +53,8 @@
   - 目标按钮露出用最小滚动（ensure-visible），居中式定位会让按钮列在拖动中跳位；拖动中的露出滚动用 smooth。
   - 收尾：松手即同时启动着色 tween 与纸片滑出，邻页数据并行等待，至少等满 405ms 再换页渲染
     （CSS 过渡与 rAF 时钟不同步时以晚的为准），且渲染前不要 clearTabPaint（旧完成态直接由新 DOM 选中态接替）。
+    双时钟（CSS .38s + rAF 380ms + 405ms 下限）是刻意保留的现状：该动画已验收满意，
+    统一时钟（WAAPI 单时钟）等下次被迫改这块时一并做，不要单独为整洁重构（2026-12 确认）。
 - **快照层复现外壳（pop-sub）**：子页面被 `snapshotLayer()` 移进层时（直接把原节点搬进层），层内要按外壳复现——
   `.pop-inner` flex 列 + `height:100vh`（不要 dvh，独立版下快照底部同样会被截 62px）+
   `padding-top: calc(14px + var(--sat))`，wl-fixed/topbar 改 `position:relative; top:auto; flex:none`，

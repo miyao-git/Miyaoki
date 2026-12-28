@@ -1,6 +1,6 @@
-const VERSION = 'v170';
+const VERSION = 'v171';
 const CACHE = 'monokakido-' + VERSION;
-const ASSETS = ['/', '/static/md.js?' + VERSION, '/static/lookup.js?' + VERSION, '/static/app.js?' + VERSION, '/static/style.css?' + VERSION,
+const ASSETS = ['/', '/static/md.js?' + VERSION, '/static/core.js?' + VERSION, '/static/lookup.js?' + VERSION, '/static/audio.js?' + VERSION, '/static/debug.js?' + VERSION, '/static/parts.js?' + VERSION, '/static/shell.js?' + VERSION, '/static/home.js?' + VERSION, '/static/study.js?' + VERSION, '/static/sheet.js?' + VERSION, '/static/chat.js?' + VERSION, '/static/pending.js?' + VERSION, '/static/words.js?' + VERSION, '/static/settings.js?' + VERSION, '/static/gestures.js?' + VERSION, '/static/app.js?' + VERSION, '/static/style.css?' + VERSION,
                 '/static/manifest.json', '/static/icon-180.png', '/static/icon-512.png'];
 
 // 安装时用 cache:'reload' 强制绕过 HTTP 缓存，否则会把旧文件再存一遍

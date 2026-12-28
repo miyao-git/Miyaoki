@@ -1,0 +1,387 @@
+/* スワイプ手勢：画面縁戻る・フィルタ横滑り・紙片アニメーション。ロード時に app へ touch リスナを登録する（core.js 済みであること）。 */
+/* ---------- スワイプ：通常の横滑りと画面左縁の戻るジェスチャーを分ける ----------
+   背词页：通常の右滑り＝前の語に巻き戻す（横移動60px以上かつ縦の1.5倍以上だけ拾う）。
+   単語一覧・補充待ち：通常の左右滑りで筛选タブを切り替え（入力欄・タブ列上は除く）。
+   画面左縁（28px以内）からの右滑りだけが「ホームへ戻る」として扱われる（一覧・設定・記録・学習中すべて共通）。
+   子页面の跟手拖拽は左縁起手のときだけ（filter-tabs 自己处理原生横滑，不触发返回）。方向锁定：位移超过 18px 时按当时方向定性，横向占优（dx ≥ |dy|×1.4）
+   才进入拖拽，定为纵向后这一次触摸不再拖；松手时还要满足
+   dx≥72px / 屏宽 35% / 36px 以上且 220ms 内甩出且 dx≥|dy| 才返回，否则回弹。拖过一段距离松手时把随后的 click 吞掉
+   （suppressNextClick），防止按钮/行被顺带点中。 */
+function filterOrder() { return S.view === 'words' ? W_TABS.map(([k]) => k) : ['no_dict', 'no_example']; }
+function filterTarget(step) {
+  const order = filterOrder();
+  const cur = S.view === 'words' ? S.wkind : S.pendingKind;
+  const idx = order.indexOf(cur);
+  return idx >= 0 ? (order[idx + step] || null) : null;
+}
+let tabFillCache = null;
+function wireSubScroll() {
+  const sc = $('.subscroll');
+  if (!sc) return;
+  let lastY = sc.scrollTop, accum = 0, lastDir = 0;
+  const onScr = () => {
+    const y = sc.scrollTop;
+    app.classList.toggle('at-top', y <= 8);
+    const head = $('.wl-head.has-search');
+    if (!head) return;
+    const dy = y - lastY; lastY = y;
+    if (Math.abs(dy) < 0.5) return;
+    const dir = dy > 0 ? 1 : -1;
+    if (dir !== lastDir) { lastDir = dir; accum = 0; }
+    accum += Math.abs(dy);
+    if (y <= 8 || (dir < 0 && accum > 30)) head.classList.remove('search-hidden');
+    else if (dir > 0 && accum > 70) head.classList.add('search-hidden');
+  };
+  sc.addEventListener('scroll', onScr, { passive: true });
+  onScr();
+}
+function paintTabFills(p, curKind, tgtKind, step) {
+  // 着色は相邻辺に锚く：旧ボタンはその辺を残して退色、新ボタンはその辺から着色（間は涂らない）
+  const fillBg = S.view === 'words'
+    ? 'color-mix(in srgb, var(--wc) 20%, var(--card))'
+    : 'color-mix(in srgb, var(--accent) 16%, var(--card))';
+  const baseBg = S.view === 'words' ? 'color-mix(in srgb, var(--wc) 8%, var(--card))' : 'var(--card)';   // 未選択時の浅い底色（退色・着色の途中もこれを表示）
+  if (!tabFillCache || !tabFillCache.length || !document.contains(tabFillCache[0].b)) {
+    tabFillCache = [...document.querySelectorAll('.filter-tabs.has-ind button[data-kind]')].map(b => ({ b, k: b.dataset.kind, f: b.querySelector('.ht-fill') }));
+  }
+  for (const { b, k, f } of tabFillCache) {
+    if (k === curKind) {
+      b.style.background = baseBg;   // 浅い底色に戻し、その上に強い色の fill を残す（退色が見える）
+      if (f) {
+        f.style.background = fillBg;
+        if (step > 0) { f.style.left = 'auto'; f.style.right = '0'; f.style.width = ((1 - p) * 100) + '%'; f.style.borderRadius = '999px 0 0 999px'; }
+        else { f.style.right = 'auto'; f.style.left = '0'; f.style.width = ((1 - p) * 100) + '%'; f.style.borderRadius = '0 999px 999px 0'; }
+      }
+      b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 78%, var(--fg))';
+    } else if (k === tgtKind) {
+      b.style.background = baseBg;
+      if (f) {
+        f.style.background = fillBg;
+        if (step > 0) { f.style.right = 'auto'; f.style.left = '0'; f.style.width = (p * 100) + '%'; f.style.borderRadius = '0 999px 999px 0'; }
+        else { f.style.left = 'auto'; f.style.right = '0'; f.style.width = (p * 100) + '%'; f.style.borderRadius = '999px 0 0 999px'; }
+      }
+      b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
+    } else if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; b.style.color = ''; }
+  }
+}
+function updateTabPaint() {
+  if (!sw) return;
+  const cur = S.view === 'words' ? S.wkind : S.pendingKind;
+  const strip = $('#pager-strip');
+  const p = Math.min(1, Math.abs(sw.dx) / Math.max(1, strip ? strip.clientWidth : innerWidth));
+  paintTabFills(p, cur, sw.peekKind, sw.dx < 0 ? 1 : -1);
+}
+function tweenTabPaint(curKind, tgtKind, fromP, toP, step) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    const stepFn = now => {
+      const t = Math.min(1, (now - t0) / animMs(380));
+      const e = 1 - Math.pow(1 - t, 3);
+      paintTabFills(fromP + (toP - fromP) * e, curKind, tgtKind, step);
+      if (t < 1) requestAnimationFrame(stepFn); else res();
+    };
+    requestAnimationFrame(stepFn);
+  });
+}
+function clearTabPaint() {
+  document.querySelectorAll('.filter-tabs.has-ind button[data-kind]').forEach(b => {
+    b.style.background = ''; b.style.color = '';
+    const f = b.querySelector('.ht-fill');
+    if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; }
+  });
+}
+function renderPeek(data, step) {
+  const peek = $('#pager-peek'); if (!peek || !data) return;
+  peek.style.left = step > 0 ? '100%' : '-100%';
+  peek.innerHTML = S.view === 'words' ? wordPageHTML(data.items, data.total) : pendPageHTML(data.items, data.total);
+  peek.hidden = false;
+}
+function startPeekPrefetch() {
+  const touch = sw;
+  const step = touch.dx < 0 ? 1 : -1;
+  const target = filterTarget(step);
+  touch.peekKind = target; touch.peekData = null;
+  const peek = $('#pager-peek'); if (peek) peek.hidden = true;
+  if (!target) return;
+  // 目標タブがバー外なら最小限だけ入れる（中央揃えはドラッグ中にボタン列を跳ばせる）
+  const tabs = $('.filter-tabs.has-ind');
+  const btn = tabs && tabs.querySelector(`button[data-kind="${target}"]`);
+  if (tabs && btn) {
+    const tr = tabs.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    let dest = tabs.scrollLeft;
+    if (br.right > tr.right - 14) dest += br.right - tr.right + 14;
+    else if (br.left < tr.left + 14) dest -= tr.left + 14 - br.left;
+    if (dest !== tabs.scrollLeft) tabs.scrollTo({ left: dest, behavior: 'smooth' });   // 即時ジャンプではなく滑らかに（着色中に閃かない）
+  }
+  touch.peekPromise = (async () => {
+    try {
+      const data = S.view === 'words'
+        ? await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${target}&limit=50&offset=0`)
+        : await api(`/api/pending?kind=${target}&limit=60&offset=0`);
+      touch.peekData = data;
+      if (sw === touch && touch.peekKind === target) renderPeek(data, step);
+    } catch {}
+  })();
+}
+async function finishFilterSwipe(next, step, touch, p0) {
+  // 松手即开始收尾：着色 tween 与纸片滑出立刻启动，邻页数据并行等待（不等数据再动，避免中途冻结后又播一次）
+  if (S.view !== 'words' && S.view !== 'pending') return;
+  const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
+  const t0 = performance.now();
+  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1, step);
+  const strip = $('#pager-strip');
+  if (strip) {
+    strip.style.transition = 'transform .38s cubic-bezier(.22,.61,.36,1)';
+    strip.style.transform = `translate3d(${step > 0 ? -100 : 100}%,0,0)`;
+  }
+  const peekDone = (async () => {
+    if (touch && touch.peekPromise) { try { await touch.peekPromise; } catch {} }
+    const data = touch && touch.peekKind === next ? touch.peekData : null;
+    if (data) renderPeek(data, step);
+    return data;
+  })();
+  const [data] = await Promise.all([peekDone, paintDone]);
+  const remain = animMs(405) - (Date.now() - t0);
+  if (remain > 0) await new Promise(res => setTimeout(res, remain));
+  // 不先清着色再渲染：旧 DOM 的完成态直接由新 DOM 的选中态接替（清了会闪一下再重着色）
+  if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }
+  else await viewPending(next, false, data);
+  document.body.classList.remove('swiping');
+}
+
+const SUB_VIEWS = ['pending', 'words', 'settings', 'activity'];
+let sw = null;
+app.addEventListener('touchstart', e => {
+  if (S.view !== 'study' && S.view !== 'done' && !SUB_VIEWS.includes(S.view)) return void (sw = null);
+  const t = e.changedTouches[0];
+  sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, following: false, dir: null,
+         edge: t.clientX <= 28,
+         allowDrag: !e.target.closest('input, textarea, select, .filter-tabs') };
+}, { passive: true });
+app.addEventListener('touchmove', e => {
+  if (!sw) return;
+  const t = e.changedTouches[0];
+  sw.dx = t.clientX - sw.x;
+  sw.dy = t.clientY - sw.y;
+  if (!SUB_VIEWS.includes(S.view) || !sw.allowDrag || swipingBack) return;
+  if (!sw.dir && Math.hypot(sw.dx, sw.dy) > 18) {
+    sw.dir = (Math.abs(sw.dx) >= Math.abs(sw.dy) * 1.4) ? 'h' : 'v';   // 方向判定は両方向（筛选の左滑りも横として拾う。戻るは dx>0 側だけ別途絞る）
+  }
+  if (sw.dir !== 'h') return;
+  if (!sw.edge && (S.view === 'words' || S.view === 'pending')) {
+    // 筛选分页跟手：列表区横移、邻页在侧边跟随（搜索框以上不动）
+    const strip = $('#pager-strip');
+    if (strip) {
+      if (!sw.peekPromise || sw.peekKind !== filterTarget(sw.dx < 0 ? 1 : -1)) startPeekPrefetch();
+      strip.style.transition = 'none';
+      strip.style.transform = `translate3d(${sw.dx}px,0,0)`;
+      sw.following = true;
+      document.body.classList.add('swiping');   // 滑り中は背景ぼかしを止める（每帧の再ぼかしが卡の主因）
+      updateTabPaint();
+    }
+    return;
+  }
+  if (sw.edge && sw.dx > 0 && sw.dx > Math.abs(sw.dy)) {
+    const w = app.clientWidth || innerWidth;
+    dragStyles(Math.min(sw.dx, w), w);
+    sw.dragging = true;
+  } else if (sw.dragging) {
+    dragStyles(Math.max(0, sw.dx), app.clientWidth || innerWidth);
+  }
+}, { passive: true });
+app.addEventListener('touchcancel', () => {
+  if (sw && sw.dragging) resetAppDrag();
+  else if (sw && sw.following) snapFollowBack(sw);
+  sw = null;
+});
+app.addEventListener('touchend', e => {
+  if (!sw) return;
+  const swRef = sw;
+  const { dx, dy, t, dragging, following, dir, edge } = sw;
+  sw = null;
+  if (SUB_VIEWS.includes(S.view)) {
+    const w = app.clientWidth || innerWidth;
+    const commit = dir === 'h' && dx > 0 && dx >= Math.abs(dy)
+      && !e.target.closest('input, textarea, select')
+      && (dx >= 72 || dx > w * 0.35 || (dx >= 36 && Date.now() - t <= 220 && dx >= Math.abs(dy) * 1.5));
+    if (edge && commit) {
+      S.swiped = true;
+      setTimeout(() => { S.swiped = false; }, 400);
+      suppressNextClick();
+      swipeBackHome();
+    } else if (dragging) {
+      if (dx > 12) suppressNextClick();
+      resetAppDrag();
+    } else if (!edge && (S.view === 'words' || S.view === 'pending') && following) {
+      // 通常の左右滑り＝筛选切换（右＝前、左＝次、端では回弹のみ）
+      const order = filterOrder();
+      const cur = S.view === 'words' ? S.wkind : S.pendingKind;
+      const step = dx < 0 ? 1 : -1;
+      const next = order[order.indexOf(cur) + step];
+      const commitF = dir === 'h' && Math.abs(dx) >= 60 && Math.abs(dx) >= Math.abs(dy) * 1.5
+        && !e.target.closest('input, textarea, select, .filter-tabs');
+      if (commitF && next && next !== cur) {
+        S.swiped = true;
+        setTimeout(() => { S.swiped = false; }, 400);
+        suppressNextClick();
+        const stripW = ($('#pager-strip') || app).clientWidth || innerWidth;
+        finishFilterSwipe(next, step, swRef, Math.min(1, Math.abs(dx) / Math.max(1, stripW)));
+      } else snapFollowBack(swRef);
+    } else if (following) snapFollowBack(swRef);
+    return;
+  }
+  // 左縁からの右滑りはカードを巻き戻さずホームへ（戻るボタン上の起手でも拾う。tap は従来通り）
+  if (edge && dx > 0 && dx >= Math.abs(dy)) {
+    const w = app.clientWidth || innerWidth;
+    if (dx >= 72 || dx > w * 0.35 || (dx >= 36 && Date.now() - t <= 220 && dx >= Math.abs(dy) * 1.5)) {
+      S.swiped = true;
+      setTimeout(() => { S.swiped = false; }, 400);
+      suppressNextClick();
+      swipeBackHome();
+      return;
+    }
+  }
+  if (Date.now() - t > 700) return;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  if (e.target.closest('button, a, summary, details, input, textarea, select')) return;
+  S.swiped = true;
+  setTimeout(() => { S.swiped = false; }, 400);
+  if (dx > 0) {
+    if (S.done && S.done.length) back();   // 右スワイプ＝前の語に巻き戻す
+    else viewHome();   // 第一枚なら右スワイプでホームへ（子ページの右滑返回に合わせる）
+  }
+}, { passive: true });
+
+function suppressNextClick() {
+  const kill = e => { e.stopPropagation(); e.preventDefault(); document.removeEventListener('click', kill, true); };
+  document.addEventListener('click', kill, true);
+  setTimeout(() => document.removeEventListener('click', kill, true), 500);
+}
+
+/* 右滑返回的双层结构：下层是主页快照（全屏垫底），上层是当前子页面全屏平移覆盖。
+   两层都是满屏卡片、只做横向位移（下层带一点视差），不缩放、不圆角。
+   下層は最後に描画したホームの HTML を使い回す：数字は少々古くても、落点で新渲染に替わる。 */
+let bgLayer = null;
+function showHomeBehind() {
+  if (bgLayer || !S.homeHTML) return;
+  bgLayer = document.createElement('div');
+  bgLayer.className = 'pop-bg';
+  bgLayer.innerHTML = `<div class="pop-inner">${S.homeHTML}</div>`;
+  const inner = bgLayer.firstElementChild;
+  inner.style.marginTop = 'var(--sat)';   // 外壳では body padding が 0 のため、実ホームとの段差を安全区で直接そろえる
+  document.body.insertBefore(bgLayer, app);
+  app.style.position = 'relative';   // #app を下層より上に（同格の位置要素は DOM 順で上）
+}
+function hideHomeBehind() {
+  if (!bgLayer) return;
+  bgLayer.remove();
+  bgLayer = null;
+  app.style.position = '';
+}
+/* 拖拽时把上层背景延长到屏幕上下之外：#app 顶边被 body 的安全区内边距推到状态栏下面、
+   底边又常够不到屏底（standalone 的 vh 坑），阴影溢出顶/底边就成两条分界线。
+   向上的部分用 paddingTop 补回，内容位置不变；向下多垫 50vh，边缘直接出屏被裁掉。 */
+let dragCover = null;
+function applyDragCover() {
+  if (dragCover) return;
+  if (app.classList.contains('study') || app.classList.contains('subshell')) return;   // 外壳は元々全屏で安全区込みのため上拉補償が二重になる
+  dragCover = {marginTop: app.style.marginTop, paddingTop: app.style.paddingTop, paddingBottom: app.style.paddingBottom};
+  app.style.marginTop = 'calc(var(--sat) * -1)';
+  app.style.paddingTop = 'calc(14px + var(--sat))';
+  app.style.paddingBottom = 'calc(40px + var(--sat) + 50vh)';
+}
+function clearDragCover() {
+  if (!dragCover) return;
+  app.style.marginTop = dragCover.marginTop;
+  app.style.paddingTop = dragCover.paddingTop;
+  app.style.paddingBottom = dragCover.paddingBottom;
+  dragCover = null;
+}
+let dragScTop = 0;
+function undragSubScroll() {
+  document.body.classList.remove('dragback');
+  const sc = document.querySelector('.subscroll');
+  if (sc) { sc.style.transform = ''; sc.style.overflow = ''; sc.scrollTop = dragScTop; }
+}
+function dragStyles(x, w) {
+  const p = w ? x / w : 0;
+  if (!document.body.classList.contains('dragback')) {
+    // 縁ドラッグ中は .subscroll を溢出可視にし全体を上へずらす（transform 配下の滚动區は下部が白抜けるため）
+    document.body.classList.add('dragback');
+    const sc = document.querySelector('.subscroll');
+    if (sc) { dragScTop = sc.scrollTop; sc.style.overflow = 'visible'; sc.style.transform = `translateY(${-dragScTop}px)`; }
+  }
+  applyDragCover();
+  showHomeBehind();
+  if (bgLayer) bgLayer.style.transform = `translateX(${-24 * (1 - p)}px)`;   // 下層の軽い視差
+  app.style.transition = 'none';
+  app.style.background = 'var(--bg)';   // 上層を不透明にして下層が透けないようにする
+  app.style.borderRadius = '0px';
+  // 不要在这里设 overflow:hidden：会让 #app 变成 sticky 顶栏的滚动容器，标题从吸顶位跳回静态位（实测下滑一截）
+  app.style.transform = `translate3d(${x}px,0,0)`;
+  app.style.opacity = '1';
+  app.style.boxShadow = '-8px 0 24px rgba(0,0,0,.35)';   // 左縁の陰影だけ残して「覆う」感覚を作る
+}
+function clearDragStyles() {
+  app.style.transform = '';
+  app.style.opacity = '';
+  app.style.boxShadow = '';
+  app.style.background = '';
+  app.style.borderRadius = '';
+  app.style.overflow = '';
+}
+function resetAppDrag() {
+  app.style.transition = 'transform .28s cubic-bezier(.2,.8,.25,1), opacity .28s, box-shadow .28s, border-radius .28s';
+  void app.offsetWidth;
+  const bg = app.style.background;
+  clearDragStyles();
+  app.style.background = bg;   // 回弹动画期间保持上层不透明（动画结束再清），否则下层主页会从上层透出来
+  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; undragSubScroll(); hideHomeBehind(); clearDragCover(); } }, animMs(300));
+}
+function snapFollowBack(touch) {
+  // 分页条回弹（过冲）＋着色退回原ボタン；端では目標が無くても着色だけ戻す
+  const strip = $('#pager-strip');
+  if (strip) {
+    strip.style.transition = 'transform .38s cubic-bezier(.34,1.45,.64,1)';
+    strip.style.transform = '';
+    setTimeout(() => {
+      strip.style.transition = '';
+      document.body.classList.remove('swiping');
+      const pk = $('#pager-peek');
+      if (pk && (!sw || !sw.following)) pk.hidden = true;
+    }, animMs(400));
+  }
+  const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
+  const stripW = strip ? strip.clientWidth : innerWidth;
+  const p0 = touch ? Math.min(1, Math.abs(touch.dx) / Math.max(1, stripW)) : 0;
+  if (p0 > 0) tweenTabPaint(curKind, touch ? touch.peekKind : null, p0, 0, touch && touch.dx < 0 ? 1 : -1).then(clearTabPaint);
+  else document.body.classList.remove('swiping');
+}
+function swipeBackHome() {
+  if (swipingBack) return;
+  swipingBack = true;
+  showHomeBehind();   // 学習中からの縁スワイプでは下層がまだ無いためここで用意する（子ページでは拖拽時に作成済み）
+  const w = app.clientWidth || innerWidth;
+  app.style.transition = 'transform .22s ease-out, opacity .22s ease-out, box-shadow .22s';
+  void app.offsetWidth;
+  app.style.transform = `translate3d(${document.documentElement.clientWidth || innerWidth}px,0,0)`;
+  if (bgLayer) {   // 下層の視差（左へのずれ）を、上層が滑り出る間に同じ時間で戻しておく。戻さないと新ホームへの置き換えで右へ跳ねる
+    bgLayer.style.transition = 'transform .22s ease-out';
+    bgLayer.style.transform = 'translateX(0px)';
+  }
+  app.style.opacity = '0';
+  setTimeout(() => {
+    app.style.transition = '';
+    undragSubScroll();
+    clearDragStyles();
+    clearDragCover();
+    app.style.opacity = '0';   // viewHome 末尾で戻る入場と一緒に復帰させる
+    viewHome().catch(() => {
+      swipingBack = false;
+      app.style.opacity = '';
+      clearDragStyles();
+      clearDragCover();
+      hideHomeBehind();
+    });
+  }, animMs(230));
+}
