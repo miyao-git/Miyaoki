@@ -218,7 +218,8 @@ a { color: var(--accent); }
 /* 首页：主任务直接放在页面背景上；次级入口合并成一组导航，不再各自成为小卡片。 */
 .startcard { padding: 8px 2px 28px; }
 #start {
-  width: 100%; min-height: 68px; border-radius: 16px; border-color: transparent;
+  width: 100%; min-height: 68px; border-radius: 16px;
+  background: transparent; border-color: var(--accent); color: var(--accent);   /* ホームの主ボタンだけ不填充：テーマ色の描边＋文字（「もう 1 セット」も同ボタン） */
   font-size: 18px; font-weight: 650;
 }
 .startcard .progress-line {
