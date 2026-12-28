@@ -225,6 +225,45 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
    中括号防自匹配：`'[t]ools/(merge_pending|build_dict|build_examples|build_audio|build_db|merge_variants|build_audio_edge)\.py'`。
    判断完成与否看三样：修正版 pgrep、`/tmp/mk-build.log` 的 mtime 与链尾输出、进程表为空——
    前台 push/launchd 那条链的输出不进 mk-build.log，只看 tail 会误判。
+20. **子页面外壳的模式类（subshellmode）三件套**（2026-12 外壳改造连踩）：`setMode(false, true)`
+   同步在 html/body 上切 `subshellmode`，细节缺一不可——
+   ① body 基础样式带安全区 padding，外壳模式必须 `body.subshellmode { padding: 0 }` 关掉，安全区改由
+   `#app.subshell` 的 `padding-top: calc(14px + var(--sat))` 承担一次；漏关会出现窗口能滚 62px、
+   标题被顶走（待补充页实测）。② **不要给 html/body.subshellmode 加 `height: 100%`**：iOS 独立版下这会把
+   布局视口压成 dvh（894），而外壳按 vh（956）布局，底部 62px 落到屏幕外（列表截断/底部白边）。
+   必须用 `html.standalone.subshellmode { height: 100vh }` 覆盖（与 studymode 第 72 行的规则同理）；
+   判据是设备端调试面板的 innerH：正常 956，被压时 894。③ `classList.toggle(name, undefined)` 是
+   翻转不是移除，`setMode` 里的开关一律传 `!!xxx` 布尔值（曾因此冷启动进首页把模式翻开、标题顶进状态栏）。
+21. **外壳页面的边缘滑动返回**：`dragStyles` 的遮挡补偿（`margin-top: -sat` 上拉 + 加大 padding）是给
+    文档流页面的，外壳（study/subshell）已全屏且 padding 已含安全区，再套用会整页上移一个安全区、
+    结束再落回——`applyDragCover` 对外壳直接跳过。`showHomeBehind` 的下层首页克隆
+    `marginTop` 要直接写 `var(--sat)`，不要读 body 的 paddingTop（外壳模式下是 0，克隆会向上错位 62px）。
+    另外带 transform 的祖先下，overflow 滚动区只画顶部瓷砖（拖动时下半白）：拖动期间把 `.subscroll`
+    改 `overflow:visible` 并 `translateY(-scrollTop)`，结束由 `undragSubScroll` 还原 overflow 与 scrollTop。
+22. **顶栏/筛选条模糊层的几何（裁剪线）**：滚动区以 `margin-top:-52px` 探入顶栏下方，**其上沿就是一条
+    裁剪线**；渐变在裁剪线处必须完全不透明，否则裁剪边会露成一条直线切过色块/文字（2026-12 实测两次）。
+    渐变起点放在裁剪线位置（标题下沿 `sext+44px`），再往下用多档 color-mix 停靠点做非线性淡出，
+    到顶栏下边缘外约 14px 全透明；筛选条同理（起点在胶囊上方、胶囊底部下方全透明，mask 尾巴可略长于渐变）。
+    模糊层（`::before`）必须 `pointer-events:none`，否则它伸进滚动区的部分会拦截触摸、列表滚不动。
+    层级：单词一览/待补充的顶栏 `::before` 在 wl-fixed 内直接 `display:none`，模糊只由 wl-head 那层负责、
+    且在胶囊层之下（空隙透出模糊的列表行）；不要靠提升 wl-head 的 z-index 把整条压到顶栏之上——它向上
+    延伸的模糊层会连带盖住标题。列表在顶部（scrollTop ≤8）与水平滑动期间（`body.swiping`）关 backdrop-filter：
+    前者是「到顶不模糊」，后者是模糊每帧对着移动的列表重算会卡。这套逻辑统一在 `wireSubScroll()`。
+23. **筛选分页滑动的几何与重绘保位**：
+    - `.pager` 必须全宽出血（`#app.subshell .pager { margin-inline: -14px }`）+ `.pager-page` 内侧
+      padding 14px，否则裁剪线离屏缘 14px，滑出动画没到边就被截断。
+    - 着色是相邻边锚定（旧按钮靠相邻边退色、新按钮从相邻边长大，中间空白不涂）；fill 层之下要露出
+      未选中态浅底（baseBg），按钮自身底色在着色期间设为浅底而不是透明（设透明会直接透到页面底色）。
+    - 全量重绘会清掉新 DOM 的 `scrollLeft`/`scrollTop`：渲染前捕获 `prevTabScroll`/`prevSubScroll`，
+      渲染后先恢复再做可见性检查；追加加载恢复纵向位置；sentinel 的 IntersectionObserver root 必须设为
+      `.subscroll`（窗口根下内部滚动区的 sentinel 触发时机不对）。
+    - 目标按钮露出用最小滚动（ensure-visible），居中式定位会让按钮列在拖动中跳位；拖动中的露出滚动用 smooth。
+    - 收尾：松手即同时启动着色 tween 与纸片滑出，邻页数据并行等待，至少等满 405ms 再换页渲染
+      （CSS 过渡与 rAF 时钟不同步时以晚的为准），且渲染前不要 clearTabPaint（旧 DOM 完成态直接由新 DOM 选中态接替）。
+24. **快照层复现外壳（pop-sub）**：子页面被 `snapshotLayer()` 移进层时，层内要按外壳复现——
+    `.pop-inner` 用 flex 列 + `height:100vh`（不要 dvh，独立版下快照底部同样会被截 62px） +
+    `padding-top: calc(14px + var(--sat))`，wl-fixed/topbar 改 static，并把 `.subscroll.scrollTop`
+    移交到克隆节点；层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
 
 ## 调试
 
