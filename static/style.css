@@ -88,7 +88,9 @@ body.sheet-open { overflow: hidden; }
    要贴到真正的屏幕底边必须用 100vh。Safari 标签页里 dvh 才等于可见区。 */
 html.standalone.studymode, body.standalone.studymode { height: 100vh; }
 html.standalone #app.study { height: 100vh; }
-#app.home { height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); overflow: hidden; }
+#app.home { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); overflow: hidden; }
+.home-main { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; }   /* 首页三版块在定高外壳内均匀分布，不再上重下空 */
+.pop-bg .pop-inner { display: flex; flex-direction: column; height: calc(100vh - var(--sat)); }   /* 左缘返回时垫底的首页克隆：与真首页同样的 flex 分布与内容高度（marginTop --sat 已由 JS 写），落地不跳位 */
 html.standalone #app.home { height: 100vh; }
 html.standalone.homemode, body.standalone.homemode { height: 100vh; }   /* 布局视口を vh に保つ（同 studymode/subshellmode） */
 /* 学习页顶栏不能用 sticky（外壳定高结构），改 relative 只为给 ::before 定位，top 必须清掉
@@ -131,6 +133,8 @@ button:disabled { opacity: .5; }
 @media (max-height: 740px) {
   #app.home { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   #app.home:not(.study) > :not(.filter-tabs) { touch-action: pan-y; }
+  .home-main { justify-content: flex-start; }   /* 矮屏装不下时按顺序流式排列靠外壳内滚，均匀分布会挤压重叠 */
+  .home-main > * + * { margin-top: 26px; }
 }
 /* 前進（ホーム→子ページ）は右から、戻る（子ページ→ホーム）は左から入ってくる。260ms 前後で収まる。 */
 #app.view-fwd { animation: viewFwd .26s var(--ease-out-strong); }
@@ -183,7 +187,7 @@ button.busy::after {
 .card { background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
 .startcard .today { display: flex; gap: 10px; margin-bottom: 20px; }
 .startcard .today > div { flex: 1; text-align: center; }
-.startcard .today b { display: block; font-size: 30px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.startcard .today b { display: block; font-size: 25px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .startcard .today span { color: var(--dim); font-size: 12px; letter-spacing: .04em; }
 /* 絞り込みは同じ高さのチップを一列に並べ、選択色だけを accent にする。
    画面からはみ出す分はチップ列自体が横スクロールし、ページは動かない。 */
@@ -231,7 +235,7 @@ button.busy::after {
 a { color: var(--accent); }
 
 /* 首页：主任务直接放在页面背景上；次级入口合并成一组导航，不再各自成为小卡片。 */
-.startcard { padding: 8px 2px 28px; }
+.startcard { padding: 2px; }
 #start {
   width: 100%; min-height: 68px; border-radius: 16px;
   background: transparent; border: 2.55px solid var(--accent); color: var(--accent);   /* ホームの主ボタンだけ不填充：テーマ色の太描边＋文字（「もう 1 セット」も同ボタン）。太さは完了对号の线（stroke-width 3.2・viewBox 64・ホーム表示51pxで実効2.55px）に合わせる */
@@ -248,23 +252,28 @@ a { color: var(--accent); }
 .gear-btn { display: flex; align-items: center; justify-content: center; flex: none; width: 42px; height: 42px; min-height: 42px; padding: 0; border-radius: 50%; background: transparent; border: 0; color: var(--dim); }   /* min-height/padding は汎用ボタンの48px下限・余白を上書きし、正方形を保つ（でないと楕円になる） */
 .gear-btn .ic { width: 22px; height: 22px; }
 .gear-btn:active { background: var(--card2); transform: none; }
+.head-btns { display: flex; align-items: center; gap: 2px; flex: none; }
+.head-pending { position: relative; }
+.icon-badge { position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none; }
 /* 学習完了表示（今日の分が済んだときだけ、数字表示と差し替え） */
 .done-box { text-align: center; margin-bottom: 20px; }
 .done-line { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 20px; font-weight: 650; color: var(--fg); line-height: 1.4; }
 .done-line .done-mark { width: 51px; height: 51px; margin: 0; flex: none; }
 .done-sub { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
 /* 首页下の入口カード2枚（単語一覧／補充待ち） */
-.entry-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }   /* 左右间距与上方热力图卡的 margin-bottom(26px) 保持一致 */
-.entry-card { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 74px; padding: 14px 16px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
-.entry-card.busy::after { position: absolute; right: 16px; top: 50%; margin-top: -6px; margin-left: 0; }   /* 縦並びの子要素にせず右端へ固定し、カードを膨らませない */
-.entry-card:active { background: var(--card2); transform: none; }
-@media (hover: hover) { .entry-card:hover { background: var(--card2); } }
-.entry-title { font-size: 15px; font-weight: 600; color: var(--fg); line-height: 1.35; }
-.entry-sub { font-size: 12px; color: var(--dim); line-height: 1.45; font-variant-numeric: tabular-nums; }
+/* 単語一覧データモジュール：像熱力圖一樣的連续版塊（無框），整塊可點開一覧 */
+.words-module { cursor: pointer; padding: 2px 0; }
+.words-head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; font-size: 15px; margin-bottom: 10px; }
+.words-head .ic { width: 13px; height: 13px; transform: rotate(180deg); vertical-align: -2px; margin-left: 2px; }
+.learned-sub { margin-bottom: 8px; }
+.learned-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; }
+.learned-bar i { display: block; height: 100%; }
+.learned-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.learned-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.learned-legend i { width: 8px; height: 8px; border-radius: 2px; flex: none; display: block; }
 
 /* 首页热力图：GitHub 式，26 周 × 7 天，深浅 = 当天学过的单词数 */
-/* 熱力図の外枠は下の入口ボタンと同じ面・同じ弱い枠でそろえる */
-.heat-card.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 14px; margin-bottom: 26px; }
+/* 熱力図は無框の連続版塊（旧 .card 外枠は入口ボタンと一緒に廃止） */
 .heat-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-weight: 600; font-size: 15px; }
 /* 流式宽度：26 周均分卡片内宽（上限 520px，桌面也不拉得太夸张），格子靠 aspect-ratio 保持正方形，
    不写死像素——写死的话在宽屏手机上只占中间一小块。 */

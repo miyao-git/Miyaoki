@@ -417,6 +417,10 @@ def home():
         activity.setdefault(d, set()).add(ident)
     activity_end = (now.astimezone()
                     - dt.timedelta(hours=s["day_start_hour"])).date().isoformat()
+    # 首页单词模块：学習済み単語を最後の评分（1-4）で数える（分母は学習済みのみ）
+    rating_counts = {str(r): n for r, n in con.execute(
+        f"select {LAST_RATING} as r, count(*) from words w join cards c using(identifier) "
+        f"where w.archived=0 and c.state!=0 and {LAST_RATING} is not null group by r")}
     con.close()
     return {
         "due": due,
@@ -429,6 +433,8 @@ def home():
         "no_example": no_ex,
         "pending_total": pending_total,
         "total_words": total_words,
+        "rating_counts": rating_counts,
+        "learned": sum(rating_counts.values()),
         "active_days": len(days),
         "activity": [{"d": d, "n": len(ids)} for d, ids in sorted(activity.items())],
         "activity_end": activity_end,

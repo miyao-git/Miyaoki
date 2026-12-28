@@ -167,6 +167,10 @@ async function viewHome(playDoneMark) {
   S.activityEnd = h.activity_end;   // 服务端按 day_start_hour 切好的学习日，续学有效期以它为准（不用客户端自然日）
   const resumable = loadSessionSnapshot();
   const { nothing, nextN } = sessionCounts(h, resumable);
+  // 单词模块数据条：分母只取学習済み，用最后评分 1-4 分段（色は --heat1-4 の主题色階調）
+  const rc = h.rating_counts || {};
+  const learnedN = h.learned ?? [1,2,3,4].reduce((a, r) => a + (rc[r] || 0), 0);
+  const ratingSegs = [[1, '忘れた'], [2, 'むずかしい'], [3, 'できた'], [4, 'かんたん']].filter(([r]) => rc[r] > 0);
   // 子ページから戻るときは旧ページを層として残し、ホームを下に敷いてから層を右へ滑らせる。
   // 右滑帰りは既に旧ページが滑り出た後なので層は作らず、ホーム側の入場で足りる。
   if (hadBg) hideHomeBehind();   // 新ホームを描く前に外す（下層の複製とIDが重なり #start を取り違えるため）
@@ -175,8 +179,12 @@ async function viewHome(playDoneMark) {
   app.innerHTML = `
     <div class="home-head">
       <h1>単語帳</h1>
-      <button class="gear-btn" data-go="settings" aria-label="設定" title="設定">${ic('gear')}</button>
+      <div class="head-btns">
+        <button class="gear-btn head-pending" data-go="pending" aria-label="補充待ち" title="補充待ち">${ic('inbox')}${h.pending_total ? `<span class="icon-badge">${h.pending_total}</span>` : ''}</button>
+        <button class="gear-btn" data-go="settings" aria-label="設定" title="設定">${ic('gear')}</button>
+      </div>
     </div>
+    <div class="home-main">
     <section class="startcard">
       ${nothing ? `<div class="done-box">
         <div class="done-line">${doneMarkHTML(!!playDoneMark)}<span>今日の学習は完了</span></div>
@@ -190,18 +198,15 @@ async function viewHome(playDoneMark) {
                     : nothing ? 'もう 1 セット' : `スタート（${nextN} 枚）`}
       </button>
       ${resumable ? '<button class="ghost" id="start-fresh" style="width:100%;margin-top:8px">新しいセットを始める</button>' : ''}
-      ${nothing ? '' : `<div class="dim progress-line"><span>新規 ${h.new_today} / ${h.settings.new_per_day}</span><span>復習 ${h.reviews_today} / ${h.settings.review_cap}</span><span>未学習 ${h.new_total} 語</span></div>`}
+      ${nothing ? '' : `<div class="dim progress-line"><span>新規 ${h.new_today} / ${h.settings.new_per_day}</span><span>復習 ${h.reviews_today} / ${h.settings.review_cap}</span></div>`}
     </section>
-    <div class="card heat-card" role="button" tabindex="0" aria-label="学習記録を開く">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
-    <div class="entry-cards">
-      <button class="entry-card" data-go="words">
-        <span class="entry-title">単語一覧</span>
-        <span class="entry-sub">全 ${h.total_words} 語</span>
-      </button>
-      <button class="entry-card" data-go="pending">
-        <span class="entry-title">補充待ち</span>
-        <span class="entry-sub">${h.pending_total ? `あと ${h.pending_total} 件を補充中` : '不足はありません'}</span>
-      </button>
+    <div class="heat-card" role="button" tabindex="0" aria-label="学習記録を開く">${heatmapHTML(h.activity, h.activity_end, h.active_days)}</div>
+    <section class="words-module" role="button" tabindex="0" aria-label="単語一覧を開く">
+      <div class="words-head"><span class="words-title">単語一覧</span><span class="dim small">全 ${h.total_words} 語${ic('back')}</span></div>
+      ${learnedN ? `<div class="dim small learned-sub">学習済み ${learnedN} 語の内訳</div>
+      <div class="learned-bar">${ratingSegs.map(([r]) => `<i style="flex:${rc[r]};background:var(--heat${r})"></i>`).join('')}</div>
+      <div class="learned-legend">${ratingSegs.map(([r, label]) => `<span><i style="background:var(--heat${r})"></i>${label} ${rc[r]}</span>`).join('')}</div>` : ''}
+    </section>
     </div>`;
   clearDragStyles(); app.style.transition = '';   // 落地の瞬間に旧ページの位移と拖拽残留スタイルを戻す（描画と同一タスクで原子的に）
   $('#start').onclick = e => act(e.currentTarget, () => resumable ? resumeSession(resumable) : startSession());
@@ -214,6 +219,9 @@ async function viewHome(playDoneMark) {
   const heatCard = $('.heat-card');
   heatCard.onclick = () => go('activity');
   heatCard.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go('activity'); } };
+  const wordsModule = $('.words-module');
+  wordsModule.onclick = () => go('words');
+  wordsModule.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go('words'); } };
   fitHeatmap();
   // 右滑返回の背景用にここで複製する（図例・曜日列の実寸調整が済んだ状態をキャッシュしないと、
   // 落地時に新ホームへ替わった瞬間だけ図例が大きくなったり曜日が動いたりする）
