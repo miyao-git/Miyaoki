@@ -121,36 +121,46 @@ async function openWord(identifier) {
     el.remove();
     return toast('読み込みに失敗：' + e.message);
   }
-  const keys = ['word', 'examples', 'jpn', 'zh'].filter(k =>
-    k === 'word' ||
-    (k === 'examples' && c.examples.length) ||
-    (k === 'jpn' && c.jpn_defs.length) ||
-    (k === 'zh' && c.senses.length));
-  el.firstElementChild.innerHTML = `
-    <div class="row" style="margin-bottom:8px">
-      <div class="grow sheet-title">${esc(c.headline)}</div>
-      <button class="chat-icon" id="w-ask" aria-label="AIに質問" title="AIに質問">${ic('chat')}</button>
-    </div>
-    ${keys.map(k => layerHTML(c, k)).join('')}
-    <div class="row" style="margin-top:6px">
-      <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(c.primary_form)}">物書堂で調べる</a>
-      <button class="small grow" id="w-arch">${c.archived ? '復元' : 'アーカイブ'}</button>
-    </div>`;
-  el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
-  playSequence(wordAudioSeq(c));   // 打开详情自动播一遍读音（异读每个读音各一遍）
-  $('#w-ask', el).onclick = () => openAsk(c);
-  $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
-    try {
-      await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
-        { method: 'POST', body: { archived: !c.archived } });
-    } catch (err) {
-      return toast('失敗：' + err.message);
-    }
-    el.remove();
-    toast(c.archived ? '復元しました' : 'アーカイブしました');
-    if (S.view === 'pending') viewPending(S.pendingKind);
-    else viewWords();
-  });
+  const paint = () => {
+    const keys = ['word', 'examples', 'jpn', 'zh'].filter(k =>
+      k === 'word' ||
+      (k === 'examples' && c.examples.length) ||
+      (k === 'jpn' && c.jpn_defs.length) ||
+      (k === 'zh' && c.senses.length));
+    el.firstElementChild.innerHTML = `
+      <div class="row" style="margin-bottom:8px">
+        <div class="grow sheet-title">${esc(c.headline)}</div>
+        <button class="chat-icon" id="w-ask" aria-label="AIに質問" title="AIに質問">${ic('chat')}</button>
+      </div>
+      ${keys.map(k => layerHTML(c, k)).join('')}
+      <div class="row" style="margin-top:6px">
+        <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(c.primary_form)}">物書堂で調べる</a>
+        <button class="small grow" id="w-arch">${c.archived ? '復元' : 'アーカイブ'}</button>
+      </div>`;
+    el.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
+    $('#w-ask', el).onclick = () => openAsk(c, null, refresh);
+    $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
+      try {
+        await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
+          { method: 'POST', body: { archived: !c.archived } });
+      } catch (err) {
+        return toast('失敗：' + err.message);
+      }
+      el.remove();
+      toast(c.archived ? '復元しました' : 'アーカイブしました');
+      if (S.view === 'pending') viewPending(S.pendingKind);
+      else viewWords();
+    });
+  };
+  const refresh = async () => {
+    let fresh;
+    try { fresh = await api('/api/word/' + encodeURIComponent(identifier)); } catch { return; }
+    if (!el.isConnected) return;
+    c = fresh;
+    paint();
+  };
+  paint();
+  playSequence(wordAudioSeq(c));   // 新規に開いた時だけ自動で読む（修正後の再描画では鳴らさない）
 }
 
 

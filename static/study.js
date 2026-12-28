@@ -99,13 +99,14 @@ function bindCard(c) {
   };
 }
 
-function renderCard(resume) {
+function renderCard(resume, refresh) {
   S.view = 'study';
   setMode(true);
   const c = S.cards[S.i];
-  S.layer = resume ? (S.savedLayer || 0) : 0;
-  if (!resume) S.t0 = Date.now();
   const layers = layersOf(c);
+  const keepTop = refresh && $('#scroller') ? $('#scroller').scrollTop : 0;
+  S.layer = refresh ? Math.min(S.layer, layers.length) : (resume ? (S.savedLayer || 0) : 0);
+  if (!resume && !refresh) S.t0 = Date.now();
   app.innerHTML = `
     ${topbarHTML(c, S.i, S.cards.length, Math.round((S.i / S.cards.length) * 100), MODE_LABEL[c.mode] || c.mode)}
     <div class="scroller" id="scroller">
@@ -120,15 +121,33 @@ function renderCard(resume) {
         <button class="r4" data-rate="4">かんたん</button>
       </div>
     </div>`;
+  const sc = $('#scroller');
+  if (refresh) {
+    // AI 修正后的刷新：已揭示的层不播淡入，滚动位置也不跳
+    app.querySelectorAll('.layer').forEach(el => { el.style.animation = 'none'; });
+    if (sc) sc.scrollTop = keepTop;
+  }
   bindCard(c);
   if (debugOn()) app.insertAdjacentHTML('beforeend', debugPanel());
-  const sc = $('#scroller');
-  if (sc) sc.scrollTop = resume ? sc.scrollHeight : 0;
-  if (!resume) {
-    preloadAudio(c);
-    if (c.mode === 'audio' && c.audio) play('/' + c.audio);
+  if (!refresh) {
+    if (sc) sc.scrollTop = resume ? sc.scrollHeight : 0;
+    if (!resume) {
+      preloadAudio(c);
+      if (c.mode === 'audio' && c.audio) play('/' + c.audio);
+    }
   }
   saveSession();
+}
+
+/* AI 聊天里改完词卡（删例句/改读音）后，重新拉取当前词并刷新学习页 */
+async function refreshCard() {
+  const cur = S.cards && S.cards[S.i];
+  if (!cur || S.view !== 'study') return;
+  let fresh;
+  try { fresh = await api('/api/word/' + encodeURIComponent(cur.identifier)); } catch { return; }
+  if (S.view !== 'study' || S.cards[S.i] !== cur) return;
+  Object.assign(cur, fresh, { mode: cur.mode, hint: cur.hint });   // 题型和提示属于本次出题
+  renderCard(false, true);
 }
 
 /* 層は足すだけ。全部描き直すと、既に出た層まで fade が再生されてチラつく。 */
@@ -223,7 +242,7 @@ function chatHeaderHTML(c, withArchive) {
 function openMore(c) {
   const el = sheet(`${chatHeaderHTML(c, true)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
-  wireAsk(el, c);
+  wireAsk(el, c, () => refreshCard());
   positionSheets(kbPredictedHeight());
   $('#ask-in', el).focus();   // 背词页 ⋯ 点开即问，键盘直接弹出来（同步在点击手势里调，iOS 才放行）
   $('#m-arch', el).onclick = () => {

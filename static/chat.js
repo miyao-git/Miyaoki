@@ -31,7 +31,7 @@ function askChatHTML() {
 
 
 /* mdHTML 等迷你 markdown 与 esc 在 static/md.js（加载顺序最先）。 */
-function wireAsk(el, c) {
+function wireAsk(el, c, onChanged) {
   const log = $('#ask-log', el), empty = $('#ask-empty', el);
   const historyPanel = $('#ask-history', el), histList = $('#ask-histlist', el);
   const askIn = $('#ask-in', el), askBox = askIn.closest('.ask-box');
@@ -192,6 +192,7 @@ function wireAsk(el, c) {
         if (end.done.length) {
           full += '\n✓ ' + end.done.join('\n✓ ');
           toast('修正しました');
+          if (onChanged) onChanged();   // 下のカード/詳細を読み直す（削除した例文が残らないように）
         }
         ai.innerHTML = mdHTML(full);
         if (follow) scrollBottom(); else updLogFade(log);
@@ -264,10 +265,10 @@ function wireAsk(el, c) {
   return send;
 }
 
-function openAsk(c, firstMsg) {
+function openAsk(c, firstMsg, onChanged) {
   const el = sheet(`${chatHeaderHTML(c, false)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
-  const send = wireAsk(el, c);
+  const send = wireAsk(el, c, onChanged);
   if (firstMsg) send(firstMsg);
   else { positionSheets(kbPredictedHeight()); $('#ask-in', el).focus(); }   // 点开即弹键盘（同步在点击手势里调，iOS 才放行）
 }
