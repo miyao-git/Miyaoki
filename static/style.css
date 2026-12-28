@@ -89,7 +89,7 @@ body.sheet-open { overflow: hidden; }
 html.standalone.studymode, body.standalone.studymode { height: 100vh; }
 html.standalone #app.study { height: 100vh; }
 #app.home { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); padding-inline: 20px; overflow: hidden; }   /* 首页是展示页：边距比列表页的14px大一档，留呼吸感 */
-.home-main { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; }   /* 首页三版块在定高外壳内均匀分布，不再上重下空 */
+.home-main { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; padding-bottom: 6vh; }   /* 首页三版块均匀分布；底部留白收6vh把光学重心上移（几何居中视觉偏低），克隆同步继承同一规则不跳位 */
 .pop-bg .pop-inner { display: flex; flex-direction: column; height: calc(100vh - var(--sat)); padding-inline: 20px; }   /* 左缘返回时垫底的首页克隆：与真首页同样的 flex 分布、边距与内容高度（marginTop --sat 已由 JS 写），落地不跳位 */
 html.standalone #app.home { height: 100vh; }
 html.standalone.homemode, body.standalone.homemode { height: 100vh; }   /* 布局视口を vh に保つ（同 studymode/subshellmode） */
