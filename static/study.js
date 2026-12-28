@@ -226,21 +226,32 @@ function openMore(c) {
   wireAsk(el, c);
   positionSheets(kbPredictedHeight());
   $('#ask-in', el).focus();   // 背词页 ⋯ 点开即问，键盘直接弹出来（同步在点击手势里调，iOS 才放行）
-  $('#m-arch', el).onclick = e => act(e.currentTarget, async () => {
-    try {
-      await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
-        { method: 'POST', body: { archived: true } });
-    } catch (err) {
-      return toast('失敗：' + err.message);
-    }
-    el.remove();
-    toast('アーカイブしました');
-    if (S.view === 'study') {   // 復習には数えずに次の語へ（巻き戻しでもこのカードは飛ばす）
-      S.skipped.add(S.i);
-      S.i++;
-      nextCard();
-    }
-  });
+  $('#m-arch', el).onclick = () => {
+    const dlg = sheet(`
+      <h2 class="sheet-title">アーカイブしますか？</h2>
+      <p class="dim small" style="margin:8px 0 0">${esc(c.headline || c.identifier)} を学習セットから外します。単語一覧から復元できます。</p>
+      <div class="row" style="margin-top:14px">
+        <button class="grow ghost" id="arch-cancel">キャンセル</button>
+        <button class="grow primary" id="arch-ok">アーカイブ</button>
+      </div>`);
+    $('#arch-cancel', dlg).onclick = () => dlg.remove();
+    $('#arch-ok', dlg).onclick = e => act(e.currentTarget, async () => {
+      try {
+        await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
+          { method: 'POST', body: { archived: true } });
+      } catch (err) {
+        return toast('失敗：' + err.message);
+      }
+      dlg.remove();
+      el.remove();
+      toast('アーカイブしました');
+      if (S.view === 'study') {   // 復習には数えずに次の語へ（巻き戻しでもこのカードは飛ばす）
+        S.skipped.add(S.i);
+        S.i++;
+        nextCard();
+      }
+    });
+  };
 }
 
 function viewDone() {
