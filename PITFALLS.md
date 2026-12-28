@@ -94,7 +94,7 @@
   否则与子要素的 14px 二重叠加、内容右移 14px 且 `.subscroll` 只剩 `-52px` 时下跳 32px——都是中途动画的闪动源。
   恢复 `.subscroll.scrollTop` 必须在层 append 到 body 之后（detach 中赋值会被浏览器丢弃归 0）；
   层内的 backdrop-filter 关掉（260ms 动画里实时重算模糊会卡）。
-- **动效曲线对齐令牌（试点：Toast）**：曲线/时长统一定义在 `style.css` `:root` 的 `--ease-*`/`--duration-*`，按角色选（入场 `--ease-out`、退场 `--ease-in` 且更短、滞留移动 `--ease-in-out`、手放回弹才用 `--ease-spring`；`linear()` 不支持时 `@supports` 回退 `--ease-out-strong`）。过渡的进/出必须靠「后变更侧」规则区分（基底=退场、` .on`=入场），只写一条 transition 则进出同曲线；默认 `ease` 不是选择、要显式写令牌。已验收的筛选分页双时钟（CSS .38s + rAF 380ms + 405ms 下限）是例外，不为对齐令牌重构。
+- **动效曲线对齐令牌（五批已落地，入口指引见 ANIMATIONS.md）**：曲线/时长统一定义在 `style.css` `:root` 的 `--ease-*`/`--duration-*`，按角色选（入场 `--ease-out`、退场 `--ease-in` 且更短、滞留移动 `--ease-in-out`、手放回弹才用 `--ease-spring`；`linear()` 不支持时 `@supports` 回退 `--ease-out-strong`）。过渡的进/出必须靠「后变更侧」规则区分（基底=退场、` .on`=入场），只写一条 transition 则进出同曲线；默认 `ease` 不是选择、要显式写令牌。已验收的筛选分页双时钟（CSS .38s + rAF 380ms + 405ms 下限）是例外，不为对齐令牌重构。
 - **弹层打开时背景必须锁住滚动**：底部弹层卡片滚到底后滚动链会传给背后的列表。`sheet()` 打开时给
   body 加 `sheet-open`（`overflow:hidden`）、卡片加 `overscroll-behavior:contain`；iOS 上光靠
   overflow:hidden 锁不住，靠 `sheet.js` 里一个非 passive 的 touchmove 守卫拦遮罩区的滑动。
