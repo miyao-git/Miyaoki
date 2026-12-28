@@ -20,6 +20,19 @@
   --bad: #ff6b6b;
   --mark: #ffd866;
   --radius: 16px;
+  /* モーショントークン：役割で曲線を選ぶ（入場 ease-out、退場 ease-in、滞留中の移動 ease-in-out、手放しは spring）。未使用分も体系として先に定義 */
+  --ease-out: cubic-bezier(0, 0, .58, 1);
+  --ease-out-strong: cubic-bezier(.22, 1, .36, 1);
+  --ease-in: cubic-bezier(.42, 0, 1, 1);
+  --ease-in-out: cubic-bezier(.42, 0, .58, 1);
+  --ease-overshoot: cubic-bezier(.34, 1.56, .64, 1);
+  --ease-spring: linear(0, .32, .78, 1.04, 1.09, 1.06, 1.02, 1, .99, .99, 1);
+  --duration-sm: 200ms;
+  --duration-md: 280ms;
+  --duration-lg: 420ms;
+}
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root { --ease-spring: var(--ease-out-strong); }   /* linear() 非対応環境では手放しの収まりを strong ease-out で代替 */
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -473,8 +486,9 @@ textarea, input, select {
 #s-llm-key::placeholder { font-weight: 700; }
 textarea { min-height: 90px; resize: vertical; }
 label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
-#toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); background: #000c; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; }
-#toast.on { opacity: 1; }
+/* トースト：入場は ease-out、退場（.on を外した後）は ease-in で短く。transition は後変更側の規則が効くため、退場側の指定を基底に置く */
+#toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); background: #000c; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity calc(var(--duration-sm) * .75) var(--ease-in); pointer-events: none; z-index: 30; }
+#toast.on { opacity: 1; transition: opacity var(--duration-sm) var(--ease-out); }
 
 /* 単語一覧・補充待ち：連続した一覧。外枠のカードは置かず、必要な細い区切りだけ残す */
 .list { padding: 0 2px; }
