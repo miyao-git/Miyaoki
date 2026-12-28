@@ -193,6 +193,10 @@ button.busy::after {
 .filter-tabs.has-ind { position: relative; --wc: var(--accent); }   /* 默认色放容器继承，ボタン自身の --wc（wtabs の各色）が優先される */
 .filter-tabs.has-ind button { position: relative; overflow: hidden; }
 .ht-fill { position: absolute; top: 0; bottom: 0; width: 0; z-index: 0; }
+/* 着色片的先端恒定为半圆：本体角丸在片宽<高さのとき半径が潰れて直線になるため、先端中央に固定サイズ（幅=高さ）の半円キャップを重ねる。キャップ側は data-cap（l/r）で切替 */
+.ht-fill::after { content: ''; position: absolute; top: 0; bottom: 0; aspect-ratio: 1 / 1; background-color: inherit; }
+.ht-fill[data-cap="r"]::after { left: 100%; transform: translateX(-50%); border-radius: 0 999px 999px 0; }
+.ht-fill[data-cap="l"]::after { right: 100%; transform: translateX(50%); border-radius: 999px 0 0 999px; }
 .ht-label { position: relative; z-index: 1; }
 /* 一覧の分页：当前页と邻页を横に並べて跟手させる外枠 */
 .pager { position: relative; overflow: hidden; }

@@ -49,19 +49,21 @@ function paintTabFills(p, curKind, tgtKind, step) {
       b.style.background = baseBg;   // 浅い底色に戻し、その上に強い色の fill を残す（退色が見える）
       if (f) {
         f.style.background = fillBg;
-        if (step > 0) { f.style.left = 'auto'; f.style.right = '0'; f.style.width = ((1 - p) * 100) + '%'; f.style.borderRadius = '999px 0 0 999px'; }
-        else { f.style.right = 'auto'; f.style.left = '0'; f.style.width = ((1 - p) * 100) + '%'; f.style.borderRadius = '0 999px 999px 0'; }
+        f.style.borderRadius = '0';   // 先端の丸みは ::after キャップ側（本体の角丸は幅で半径が潰れる）
+        if (step > 0) { f.style.left = 'auto'; f.style.right = '0'; f.style.width = ((1 - p) * 100) + '%'; f.dataset.cap = 'l'; }
+        else { f.style.right = 'auto'; f.style.left = '0'; f.style.width = ((1 - p) * 100) + '%'; f.dataset.cap = 'r'; }
       }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 78%, var(--fg))';
     } else if (k === tgtKind) {
       b.style.background = baseBg;
       if (f) {
         f.style.background = fillBg;
-        if (step > 0) { f.style.right = 'auto'; f.style.left = '0'; f.style.width = (p * 100) + '%'; f.style.borderRadius = '0 999px 999px 0'; }
-        else { f.style.left = 'auto'; f.style.right = '0'; f.style.width = (p * 100) + '%'; f.style.borderRadius = '999px 0 0 999px'; }
+        f.style.borderRadius = '0';
+        if (step > 0) { f.style.right = 'auto'; f.style.left = '0'; f.style.width = (p * 100) + '%'; f.dataset.cap = 'r'; }
+        else { f.style.left = 'auto'; f.style.right = '0'; f.style.width = (p * 100) + '%'; f.dataset.cap = 'l'; }
       }
       b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
-    } else if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; b.style.color = ''; }
+    } else if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; delete f.dataset.cap; b.style.color = ''; }
   }
 }
 function updateTabPaint() {
@@ -87,7 +89,7 @@ function clearTabPaint() {
   document.querySelectorAll('.filter-tabs.has-ind button[data-kind]').forEach(b => {
     b.style.background = ''; b.style.color = '';
     const f = b.querySelector('.ht-fill');
-    if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; }
+    if (f) { f.style.width = ''; f.style.background = ''; f.style.borderRadius = ''; f.style.left = ''; f.style.right = ''; delete f.dataset.cap; }
   });
 }
 function renderPeek(data, step) {
