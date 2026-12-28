@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v152';
+const APP_VERSION = 'v153';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -267,8 +267,8 @@ function ensureDbgOverlay() {
 setInterval(() => { if (debugOn() && !document.getElementById('dbg-live')) ensureDbgOverlay(); }, 1000);
 
 /* ---------- 视图切换：学习页锁住整页滚动，其余页面正常滚动 ---------- */
-function setMode(study) {
-  app.className = study ? 'study' : '';
+function setMode(study, subshell) {
+  app.className = study ? 'study' : (subshell ? 'subshell' : '');
   document.documentElement.classList.toggle('studymode', study);
   document.body.classList.toggle('studymode', study);
   if (!study) app.onclick = null;   // 学习页的「点空白披露」不能带到别的页面
@@ -405,18 +405,18 @@ let actObserver = null, actLoading = false;
 
 async function viewActivity() {
   S.view = 'activity';
-  setMode(false);
+  setMode(false, true);
   if (actObserver) { actObserver.disconnect(); actObserver = null; }
   // 先進骨架ページ（首页下方不再显示转圈），數據回来再填时间线
   const skel = `<div class="set-skel" aria-hidden="true"><div class="skel"></div><div class="skel short"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div></div><div class="pageload"><i class="spin"></i></div>`;
-  app.innerHTML = `${subTopbar('学習記録')}${skel}`;
+  app.innerHTML = `${subTopbar('学習記録')}<div class="subscroll">${skel}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   playEnter('fwd');
   let r;
   try { r = await api('/api/activity?offset=0&limit=30'); }
   catch (e) {
     if (S.view !== 'activity') return;
-    app.innerHTML = `${subTopbar('学習記録')}<div class="empty-state">読み込みに失敗しました</div>`;
+    app.innerHTML = `${subTopbar('学習記録')}<div class="subscroll"><div class="empty-state">読み込みに失敗しました</div></div>`;
     app.querySelector('[data-go]').onclick = () => viewHome();
     return;
   }
@@ -449,8 +449,8 @@ async function viewActivity() {
   };
   app.innerHTML = `
     ${subTopbar('学習記録')}
-    <div class="dim small tl-summary">記録のある日 ${r.total} 日</div>
-    ${r.days.length ? `<div class="tl" id="tl-list">${r.days.map(itemHTML).join('')}</div>${nextOffset < r.total ? '<div id="tl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}` : '<div class="empty-state">まだ記録がありません</div>'}`;
+    <div class="subscroll"><div class="dim small tl-summary">記録のある日 ${r.total} 日</div>
+    ${r.days.length ? `<div class="tl" id="tl-list">${r.days.map(itemHTML).join('')}</div>${nextOffset < r.total ? '<div id="tl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}` : '<div class="empty-state">まだ記録がありません</div>'}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   // 下滑渐进式加载：sentinel 接近视口时拉下一批追加（同単語一覧的节奏）
   const sentinel = $('#tl-sentinel');
@@ -468,7 +468,7 @@ async function viewActivity() {
         } catch {}
         finally { actLoading = false; }
       })();
-    }, { rootMargin: '800px' });
+    }, { root: sentinel.closest('.subscroll'), rootMargin: '800px' });
     actObserver.observe(sentinel);
   }
 }
@@ -1442,8 +1442,9 @@ const pendPageHTML = (items, total) => `
 
 async function viewPending(kind, append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
+  const prevSubScroll = $('.subscroll')?.scrollTop || 0;
   S.view = 'pending';
-  setMode(false);
+  setMode(false, true);
   S.pendingKind = kind;
   if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
   const r = preset || await api(`/api/pending?kind=${kind}&limit=60&offset=${S.pendItems.length}`);
@@ -1458,11 +1459,11 @@ async function viewPending(kind, append, preset) {
     </div>
     </div>
     </div>
-    <div class="pager"><div class="pager-strip" id="pager-strip">
+    <div class="subscroll"><div class="pager"><div class="pager-strip" id="pager-strip">
       <div class="pager-page" id="pager-cur">${pendPageHTML(S.pendItems, r.total)}</div>
       <div class="pager-page pager-peek" id="pager-peek" hidden></div>
     </div></div>
-    ${S.pendItems.length < r.total ? '<div id="pend-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}`;
+    ${S.pendItems.length < r.total ? '<div id="pend-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => viewPending(b.dataset.kind)));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
@@ -1479,11 +1480,12 @@ async function viewPending(kind, append, preset) {
         pendLoading = true;
         viewPending(kind, true).catch(() => {}).finally(() => { pendLoading = false; });
       }
-    }, { rootMargin: '800px' });
+    }, { root: sentinel.closest('.subscroll'), rootMargin: '800px' });
     pendObserver.observe(sentinel);
   }
   const ptabs = $('.filter-tabs.has-ind');
   if (ptabs) ptabs.scrollLeft = prevTabScroll;
+  if (append) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
   playEnter('fwd');
 }
 
@@ -1550,8 +1552,9 @@ const wordPageHTML = (items, total) => `
 
 async function viewWords(append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
+  const prevSubScroll = $('.subscroll')?.scrollTop || 0;
   S.view = 'words';
-  setMode(false);
+  setMode(false, true);
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
   const keepFocus = document.activeElement && document.activeElement.id === 'wq';
   const offset = append ? S.witems.length : 0;
@@ -1566,11 +1569,11 @@ async function viewWords(append, preset) {
       `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}"><span class="ht-fill" aria-hidden="true"></span><span class="ht-label">${label}<span class="dim">${r.counts[k]}</span></span></button>`).join('')}</div>
     </div>
     </div>
-    <div class="pager"><div class="pager-strip" id="pager-strip">
+    <div class="subscroll"><div class="pager"><div class="pager-strip" id="pager-strip">
       <div class="pager-page" id="pager-cur">${wordPageHTML(S.witems, r.total)}</div>
       <div class="pager-page pager-peek" id="pager-peek" hidden></div>
     </div></div>
-    ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}`;
+    ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}</div>`;
 
   app.querySelector('[data-go]').onclick = () => viewHome();
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.wkind = b.dataset.kind; viewWords(); });
@@ -1585,7 +1588,7 @@ async function viewWords(append, preset) {
         wlLoading = true;
         viewWords(true).catch(() => {}).finally(() => { wlLoading = false; });
       }
-    }, { rootMargin: '800px' });
+    }, { root: sentinel.closest('.subscroll'), rootMargin: '800px' });
     wlObserver.observe(sentinel);
   }
   const input = $('#wq');
@@ -1613,6 +1616,7 @@ async function viewWords(append, preset) {
   // 筛选重绘后保持选中项可见；只滚 chip 列，不带动页面或垂直位置。
   const tabs = $('.filter-tabs', app), selected = $('.filter-tabs button.on', app);
   if (tabs) tabs.scrollLeft = prevTabScroll;   // 着色が戻った瞬間に整行が跳ばないよう、先に旧位置へ戻す
+  if (append) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
   if (tabs && selected) {
     const tr = tabs.getBoundingClientRect(), br = selected.getBoundingClientRect();
     if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
@@ -1989,15 +1993,15 @@ document.addEventListener('touchcancel', () => sheetDragEnd(false), { passive: t
 /* ---------- 設定 ---------- */
 async function viewSettings() {
   S.view = 'settings';
-  setMode(false);
+  setMode(false, true);
   // 先描骨架進設定ページ（首页下方不再显示转圈），データが来たら実内容に差し替える
   app.innerHTML = `
     ${subTopbar('設定')}
-    <div class="set-skel" aria-hidden="true">
+    <div class="subscroll"><div class="set-skel" aria-hidden="true">
       <div class="skel skel-title"></div><div class="skel"></div><div class="skel"></div><div class="skel short"></div>
       <div class="skel skel-title"></div><div class="skel"></div><div class="skel short"></div>
     </div>
-    <div class="pageload"><i class="spin"></i></div>`;
+    <div class="pageload"><i class="spin"></i></div></div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   playEnter('fwd');
   const [home, pushCfg] = await Promise.all([
@@ -2024,7 +2028,7 @@ async function viewSettings() {
     `<option value="${h}"${h === s.day_start_hour ? ' selected' : ''}>${h}時</option>`).join('');
   app.innerHTML = `
     ${subTopbar('設定')}
-    <section class="set-group">
+    <div class="subscroll"><section class="set-group">
       <h2 class="set-title">テーマカラー</h2>
       <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<span class="theme-item${(s.theme || '') === v ? ' on' : ''}"><button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>${n}</span>`).join('')}</div>
     </section>
@@ -2062,7 +2066,7 @@ async function viewSettings() {
       <div class="dim small set-help">この時間より前に学習した分は前日扱いになります。</div>
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
-    <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div>`;
+    <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
   $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
     const body = {};

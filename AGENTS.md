@@ -153,6 +153,9 @@ open_jtalk 路径在 `tools/common.py` 按环境自动识别（Mac 的 brew 或 
    离底边 42pt。
 5. **学习页是「应用外壳」结构**：顶栏 / 评分栏是 flex 定高项，中间 `.scroller` 独立滚动。
    不要改回 `position: fixed`（iOS 页面不足一屏时贴的是布局视口底部）或 `sticky` 套 flex（WebKit 不稳）。
+   子页面（単語一覧/補充待ち/設定/学習記録）同理用 `#app.subshell` + `.subscroll` 外壳、顶栏 static：
+   sticky 在 iOS 滚动时会漂移十几 px（2026-12 真机实测），不要加回。窗口滚动位置改为 `.subscroll.scrollTop`，
+   追加加载全量重绘时要捕获并恢复（`prevSubScroll`），sentinel 的 IO root 设为 `.subscroll`。
 6. **例句匹配必须带假名读音**：Tatoeba 里很多词只写假名（切っ掛け 0 句，きっかけ 24 句）。
    候选表记 = 书签表记 + 词典条目全部表记 + 假名读音；假名形式的左边界要放行助词、挡住汉字。
    名词若是五段动词派生形（戸惑い←戸惑う）且词典里确有该动词，补动词活用匹配；>60 字条目
