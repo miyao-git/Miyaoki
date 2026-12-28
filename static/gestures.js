@@ -26,6 +26,7 @@ function wireSubScroll() {
     if (!head) return;
     const dy = y - lastY; lastY = y;
     if (Math.abs(dy) < 0.5) return;
+    if (document.body.classList.contains('swiping')) return;   // 横滑中（跟手〜落地等待）冻结搜索框显隐：纵漂/惯性滚动不应翻转它（落地保留的是手势开始时的状态）
     const dir = dy > 0 ? 1 : -1;
     if (dir !== lastDir) { lastDir = dir; accum = 0; }
     accum += Math.abs(dy);
