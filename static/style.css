@@ -459,11 +459,15 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 #app.subshell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: 14px; padding-bottom: 0; padding-inline: 0; }
 html.standalone #app.subshell { height: 100vh; }
 #app.subshell .wl-fixed { position: relative; top: auto; flex: none; }
+#app.subshell .wl-fixed .topbar::before { bottom: 0; }   /* 一覧のぼかしは筛選胶囊から始める：頂欄の帯は検索欄に被せない */
+.wl-fixed .wl-head { z-index: 11; }   /* 検索欄・胶囊は頂欄のぼかし層より上 */
+.pop-layer.pop-sub .wl-fixed .topbar::before { bottom: 0; }
+.pop-layer.pop-sub .wl-head { z-index: 11; }
 #app.subshell .topbar { position: relative; top: auto; flex: none; padding-inline: 14px; }
 #app.subshell .wl-head { padding-inline: 14px; }
 #app.subshell .wl-head::before { bottom: -52px; }
 .pop-layer.pop-sub .wl-head::before { bottom: -52px; }   /* 一覧のぼかし帯を滚动區の上端にも被せる */
-.subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -52px; padding-top: 52px; padding-inline: 14px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+.subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -52px; padding-top: 52px; padding-inline: 14px; padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
 #app.at-top .topbar::before, #app.at-top .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 先頭ではぼかしを効かせない */
 .wl-head .search { overflow: hidden; max-height: 60px; transition: max-height .25s ease, margin .25s ease, opacity .25s ease; }
 .wl-head.search-hidden .search { max-height: 0; margin-bottom: 0; opacity: 0; }

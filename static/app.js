@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v156';
+const APP_VERSION = 'v157';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -1445,13 +1445,13 @@ const pendPageHTML = (items, total) => `
 async function viewPending(kind, append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   const prevSubScroll = $('.subscroll')?.scrollTop || 0;
-  S.view = 'pending';
-  setMode(false, true);
+  S.view = 'pending';   // 外壳クラスは描画直前まで付けない（取得中のホームが flex 化して放大して見えるため）
   S.pendingKind = kind;
   if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
   const r = preset || await api(`/api/pending?kind=${kind}&limit=60&offset=${S.pendItems.length}`);
   if (S.view !== 'pending') return;   // 加载中に戻った場合は描き直さない
   S.pendItems = append ? S.pendItems.concat(r.items) : r.items;
+  setMode(false, true);
   app.innerHTML = `
     <div class="wl-fixed">${subTopbar('補充待ち')}
     <div class="wl-head">
@@ -1556,14 +1556,14 @@ const wordPageHTML = (items, total) => `
 async function viewWords(append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   const prevSubScroll = $('.subscroll')?.scrollTop || 0;
-  S.view = 'words';
-  setMode(false, true);
+  S.view = 'words';   // 外壳クラスは描画直前まで付けない（取得中のホームが flex 化して放大して見えるため）
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
   const keepFocus = document.activeElement && document.activeElement.id === 'wq';
   const offset = append ? S.witems.length : 0;
   const r = preset || await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
   if (!append && S.view !== 'words') return;   // 初回加载中に戻った場合は描き直さない（追加読み込みは現ビュー前提）
   S.witems = append ? S.witems.concat(r.items) : r.items;
+  setMode(false, true);
   app.innerHTML = `
     <div class="wl-fixed">${subTopbar('単語一覧')}
     <div class="wl-head has-search">
