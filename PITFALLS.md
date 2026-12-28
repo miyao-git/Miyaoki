@@ -70,6 +70,9 @@
   - 横滑落地必须保留纵向位置与搜索框隐藏态：落地重绘若回顶部且搜索框展开，头部变高+位置跳变=卡顿一下。
     `finishFilterSwipe` 落地前置 `S.keepScrollNext`，`viewWords`/`viewPending` 消费后恢复 `scrollTop`，
     单語一覧同时把旧 `search-hidden` 带进新 DOM（点页签路径不置位、仍回顶部）。
+  - 各筛选页签的纵向位置要按 kind 记忆（A 滚到中段滑到 B、再滑回 A 应回中段）：切换入口把当前页
+    `scrollTop` 存 `scrollByKind`（以实际渲染的 kind 为准、从别页进入时不存），落地/点页签回切时恢复；
+    目标页签无记录时横滑落地仍用当前页位置对齐 peek。搜索打字重绘不恢复、回顶部。
   - 全量重绘会清掉新 DOM 的 `scrollLeft`/`scrollTop`：渲染前捕获 `prevTabScroll`/`prevSubScroll`，
     渲染后先恢复再做可见性检查；追加加载恢复纵向位置；sentinel 的 IntersectionObserver root 必须
     设为 `.subscroll`。

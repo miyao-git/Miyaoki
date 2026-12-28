@@ -29,8 +29,13 @@ const wordPageHTML = (items, total) => `
 async function viewWords(append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   const prevSubScroll = $('.subscroll')?.scrollTop || 0;
+  const byKind = S.scrollByKind || (S.scrollByKind = {});
+  if (!append && S.view === 'words' && S.wRenderedKind) byKind[S.wRenderedKind] = prevSubScroll;   // 切走时记下本页位置，回切时恢复
   const keepScroll = append || !!S.keepScrollNext; S.keepScrollNext = false;   // 横滑落地：位置与搜索框隐藏态一起带过去，落地不跳
-  const prevSearchHidden = keepScroll && prevSubScroll > 8 && $('.wl-head.has-search')?.classList.contains('search-hidden');
+  const restoreClick = !!S.restoreScrollNext; S.restoreScrollNext = false;   // 点页签回切同样恢复（搜索重绘不置位、仍回顶部）
+  const targetSaved = !append ? byKind[S.wkind] : undefined;
+  const restoreY = append ? prevSubScroll : keepScroll ? (targetSaved ?? prevSubScroll) : restoreClick ? (targetSaved ?? 0) : 0;
+  const prevSearchHidden = restoreY > 8 && ($('.wl-head.has-search')?.classList.contains('search-hidden') || targetSaved != null);
   S.view = 'words';   // 外壳クラスは描画直前まで付けない（取得中のホームが flex 化して放大して見えるため）
   if (S.wq === undefined) { S.wq = ''; S.wkind = 'all'; S.witems = []; }
   const keepFocus = document.activeElement && document.activeElement.id === 'wq';
@@ -38,6 +43,7 @@ async function viewWords(append, preset) {
   const r = preset || await api(`/api/words?q=${encodeURIComponent(S.wq)}&kind=${S.wkind}&limit=50&offset=${offset}`);
   if (!append && S.view !== 'words') return;   // 初回加载中に戻った場合は描き直さない（追加読み込みは現ビュー前提）
   S.witems = append ? S.witems.concat(r.items) : r.items;
+  S.wRenderedKind = S.wkind;
   setMode(false, true);
   app.innerHTML = `
     <div class="wl-fixed">${subTopbar('単語一覧')}
@@ -54,7 +60,7 @@ async function viewWords(append, preset) {
     ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}</div>`;
 
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
-  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.wkind = b.dataset.kind; viewWords(); });
+  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.wkind = b.dataset.kind; S.restoreScrollNext = true; viewWords(); });
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play); });
   app.querySelectorAll('.wl').forEach(row => row.onclick = () => { if (S.swiped) return; openWord(row.dataset.id); });
   // 渐进式加载：sentinel 接近视口时自动拉下一页（rootMargin 提前量让加载在滚到前完成，不出按钮）
@@ -94,7 +100,7 @@ async function viewWords(append, preset) {
   // 筛选重绘后保持选中项可见；只滚 chip 列，不带动页面或垂直位置。
   const tabs = $('.filter-tabs', app), selected = $('.filter-tabs button.on', app);
   if (tabs) tabs.scrollLeft = prevTabScroll;   // 着色が戻った瞬間に整行が跳ばないよう、先に旧位置へ戻す
-  if (keepScroll) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
+  if (restoreY) { const sc = $('.subscroll'); if (sc) sc.scrollTop = restoreY; }
   wireSubScroll();
   if (tabs && selected) {
     const tr = tabs.getBoundingClientRect(), br = selected.getBoundingClientRect();

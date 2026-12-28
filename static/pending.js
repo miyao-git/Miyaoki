@@ -18,7 +18,12 @@ const pendPageHTML = (items, total) => `
 async function viewPending(kind, append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   const prevSubScroll = $('.subscroll')?.scrollTop || 0;
+  const byKind = S.pendScrollByKind || (S.pendScrollByKind = {});
+  if (!append && S.view === 'pending' && S.pendRenderedKind) byKind[S.pendRenderedKind] = prevSubScroll;
   const keepScroll = append || !!S.keepScrollNext; S.keepScrollNext = false;   // 横滑落地保留纵向位置（同単語一覧）
+  const restoreClick = !!S.restoreScrollNext; S.restoreScrollNext = false;
+  const targetSaved = !append ? byKind[kind] : undefined;
+  const restoreY = append ? prevSubScroll : keepScroll ? (targetSaved ?? prevSubScroll) : restoreClick ? (targetSaved ?? 0) : 0;
   S.view = 'pending';   // 外壳クラスは描画直前まで付けない（取得中のホームが flex 化して放大して見えるため）
   S.pendingKind = kind;
   if (!append) { S.pendItems = []; if (pendObserver) { pendObserver.disconnect(); pendObserver = null; } }
@@ -30,6 +35,7 @@ async function viewPending(kind, append, preset) {
     if (r.total === 0 && r.counts && r.counts[other] > 0) return viewPending(other);
   }
   S.pendItems = append ? S.pendItems.concat(r.items) : r.items;
+  S.pendRenderedKind = kind;
   setMode(false, true);
   app.innerHTML = `
     <div class="wl-fixed">${subTopbar('補充待ち')}
@@ -46,7 +52,7 @@ async function viewPending(kind, append, preset) {
     </div></div>
     ${S.pendItems.length < r.total ? '<div id="pend-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}</div>`;
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
-  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => viewPending(b.dataset.kind)));
+  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => { S.restoreScrollNext = true; return viewPending(b.dataset.kind); }));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play));
   app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (S.swiped) return; openWord(b.dataset.open); });
   app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
@@ -66,7 +72,7 @@ async function viewPending(kind, append, preset) {
   }
   const ptabs = $('.filter-tabs.has-ind');
   if (ptabs) ptabs.scrollLeft = prevTabScroll;
-  if (keepScroll) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
+  if (restoreY) { const sc = $('.subscroll'); if (sc) sc.scrollTop = restoreY; }
   wireSubScroll();
   playEnter('fwd');
 }
