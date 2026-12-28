@@ -120,6 +120,11 @@ button:disabled { opacity: .5; }
 .pop-layer.pop-study .pop-inner { display: flex; flex-direction: column; height: 100vh; padding: calc(14px + var(--sat)) 0 0; }
 .pop-layer.pop-study .topbar { position: relative; top: auto; flex: none; --tfade: 40px; --sext: 0px; margin-bottom: calc(-1 * var(--tfade)); padding-inline: 16px; }
 .pop-layer.pop-study .scroller { overflow: hidden; }
+.pop-layer.pop-sub .pop-inner { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: 14px 14px 0; }
+.pop-layer.pop-sub .wl-fixed { position: relative; top: auto; flex: none; }
+.pop-layer.pop-sub .topbar { position: relative; top: auto; flex: none; }
+.pop-layer.pop-sub .subscroll { overflow: hidden; }
+.pop-layer .topbar::before, .pop-layer .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 快照層内のぼかし再計算がアニメを重くする */
 /* 右滑返回时垫在下层的主页：固定全屏、不可交互，露出部分就是主页本身 */
 .pop-bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: var(--bg); will-change: transform; }
 @media (prefers-reduced-motion: reduce) {
@@ -294,7 +299,7 @@ a { color: var(--accent); }
    多伸一个安全区高度（--sext）盖满到屏幕顶端，不盖条带的页面把 --sext 清零。 */
 .topbar {
   position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10;
-  --tfade: 32px;
+  --tfade: 52px;
   --sext: var(--sat);
   display: flex; align-items: center; gap: 10px;
   padding: 8px 0 var(--tfade);
@@ -455,10 +460,14 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 html.standalone #app.subshell { height: 100vh; }
 #app.subshell .wl-fixed { position: relative; top: auto; flex: none; }
 #app.subshell .topbar { position: relative; top: auto; flex: none; }
-#app.subshell .wl-head::before { bottom: -32px; }   /* 一覧のぼかし帯を滚动區の上端にも被せる */
-.subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -32px; padding-top: 32px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+#app.subshell .wl-head::before { bottom: -52px; }
+.pop-layer.pop-sub .wl-head::before { bottom: -52px; }   /* 一覧のぼかし帯を滚动區の上端にも被せる */
+.subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -52px; padding-top: 52px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+#app.at-top .topbar::before, #app.at-top .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 先頭ではぼかしを効かせない */
+.wl-head .search { overflow: hidden; max-height: 60px; transition: max-height .25s ease, margin .25s ease, opacity .25s ease; }
+.wl-head.search-hidden .search { max-height: 0; margin-bottom: 0; opacity: 0; }
 .wl-head { position: relative; margin-top: -16px; padding-top: 6px; }
-.wl-head::before { content: ''; position: absolute; inset: -32px 0 0; z-index: -1; background: linear-gradient(to bottom, var(--bg) 0, var(--bg) 62%, var(--bg-glass) 86%, transparent 100%); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); -webkit-mask-image: linear-gradient(to bottom, black 0, black 84%, transparent 100%); mask-image: linear-gradient(to bottom, black 0, black 84%, transparent 100%); }   /* 上方32pxは顶栏渐变帯の被せ、模糊は筛选条の中下から */
+.wl-head::before { content: ''; position: absolute; inset: -52px 0 0; z-index: -1; background: linear-gradient(to bottom, var(--bg) 0, var(--bg) 54%, var(--bg-glass) 84%, transparent 100%); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); -webkit-mask-image: linear-gradient(to bottom, black 0, black 78%, transparent 100%); mask-image: linear-gradient(to bottom, black 0, black 78%, transparent 100%); }   /* 上方32pxは顶栏渐变帯の被せ、模糊は筛选条の中下から */
 body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 分页スライド中はぼかし再計算を止める */
 .wl { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .wl:last-child { border-bottom: none; }

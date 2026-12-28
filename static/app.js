@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 // 改前端代码时 +1：index.html 里的资源地址和 service worker 注册地址都带版本号，
 // 手机上不会拿到缓存里的旧文件。设置页和调试面板会显示它。
-const APP_VERSION = 'v153';
+const APP_VERSION = 'v155';
 const S = { view: 'home', cards: [], i: 0, layer: 0, t0: 0, pendingKind: 'no_dict', homeHTML: '', skipped: new Set(), undoing: false };
 const SESSION_KEY = 'mk_session_v1';   // 学習セットの途中状態（続きから用、localStorage）
 let swipingBack = false;   // 子页面右滑返回中（见 swipeBackHome）
@@ -295,16 +295,17 @@ function snapshotLayer() {
   inner.className = 'pop-inner';
   const r = app.getBoundingClientRect();
   const isStudy = app.classList.contains('study');
-  const scroller = app.querySelector('.scroller');
+  const isSub = app.classList.contains('subshell');
+  const scroller = app.querySelector('.scroller, .subscroll');
   const scTop = scroller ? scroller.scrollTop : 0;
   inner.style.marginTop = `${r.top + window.scrollY}px`;
   inner.style.transform = `translateY(${-window.scrollY}px)`;
   inner.append(...app.childNodes);   // 現在のページの中身を層へ移す（#app 自体は空になる）
-  if (isStudy) {
-    // 学習ページは外殻（flex列＋100vh）が無いと層の中で崩れるため専用クラスで再現し、
-    // スクロール位置も .scroller のものを移し替える。
-    layer.classList.add('pop-study');
-    const moved = inner.querySelector('.scroller');
+  if (isStudy) layer.classList.add('pop-study');
+  if (isSub) layer.classList.add('pop-sub');
+  if (isStudy || isSub) {
+    // 外殻のページは専用クラスで再現し、スクロール位置も移し替える
+    const moved = inner.querySelector('.scroller, .subscroll');
     if (moved) moved.scrollTop = scTop;
   }
   layer.append(inner);
@@ -452,6 +453,7 @@ async function viewActivity() {
     <div class="subscroll"><div class="dim small tl-summary">記録のある日 ${r.total} 日</div>
     ${r.days.length ? `<div class="tl" id="tl-list">${r.days.map(itemHTML).join('')}</div>${nextOffset < r.total ? '<div id="tl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}` : '<div class="empty-state">まだ記録がありません</div>'}</div>`;
   app.querySelector('[data-go]').onclick = () => viewHome();
+  wireSubScroll();
   // 下滑渐进式加载：sentinel 接近视口时拉下一批追加（同単語一覧的节奏）
   const sentinel = $('#tl-sentinel');
   if (sentinel) {
@@ -1486,6 +1488,7 @@ async function viewPending(kind, append, preset) {
   const ptabs = $('.filter-tabs.has-ind');
   if (ptabs) ptabs.scrollLeft = prevTabScroll;
   if (append) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
+  wireSubScroll();
   playEnter('fwd');
 }
 
@@ -1617,6 +1620,7 @@ async function viewWords(append, preset) {
   const tabs = $('.filter-tabs', app), selected = $('.filter-tabs button.on', app);
   if (tabs) tabs.scrollLeft = prevTabScroll;   // 着色が戻った瞬間に整行が跳ばないよう、先に旧位置へ戻す
   if (append) { const sc = $('.subscroll'); if (sc) sc.scrollTop = prevSubScroll; }
+  wireSubScroll();
   if (tabs && selected) {
     const tr = tabs.getBoundingClientRect(), br = selected.getBoundingClientRect();
     if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
@@ -2067,6 +2071,7 @@ async function viewSettings() {
     </section>
     <div class="s-status" id="s-status" aria-live="polite"></div>
     <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div></div>`;
+  wireSubScroll();
   app.querySelector('[data-go]').onclick = () => viewHome();
   $('#s-llm-refresh').onclick = e => act(e.currentTarget, async () => {
     const body = {};
@@ -2265,6 +2270,26 @@ function filterTarget(step) {
   return idx >= 0 ? (order[idx + step] || null) : null;
 }
 let tabFillCache = null;
+function wireSubScroll() {
+  const sc = $('.subscroll');
+  if (!sc) return;
+  let lastY = sc.scrollTop, accum = 0, lastDir = 0;
+  const onScr = () => {
+    const y = sc.scrollTop;
+    app.classList.toggle('at-top', y <= 8);
+    const head = $('.wl-head.has-search');
+    if (!head) return;
+    const dy = y - lastY; lastY = y;
+    if (Math.abs(dy) < 0.5) return;
+    const dir = dy > 0 ? 1 : -1;
+    if (dir !== lastDir) { lastDir = dir; accum = 0; }
+    accum += Math.abs(dy);
+    if (y <= 8 || (dir < 0 && accum > 30)) head.classList.remove('search-hidden');
+    else if (dir > 0 && accum > 70) head.classList.add('search-hidden');
+  };
+  sc.addEventListener('scroll', onScr, { passive: true });
+  onScr();
+}
 function paintTabFills(p, curKind, tgtKind, step) {
   // 着色は相邻辺に锚く：旧ボタンはその辺を残して退色、新ボタンはその辺から着色（間は涂らない）
   const fillBg = S.view === 'words'
@@ -2526,8 +2551,20 @@ function clearDragCover() {
   app.style.paddingBottom = dragCover.paddingBottom;
   dragCover = null;
 }
+let dragScTop = 0;
+function undragSubScroll() {
+  document.body.classList.remove('dragback');
+  const sc = document.querySelector('.subscroll');
+  if (sc) { sc.style.transform = ''; sc.style.overflow = ''; sc.scrollTop = dragScTop; }
+}
 function dragStyles(x, w) {
   const p = w ? x / w : 0;
+  if (!document.body.classList.contains('dragback')) {
+    // 縁ドラッグ中は .subscroll を溢出可視にし全体を上へずらす（transform 配下の滚动區は下部が白抜けるため）
+    document.body.classList.add('dragback');
+    const sc = document.querySelector('.subscroll');
+    if (sc) { dragScTop = sc.scrollTop; sc.style.overflow = 'visible'; sc.style.transform = `translateY(${-dragScTop}px)`; }
+  }
   applyDragCover();
   showHomeBehind();
   if (bgLayer) bgLayer.style.transform = `translateX(${-24 * (1 - p)}px)`;   // 下層の軽い視差
@@ -2553,7 +2590,7 @@ function resetAppDrag() {
   const bg = app.style.background;
   clearDragStyles();
   app.style.background = bg;   // 回弹动画期间保持上层不透明（动画结束再清），否则下层主页会从上层透出来
-  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; hideHomeBehind(); clearDragCover(); } }, 300);
+  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; undragSubScroll(); hideHomeBehind(); clearDragCover(); } }, 300);
 }
 function snapFollowBack(touch) {
   // 分页条回弹（过冲）＋着色退回原ボタン；端では目標が無くても着色だけ戻す
@@ -2589,6 +2626,7 @@ function swipeBackHome() {
   app.style.opacity = '0';
   setTimeout(() => {
     app.style.transition = '';
+    undragSubScroll();
     clearDragStyles();
     clearDragCover();
     app.style.opacity = '0';   // viewHome 末尾で戻る入場と一緒に復帰させる
