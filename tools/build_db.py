@@ -126,7 +126,8 @@ def word_row(b, forms, reading, has_kanji, d, am, ex, audio, now):
     """书签行 + 词典/例句/音频元数据 -> words 表的一行（UPDATE_COLS/INSERT_COLS 的值）。"""
     # 汉字だけの見出し（アプリ内追加した詞など）は norm_headline の reading が漢字のままになるため、
     # open_jtalk の朗読テキスト（仮名）があればそちらを読みにする
-    if am.get("text") and any('\u4e00' <= ch <= '\u9fff' for ch in reading):
+    if am.get("text") and any('\u4e00' <= ch <= '\u9fff' for ch in reading) \
+            and not any('\u4e00' <= ch <= '\u9fff' for ch in am["text"]):
         reading = am["text"]
     return {
         "identifier": b["identifier"],
