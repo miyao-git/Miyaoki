@@ -42,6 +42,7 @@ function wireSubScroll() {
   let lastY = sc.scrollTop, accum = 0, lastDir = 0;
   const onScr = () => {
     const y = sc.scrollTop;
+    if (document.body.classList.contains('swiping')) syncPeekY();   // 跟手期间竖漂时同步偏移 peek（须在 head 判空前：補充待ち没有搜索栏）
     const head = $('.wl-head.has-search');
     if (!head) return;
     const dy = y - lastY; lastY = y;
@@ -116,16 +117,24 @@ function renderPeek(data, step, kind) {
   peek.style.left = step > 0 ? '100%' : '-100%';
   peek.innerHTML = S.view === 'words' ? wordPageHTML(data.items, data.total) : pendPageHTML(data.items, data.total);
   peek.hidden = false;
-  // peek 按目标页签记着的位置显示（纵向偏移到目标位置）：跟手阶段看到的切片与落地恢复位置一致，不先重置再跳回
-  const saved = kind ? ((S.view === 'words' ? S.scrollByKind : S.pendScrollByKind)?.[kind] ?? 0) : undefined;   // 没访问过的目标页落顶部（0），与落地恢复一致
-  const curY = $('.subscroll')?.scrollTop || 0;
-  peek.style.transform = saved != null && curY !== saved ? `translateY(${curY - saved}px)` : '';
+  peek.dataset.savedKind = kind || '';
+  syncPeekY();   // 按目标页签记着的位置纵向偏移（没访问过按顶部 0）：跟手切片与落地恢复位置一致
   // 当前页短而邻页长时，strip 高度（当前页）会把绝对定位的 peek 裁掉（.pager overflow:hidden），落地重渲染时余下条目才长出来闪一下：撑到两页最大高度，回弹时清掉
   const strip = $('#pager-strip');
   if (strip) {
     const h = Math.max(strip.querySelector('#pager-cur')?.offsetHeight || 0, peek.scrollHeight || 0);
     if (h) strip.style.height = `${h}px`;
   }
+}
+/* peek 的纵向偏移必须跟随实时 scrollTop，而不是渲染时算一次：横滑跟手时手指横移不可避免带竖向漂移，
+   .subscroll 会跟着竖滚 Δ，固定 transform 的 peek 就相对屏幕多偏 Δ（顶部内容被推到筛选条下藏起来），
+   松手重渲染时再跳回来——「先隐藏再出现」的闪动。无进度页以前没有这个偏移、与当前页同滚所以不闪。 */
+function syncPeekY() {
+  const peek = $('#pager-peek');
+  if (!peek || peek.hidden || !peek.dataset.savedKind) return;
+  const saved = (S.view === 'words' ? S.scrollByKind : S.pendScrollByKind)?.[peek.dataset.savedKind] ?? 0;
+  const curY = $('.subscroll')?.scrollTop || 0;
+  peek.style.transform = curY !== saved ? `translateY(${curY - saved}px)` : '';
 }
 function startPeekPrefetch() {
   const touch = sw;
@@ -209,6 +218,7 @@ app.addEventListener('touchmove', e => {
       if (!sw.peekPromise || sw.peekKind !== filterTarget(sw.dx < 0 ? 1 : -1)) startPeekPrefetch();
       strip.style.transition = 'none';
       strip.style.transform = `translate3d(${sw.dx}px,0,0)`;
+      syncPeekY();   // 本次横移可能已带起竖滚（scroll 事件还没到时先同步）
       sw.following = true;
       document.body.classList.add('swiping');   // 滑り中は背景ぼかしを止める（每帧の再ぼかしが卡の主因）
       updateTabPaint();
