@@ -10,9 +10,10 @@
 ![首页、单词一览、单词详情](images/overview.png)
 
 <table>
+<colgroup><col width="50%"><col width="50%"></colgroup>
 <tr>
-<td align="center"><img src="images/study.gif" width="360" alt="背词页五层逐层开示"><br>背词页逐层开示：問題（题干） → 表記（表記与读音） → 例文 → 日本語の意味 → 中国語の意味</td>
-<td align="center"><img src="images/ai-fix.gif" width="360" alt="AI 页调用工具修正例句"><br>AI 页调用工具修正例句：考え中（思考） → 例文を削除 → 例文を追加 → 音声生成 → 回复</td>
+<td align="center"><img src="images/study.gif" width="360" height="779" alt="背词页五层逐层开示"><br>背词页逐层开示：問題（题干） → 表記（表記与读音） → 例文 → 日本語の意味 → 中国語の意味</td>
+<td align="center"><img src="images/ai-fix.gif" width="360" height="779" alt="AI 页调用工具修正例句"><br>AI 页调用工具修正例句：考え中（思考） → 例文を削除 → 例文を追加 → 音声を生成しました → 回复</td>
 </tr>
 </table>
 
