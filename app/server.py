@@ -10,6 +10,8 @@ import json
 import os
 import random
 import re
+import shlex
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -209,6 +211,18 @@ def hint_text(examples, reading):
     return ja[:s] + reading + ja[t:]
 
 
+def audio_url(path):
+    """音频 URL 带文件 mtime：读音改过之后同名 mp3 内容变了，加了参数才不会被浏览器
+    或已预取的 Audio 元素拿旧缓存（重新播放还是旧读音）。"""
+    if not path:
+        return None
+    rel = path[len("audio/"):] if path.startswith("audio/") else path
+    try:
+        return f"{path}?t={int(os.stat(os.path.join(AUDIO, rel)).st_mtime)}"
+    except OSError:
+        return path
+
+
 def example_audio(e):
     """例句音频路径：行例句构建时已挂 audio；手工例句没有该字段，按文本哈希键
     找 examples_edge 文件（edge 后台生成），不存在就不给路径，避免前端播 404。"""
@@ -230,6 +244,8 @@ def card_payload(row, mode, last_mode=None, hint=False):
     alt = [a for a in (alt or []) if a.get("r") and not re.search(r"[\u3400-\u9fff]", a["r"])]
     forms = jload(row["forms"], []) if "forms" in row.keys() else []   # 同読みの異表記一覧（查词の軽量クエリでは取らない）
 
+    alt = [{**a, "audio": audio_url(a["audio"])} if a.get("audio") else a for a in alt]
+
     return {
         "identifier": row["identifier"],
         "headline": row["headline"],
@@ -239,7 +255,7 @@ def card_payload(row, mode, last_mode=None, hint=False):
         "forms": forms or [],
         "ruby": jload(row["ruby"], []),
         "has_kanji": bool(row["has_kanji"]),
-        "audio": row["audio"],
+        "audio": audio_url(row["audio"]),
         "examples": [{"ja": e["ja"], "audio": example_audio(e), "matched": e.get("matched")} for e in examples],
         "jpn_defs": jpn_defs,
         "senses": senses,
@@ -891,14 +907,38 @@ def ask_context(con, ident):
     return ctx
 
 
+EDGE_SYNC_TIMEOUT = 25
+
+
+def ensure_audio(ident):
+    """改读音/加例句后同步补 edge 音频再挂回路径（VPS 装了 edge-tts 才有效；
+    Mac 本地没有就等下一次推送构建）。同步跑完才返回动作结果，回到卡片时新音频已经在，
+    不用等后台。超时或起不来时退回后台补，不把请求吊死。"""
+    if importlib.util.find_spec("edge_tts") is None:
+        return
+    q = shlex.quote
+    script = (f"{q(sys.executable)} tools/build_audio_edge.py --what all --db {q(DB)} "
+              f"--out-dir {q(AUDIO)} --only {q(ident)} && "
+              f"{q(sys.executable)} tools/overrides.py --reapply --db {q(DB)} --audio-dir {q(AUDIO)}")
+    # 输出落盘（以前是 DEVNULL，生成失败没人看得见，表现就是「文本加上了声音没有」）
+    os.makedirs(os.path.join(ROOT, "data", "logs"), exist_ok=True)
+    with open(os.path.join(ROOT, "data", "logs", "edgebuild.log"), "ab") as log:
+        p = subprocess.Popen(["bash", "-c", script], cwd=ROOT, stdout=log, stderr=log,
+                             start_new_session=True)
+        try:
+            p.wait(timeout=EDGE_SYNC_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            log.write(f"!!! {ident} 同步生成音频超时（{EDGE_SYNC_TIMEOUT}s），转后台重试\n".encode())
+            spawn_audio_build()
+
+
 def spawn_audio_build():
-    """改了读音后后台补 edge 音频再挂回路径（VPS 装了 edge-tts 才有效；
-    Mac 本地没有就等下一次推送构建）。跑在另一个会话里，不占请求线程。"""
+    """同步生成失败/超时后的兑底：后台跑完整的一轮补缺音频再挂路径。"""
     if importlib.util.find_spec("edge_tts") is None:
         return
     script = (f"{sys.executable} tools/build_audio_edge.py --what all && "
               f"{sys.executable} tools/overrides.py --reapply")
-    # 输出落盘（以前是 DEVNULL，生成失败没人看得见，表现就是「文本加上了声音没有」）
     os.makedirs(os.path.join(ROOT, "data", "logs"), exist_ok=True)
     log = open(os.path.join(ROOT, "data", "logs", "edgebuild.log"), "ab")
     subprocess.Popen(["bash", "-c", script], cwd=ROOT, start_new_session=True,
@@ -1157,7 +1197,7 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         con.commit()
         con.close()
         if audio_touched and any(r["ok"] for r in results):
-            spawn_audio_build()
+            ensure_audio(ident)
         _log_ask_turn(ident, headline, message, reply=reply, done=results, conv_id=conv_id)
     else:
         _log_ask_turn(ident, headline, message, reply=reply, conv_id=conv_id)

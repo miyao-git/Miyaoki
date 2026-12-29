@@ -172,11 +172,11 @@ def test_ask_events_actions(tmp):
     audio_dir = os.path.join(tmp, "audio")
     os.makedirs(os.path.join(audio_dir, "words_edge"), exist_ok=True)
     old_db, old_audio, old_ov, old_root = server.DB, server.AUDIO, overrides.PATH, server.ROOT
-    old_spawn = server.spawn_audio_build
+    old_ensure = server.ensure_audio
     spawned = []
     server.DB, server.AUDIO, server.ROOT = db, audio_dir, tmp
     overrides.PATH = ov_path
-    server.spawn_audio_build = lambda: spawned.append(1)
+    server.ensure_audio = lambda ident: spawned.append(ident)
     orig_stream = server.llm_client.chat_stream
 
     def ask_once(chunks, msg="测试问题"):
@@ -235,7 +235,7 @@ def test_ask_events_actions(tmp):
         con.close()
         check("组合动作部分失败：逐项 ok 标记、成功的生效",
               [r["ok"] for r in end["done"]] == [False, True]
-              and any(e["ja"] == "畑は広い。" for e in ex) and spawned == [1], (end, ex, spawned))
+              and any(e["ja"] == "畑は広い。" for e in ex) and spawned == ["w1"], (end, ex, spawned))
 
         # 5) 服务端对话 JSONL：每轮一行，含单词、问题、回复、结果/错误/原始畸形动作
         jpath = os.path.join(tmp, "data", "logs", "ask.jsonl")
@@ -253,7 +253,7 @@ def test_ask_events_actions(tmp):
     finally:
         server.DB, server.AUDIO, server.ROOT = old_db, old_audio, old_root
         overrides.PATH = old_ov
-        server.spawn_audio_build = old_spawn
+        server.ensure_audio = old_ensure
         server.llm_client.chat_stream = orig_stream
 
 
@@ -263,12 +263,12 @@ def test_ask_persistence(tmp):
     audio_dir = os.path.join(tmp, "audio-p")
     os.makedirs(os.path.join(audio_dir, "words_edge"), exist_ok=True)
     old_db, old_audio, old_root, old_ov = server.DB, server.AUDIO, server.ROOT, overrides.PATH
-    old_mig, old_cfg, old_stream, old_spawn = server._MIGRATED, server.llm_client.load_config, server.llm_client.chat_stream, server.spawn_audio_build
+    old_mig, old_cfg, old_stream, old_ensure = server._MIGRATED, server.llm_client.load_config, server.llm_client.chat_stream, server.ensure_audio
     server.DB, server.AUDIO, server.ROOT = db, audio_dir, tmp
     overrides.PATH = os.path.join(tmp, "overrides-p.json")
     server._MIGRATED = False
     server.llm_client.load_config = lambda db_path=None: {"url": "u", "key": "", "model": "m"}
-    server.spawn_audio_build = lambda: None
+    server.ensure_audio = lambda ident: None
     submitted = []
 
     def call_ask(message, conv_id=None, chunks=("回答",)):
@@ -391,7 +391,7 @@ def test_ask_persistence(tmp):
         overrides.PATH = old_ov
         server._MIGRATED = old_mig
         server.llm_client.load_config, server.llm_client.chat_stream = old_cfg, old_stream
-        server.spawn_audio_build = old_spawn
+        server.ensure_audio = old_ensure
 
 
 def test_llm_judge_schema(tmp):

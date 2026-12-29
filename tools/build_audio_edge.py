@@ -25,7 +25,7 @@ from common import APP_DB, AUDIO, jload, manual_example_key
 VOICE = "ja-JP-NanamiNeural"
 
 
-def collect(db, what, out_dir=AUDIO):
+def collect(db, what, out_dir=AUDIO, only=None):
     con = sqlite3.connect(db)
     con.row_factory = sqlite3.Row
     jobs = []
@@ -38,6 +38,9 @@ def collect(db, what, out_dir=AUDIO):
         ov_ids = set()
     where = "archived=0" + (" or identifier in (%s)" % ",".join("?" * len(ov_ids)) if ov_ids else "")
     params = (*ov_ids,) if ov_ids else ()
+    if only:
+        where = f"({where}) and identifier in ({','.join('?' * len(only))})"
+        params += tuple(only)
     if what in ("words", "all"):
         for r in con.execute(
             f"select identifier, tts_text, tts_source, primary_form, reading, alt_readings from words where {where}",
@@ -97,9 +100,11 @@ async def main():
     ap.add_argument("--concurrency", type=int, default=2)
     ap.add_argument("--delay", type=float, default=0.25, help="每次请求后的间隔（秒）")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--only", default="", help="只处理这些 identifier（逗号分隔）")
     args = ap.parse_args()
 
-    jobs = collect(args.db, args.what, args.out_dir)
+    only = [x for x in args.only.split(",") if x]
+    jobs = collect(args.db, args.what, args.out_dir, only)
     missing = []
     for sub, key, text in jobs:
         path = os.path.join(args.out_dir, sub, key + ".mp3")
