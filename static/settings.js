@@ -35,8 +35,10 @@ async function viewSettings() {
   };
   const DAY_HOURS = [22, 23, 0, 1, 2, 3, 4, 5, 6];   // 切り替わりは夜間〜早朝しか選ばせない（既定4時）
   const dayOpts = DAY_HOURS.map(h => `<option value="${h}"${h === s.day_start_hour ? ' selected' : ''}>${h}時</option>`).join('');
+  // 数値欄は type=text + inputmode：number は選択API（光標位置の設定）が使えず、タップ位置で光標が決まってしまう
+  // （右寄せの欄では大半が数字の前に来る）。桁区切りのキーボードは inputmode で出し分け、小数が必要な行だけ decimal。
   const numRow = (lab, id, val, min, max, step) => `
-      <div class="set-row"><span class="set-lab">${lab}</span><span class="set-ctlcol"><input id="${id}" class="set-input" type="number" min="${min}" max="${max}"${step ? ` step="${step}"` : ''} value="${val}"><span class="set-warn" id="${id}-warn" role="alert"></span></span></div>`;
+      <div class="set-row"><span class="set-lab">${lab}</span><span class="set-ctlcol"><input id="${id}" class="set-input" type="text" inputmode="${step ? 'decimal' : 'numeric'}" min="${min}" max="${max}"${step ? ` step="${step}"` : ''} value="${val}"><span class="set-warn" id="${id}-warn" role="alert"></span></span></div>`;
   app.innerHTML = `
     ${subTopbar('設定')}
     <div class="subscroll set-scroll"><section class="set-group">
@@ -169,6 +171,13 @@ async function viewSettings() {
   };
   app.querySelectorAll('.set-row input, .set-stacklab input').forEach(el =>
     el.addEventListener('input', () => { const w = document.getElementById(el.id + '-warn'); if (w) w.textContent = ''; }));
+  // 聚焦したら光標を既存内容の末尾へ（末尾の編集・削除がしやすい）。focus ハンドラ内ではタップの既定位置に上書きされるため、次のマクロタスクで置く。
+  app.querySelectorAll('.set-row input, .set-stacklab input').forEach(el => {
+    if (el.type === 'checkbox' || el.type === 'time') return;
+    el.addEventListener('focus', () => setTimeout(() => {
+      try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
+    }, 0));
+  });
   // 数値項目：空欄・範囲外は保存せず、入力値はそのまま残して警告だけ出す（サーバー側の検証と同じ範囲）
   [['#s-new', 'new_per_day'], ['#s-rev', 'review_cap'], ['#s-size', 'session_size'],
    ['#s-ret', 'desired_retention']].forEach(([sel, key]) => {
@@ -177,7 +186,7 @@ async function viewSettings() {
       const raw = el.value.trim();
       const val = key === 'desired_retention' ? parseFloat(raw) : parseInt(raw, 10);
       if (!raw || Number.isNaN(val) || val < +el.min || val > +el.max) {
-        warnField(el, !raw ? '未入力' : `範囲外（${el.min}〜${el.max}）`);
+        warnField(el, !raw ? '未入力' : Number.isNaN(val) ? '数値を入力してください' : `範囲外（${el.min}〜${el.max}）`);
         return;
       }
       el.value = val;
