@@ -14,6 +14,27 @@ function filterTarget(step) {
   const idx = order.indexOf(cur);
   return idx >= 0 ? (order[idx + step] || null) : null;
 }
+/* 筛选切换快照：横滑以 touchstart 那刻、点击以点中页签那刻为准，记下来源页实际渲染的 kind、
+   纵向位置与搜索框显隐。落地时来源页进度按快照存入 byKind（动画/取数期间的惯性漂移不入账），
+   目标页恢复自己存的进度（没访问过落顶部 0，短页/空页由浏览器 clamp scrollTop），
+   搜索框显隐无条件沿用快照，与目标页位置无关。回首页时 viewHome 清掉全部记录。 */
+function pagerSwitchSnap() {
+  const isWords = S.view === 'words';
+  return {
+    fromKind: isWords ? (S.wRenderedKind || S.wkind) : (S.pendRenderedKind || S.pendingKind),
+    fromY: $('.subscroll')?.scrollTop || 0,
+    fromHidden: !!$('.wl-head.has-search')?.classList.contains('search-hidden'),
+  };
+}
+function pagerRestore(byKind, targetKind, append, prevSubScroll, hadHidden) {
+  if (!append && S.switchSnap) {
+    const snap = S.switchSnap; S.switchSnap = null;
+    if (snap.fromKind) byKind[snap.fromKind] = snap.fromY;
+    return { y: byKind[targetKind] ?? 0, hidden: !!snap.fromHidden };
+  }
+  if (append) return { y: prevSubScroll, hidden: !!hadHidden };   // 同页续载：位置与显隐原样保留
+  return { y: 0, hidden: false };   // 进页/搜索重绘：回顶部、搜索框显示
+}
 let tabFillCache = null;
 function wireSubScroll() {
   const sc = $('.subscroll');
@@ -96,7 +117,7 @@ function renderPeek(data, step, kind) {
   peek.innerHTML = S.view === 'words' ? wordPageHTML(data.items, data.total) : pendPageHTML(data.items, data.total);
   peek.hidden = false;
   // peek 按目标页签记着的位置显示（纵向偏移到目标位置）：跟手阶段看到的切片与落地恢复位置一致，不先重置再跳回
-  const saved = kind ? (S.view === 'words' ? S.scrollByKind : S.pendScrollByKind)?.[kind] : undefined;
+  const saved = kind ? ((S.view === 'words' ? S.scrollByKind : S.pendScrollByKind)?.[kind] ?? 0) : undefined;   // 没访问过的目标页落顶部（0），与落地恢复一致
   const curY = $('.subscroll')?.scrollTop || 0;
   peek.style.transform = saved != null && curY !== saved ? `translateY(${curY - saved}px)` : '';
   // 当前页短而邻页长时，strip 高度（当前页）会把绝对定位的 peek 裁掉（.pager overflow:hidden），落地重渲染时余下条目才长出来闪一下：撑到两页最大高度，回弹时清掉
@@ -155,7 +176,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
   const remain = animMs(405) - (Date.now() - t0);
   if (remain > 0) await new Promise(res => setTimeout(res, remain));
   // 不先清着色再渲染：旧 DOM 的完成态直接由新 DOM 的选中态接替（清了会闪一下再重着色）
-  S.keepScrollNext = true;   // 落地重绘保留滚动位置（与 peek 跟手时的纵向位置对齐）与搜索框隐藏态
+  S.switchSnap = touch && touch.startKind ? { fromKind: touch.startKind, fromY: touch.startY || 0, fromHidden: !!touch.startHidden } : pagerSwitchSnap();   // 落地用横滑开始时的快照记账与显隐基准
   if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }
   else await viewPending(next, false, data);
   document.body.classList.remove('swiping');
@@ -166,8 +187,9 @@ let sw = null;
 app.addEventListener('touchstart', e => {
   if (S.view !== 'study' && S.view !== 'done' && !SUB_VIEWS.includes(S.view)) return void (sw = null);
   const t = e.changedTouches[0];
+  const snap = (S.view === 'words' || S.view === 'pending') ? pagerSwitchSnap() : null;   // 横滑基准在起手那刻定格（此后惯性竖滚不改账、不改搜索框显隐）
   sw = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, dragging: false, following: false, dir: null,
-         edge: t.clientX <= 28,
+         edge: t.clientX <= 28, startKind: snap?.fromKind || null, startY: snap?.fromY || 0, startHidden: !!snap?.fromHidden,
          allowDrag: !e.target.closest('input, textarea, select, .filter-tabs') };
 }, { passive: true });
 app.addEventListener('touchmove', e => {

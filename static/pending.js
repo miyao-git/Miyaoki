@@ -19,11 +19,7 @@ async function viewPending(kind, append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   const prevSubScroll = $('.subscroll')?.scrollTop || 0;
   const byKind = S.pendScrollByKind || (S.pendScrollByKind = {});
-  if (!append && S.view === 'pending' && S.pendRenderedKind) byKind[S.pendRenderedKind] = prevSubScroll;
-  const keepScroll = append || !!S.keepScrollNext; S.keepScrollNext = false;   // 横滑落地保留纵向位置（同単語一覧）
-  const restoreClick = !!S.restoreScrollNext; S.restoreScrollNext = false;
-  const targetSaved = !append ? byKind[kind] : undefined;
-  const restoreY = append ? prevSubScroll : keepScroll ? (targetSaved ?? prevSubScroll) : restoreClick ? (targetSaved ?? 0) : 0;
+  const { y: restoreY } = pagerRestore(byKind, kind, append, prevSubScroll, false);   // 横滑/点击切换：来源页按起手快照入账，目标页恢复自身进度（同単語一覧）
   const entering = S.view !== 'pending' && !append && !preset;   // 从首页进待补充：先落骨架页再取数（图标忙碌态转圈在入场中很怪，故不走 act）
   S.view = 'pending';
   S.pendingKind = kind;
@@ -68,7 +64,7 @@ async function viewPending(kind, append, preset) {
     </div></div>
     ${S.pendItems.length < r.total ? '<div id="pend-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}</div>`;
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
-  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => { S.restoreScrollNext = true; return viewPending(b.dataset.kind); }));
+  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => { S.switchSnap = pagerSwitchSnap(); return viewPending(b.dataset.kind); }));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play, b));
   app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (S.swiped) return; openWord(b.dataset.open); });
   app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {

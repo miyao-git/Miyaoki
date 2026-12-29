@@ -76,17 +76,17 @@
   - 当前页短（如忘れた4条）、邻页长时 peek 被裁闪烁：strip 高度由当前页撑、peek 绝对定位超出部分被
     `.pager{overflow:hidden}` 裁掉，落地重渲染才长出余下条目。`renderPeek` 时把 strip 撑到 max(当前页,peek)，
     回弹/重新预取时清掉该高度。
-  - 横滑落地必须保留纵向位置与搜索框隐藏态：落地重绘若回顶部且搜索框展开，头部变高+位置跳变=卡顿一下。
-    `finishFilterSwipe` 落地前置 `S.keepScrollNext`，`viewWords`/`viewPending` 消费后恢复 `scrollTop`，
-    单語一覧同时把旧 `search-hidden` 带进新 DOM（点页签路径不置位、仍回顶部）。
+  - 筛选切换（横滑与点击页签同一规则）：起手那刻拍快照 `pagerSwitchSnap()`（横滑=`touchstart`、点击=点中页签），
+    记来源页实际渲染 kind 的 `scrollTop` 与搜索框显隐，存 `S.switchSnap`；落地由 `pagerRestore()` 统一入账/恢复：
+    来源页进度按快照存 `scrollByKind`（落地动画/取数期间的惯性竖滚漂移不入账）、目标页恢复自身记录（无记录落顶部 0）、
+    搜索框显隐无条件沿用快照（目标页在顶部也一样，不按恢复位置判断）。append 同页续载与搜索打字重绘不走快照：
+    前者位置/显隐原样保留，后者回顶部+搜索框显示。回首页 `viewHome` 清全部记录，详情弹层不算退出。
   - 横滑期间冻结搜索框显隐：`body.swiping`（跟手〜落地等待）中 `wireSubScroll` 只更新 `lastY` 不翻转
     `search-hidden`——手指纵漂/惯性滚动在 iOS 上会触发原生纵滚事件，不冻结会把状态翻掉、落地保留错误态。
-  - 各筛选页签的纵向位置要按 kind 记忆（A 滚到中段滑到 B、再滑回 A 应回中段）：切换入口把当前页
-    `scrollTop` 存 `scrollByKind`（以实际渲染的 kind 为准、从别页进入时不存），落地/点页签回切时恢复；
-    目标页签无记录时横滑落地仍用当前页位置对齐 peek。搜索打字重绘不恢复、回顶部。
-  - peek 跟手阶段要按目标页签记着的位置纵向偏移（`translateY(当前y-目标y)`）：只落地时恢复的话，
-    跟手看到的是当前页位置的切片、落地再跳到目标位置（先重置再跳回）。搜索隐藏态在横滑落地时无条件
-    带过来（短页恢复到顶部也一样），不按恢复位置判断。
+    快照已在起手定格，冻结是防跟手期间肉眼可见的翻转。
+  - peek 跟手阶段要按目标页签记着的位置纵向偏移（`translateY(当前y-目标y)`，无记录时目标位置按 0）：只落地时恢复的话，
+    跟手看到的是当前页位置的切片、落地再跳到目标位置（先重置再跳回）。短页/空页目标的偏移与落地 `scrollTop`
+    都靠浏览器对超界赋值自动 clamp 到最大滚动量，peek 高度仍由 `renderPeek` 的 strip 撑高处理。
   - 全量重绘会清掉新 DOM 的 `scrollLeft`/`scrollTop`：渲染前捕获 `prevTabScroll`/`prevSubScroll`，
     渲染后先恢复再做可见性检查；追加加载恢复纵向位置；sentinel 的 IntersectionObserver root 必须
     设为 `.subscroll`。
