@@ -44,7 +44,8 @@ async function viewSettings() {
     <div class="subscroll set-scroll"><section class="set-group">
       <h2 class="set-title">AI（質問・修正）</h2>
       <label class="set-stacklab">API URL<input id="s-llm-url" class="set-input wfull" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></label>
-      <label class="set-stacklab">API キー<input id="s-llm-key" class="set-input wfull" type="password" autocomplete="off" placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
+      <!-- autocomplete="new-password"：この欄はログイン用パスワードではないため保存済みパスワードの自動入力を止める（off は Chrome が無視する）。data-*ignore は各パスワードマネージャへの除外指示 -->
+      <label class="set-stacklab">API キー<input id="s-llm-key" class="set-input wfull" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
       <div class="set-stacklab">モデル<span class="set-ctlwrap"><select id="s-llm-model" class="set-input set-sel">${modelOpts([], s.llm_model || '')}</select><button id="s-llm-refresh" type="button" class="set-textbtn">更新</button></span></div>
       <p class="set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</p>
     </section>
