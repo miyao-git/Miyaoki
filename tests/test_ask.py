@@ -435,7 +435,7 @@ def test_ask_persistence(tmp):
         check("动作轮 turn_meta：calls/done/audio/total_sec/thought_sec",
               act_meta["calls"] == [{"do": "add_example", "ja": "畑は広い。"}]
               and act_meta["done"][0]["ok"] is True and "sec" in act_meta["done"][0]
-              and act_meta["audio"] is True
+              and act_meta["audio"] is True and act_meta.get("audio_sec") is not None and act_meta["audio_sec"] >= 0
               and act_meta["total_sec"] >= act_meta["thought_sec"] >= 0,
               act_meta)
         call_ask("坏参数", conv_id=cidp,

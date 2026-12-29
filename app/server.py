@@ -1205,7 +1205,7 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         yield {"t": "end", "reply": "", "done": done}
         return
     actions, err = validate_actions(parsed["actions"])
-    reply, results, audio_done = parsed["reply"], [], False
+    reply, results, audio_done, audio_sec = parsed["reply"], [], False, None
     if err:
         _log_ask_fail(ident, text)
         results = [{"ok": False, "message": err, "sec": 0}]
@@ -1225,13 +1225,15 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         con.close()
         if any(r["ok"] and actions[i]["do"] in AUDIO_ACTIONS for i, r in enumerate(results)):
             yield {"t": "phase", "name": "audio"}
+            t_audio = time.monotonic()
             ensure_audio(ident)
+            audio_sec = round(time.monotonic() - t_audio, 2)
             audio_done = True
         _log_ask_turn(ident, headline, message, reply=reply, done=results, conv_id=conv_id)
     else:
         _log_ask_turn(ident, headline, message, reply=reply, conv_id=conv_id)
     meta = {"thought_sec": thought_sec, "calls": actions, "done": results, "audio": audio_done,
-            "total_sec": round(time.monotonic() - t0, 2)}
+            "audio_sec": audio_sec, "total_sec": round(time.monotonic() - t0, 2)}
     _save_ask_assistant(conv_id, reply, text, meta)
     yield {"t": "end", "reply": reply, "done": results}
 

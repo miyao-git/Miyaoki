@@ -95,7 +95,7 @@
 ### AI チャット
 
 - user 气泡用 Solid 改编：accent 实心 hug 宽度，组最后一发底角收小圆角。AI 回合不用气泡，改纯文本列（思考行→逐条动作行→正文→脚注）：工具调用可能在回复前后输出，气泡会把回合切碎；代价是对话感变弱。AI 正文从首块起定宽布局，流式时行不反复换行。
-- 进度状态用统一图标家族（kubai 线性、currentColor）：Thinking=bot（1.05s 眨眼、主题色）、Working/Waiting=activity 走线（1.05s / 2.3s+变淡）、Done=okcheck 描画、Error=ngcross 描画+抖动；reduced-motion 下静帧直接显示完整标记。思考≥1s 才留「考えました X.Xs」行，执行中当前行带实时秒数，落定行只剩纯文本+右端秒数（一位小数），失败行整行红。服务端逐条事件驱动：`tool_start/tool_done`（严格串行），音频阶段 `phase:audio` 单独一行，`end.done` 与 `tool_done` 一致。脚注只在有工具调用的回合出现（总耗时一位小数）。
+- 进度状态用统一图标家族（kubai 线性、currentColor）：Thinking=bot（1.05s 眨眼、主题色）、Working/Waiting=activity 走线（1.05s / 2.3s+变淡）、Done=okcheck 描画、Error=ngcross 描画+抖动；reduced-motion 下静帧直接显示完整标记。思考≥1s 才留「考えました X.Xs」行，执行中当前行带实时秒数，落定行只剩纯文本+右端秒数（一位小数），失败行整行红。服务端逐条事件驱动：`tool_start/tool_done`（严格串行），音频阶段 `phase:audio` 单独一行，完成后落定为「音声を生成しました」+ 秒数行（历史轮按 meta.audio/audio_sec 还原），`end.done` 与 `tool_done` 一致。脚注只在有工具调用的回合出现（总耗时一位小数）。
 - 入场只有实时追加的气泡播 `msgSend`，历史恢复不重播；流式内容不做展开/逐词动画（全文未到齐，强行展开会憋住回复）。
 - 输入框是多行 textarea：按内容自动增高到上限后内部滚动，Enter 发送（IME 选词确认不发）、Shift+Enter 换行，字号 16px 防 iOS 聚焦缩放。
 - 单条消息的长按菜单/删除未做（气泡现走 iOS 原生长按复制），需要时单独立项。

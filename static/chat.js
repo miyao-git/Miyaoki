@@ -79,6 +79,7 @@ function wireAsk(el, c, onChanged) {
         const text = d.ok ? label : (d.message || label);
         parts.push(`<div class="turn-line${d.ok ? '' : ' ng'}"><span>${esc(text)}</span><span class="sec">${d.sec != null ? fmtSec(d.sec) : ''}</span></div>`);
       });
+      if (meta.audio) parts.push(`<div class="turn-line"><span>音声を生成しました</span><span class="sec">${meta.audio_sec != null ? fmtSec(meta.audio_sec) : ''}</span></div>`);
       parts.push(`<div class="msg msg-ai turn-plain">${mdHTML(content)}</div>`);
       const anyNg = (meta.done || []).some(d => !d.ok), anyOk = (meta.done || []).some(d => d.ok);
       const total = meta.total_sec ?? ((meta.thought_sec || 0) + (meta.done || []).reduce((acc, d) => acc + (d.sec || 0), 0));
@@ -202,7 +203,7 @@ function wireAsk(el, c, onChanged) {
     const turnEl = document.createElement('div');
     turnEl.className = 'turn';
     log.appendChild(turnEl);
-    let live = null, liveTimer = null, tLive = 0, thoughtDone = false, ai = null, full = '', callsByIdx = {}, anyOk = false, anyNg = false, toolCount = 0;
+    let live = null, liveTimer = null, tLive = 0, thoughtDone = false, ai = null, full = '', callsByIdx = {}, anyOk = false, anyNg = false, toolCount = 0, liveAudio = false;
     const fmtSec = s2 => (s2 || 0).toFixed(1) + 's';
     const stopLiveTimer = () => { if (liveTimer) clearInterval(liveTimer); liveTimer = null; };
     const startLiveTimer = () => { stopLiveTimer(); tLive = performance.now(); const el = live; liveTimer = setInterval(() => { const t = el && el.querySelector('.t-time'); if (t) t.textContent = fmtSec((performance.now() - tLive) / 1000); }, 100); };
@@ -222,6 +223,13 @@ function wireAsk(el, c, onChanged) {
       d.firstChild.textContent = text;
       if (live) turnEl.replaceChild(d, live); else turnEl.appendChild(d);
       live = null;
+    };
+    // 音声フェーズの live 行は正文に置き換えず完了行として落定する（ツール行と同じ扱い。履歴は meta.audio/audio_sec から還元）
+    const dropLive = () => {
+      if (!live) return;
+      if (liveAudio) completeLive(true, '音声を生成しました', (performance.now() - tLive) / 1000);
+      else { if (!thoughtDone) showThought(); stopLiveTimer(); live.remove(); live = null; }
+      liveAudio = false;
     };
     const morphErrorLive = () => { stopLiveTimer(); live.className = 'msg-typing st-error'; live.querySelector('.t-ic').innerHTML = ic('ngcross'); live.querySelector('.t-label').textContent = '失敗しました…'; live.querySelector('.t-time').textContent = ''; };
     newLive('bot', '考え中…', 'st-thinking');
@@ -254,6 +262,7 @@ function wireAsk(el, c, onChanged) {
             callsByIdx[ev.i] = ev.call;
             if (!thoughtDone) showThought();
             setLive('activity', actionText(ev.call), 'st-working');
+            liveAudio = false;
             if (followT) scrollBottom(); else updLogFade(log);
           } else if (ev.t === 'tool_done') {
             const followT = nearBottom();
@@ -266,12 +275,13 @@ function wireAsk(el, c, onChanged) {
             const followT = nearBottom();
             if (!thoughtDone) showThought();
             setLive('activity', '音声を生成中…', 'st-working');
+            liveAudio = true;
             if (followT) scrollBottom(); else updLogFade(log);
           } else if (ev.t === 'd') {
             // 用户上滑后就停在原处；只有原本贴底时才让流式气泡继续跟随。
             const follow = nearBottom();
             if (!ai) {
-              if (live) { if (!thoughtDone) showThought(); stopLiveTimer(); live.remove(); live = null; }
+              dropLive();
               ai = bubble('ai', '', false, turnEl);
             }
             full += ev.v;
@@ -296,7 +306,7 @@ function wireAsk(el, c, onChanged) {
       }
       if (end) {
         const follow = nearBottom();
-        if (live) { if (!thoughtDone) showThought(); stopLiveTimer(); live.remove(); live = null; }
+        dropLive();
         if (end.reply != null && !ai) {
           full = end.reply;
           ai = bubble('ai', '', false, turnEl);
