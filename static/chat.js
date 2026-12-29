@@ -24,7 +24,7 @@ function askChatHTML() {
       </section>
     </div>
     <div class="ask-box">
-      <input id="ask-in" placeholder="質問や修正の指示を入力" autocomplete="off" enterkeyhint="send">
+      <textarea id="ask-in" rows="1" placeholder="質問や修正の指示を入力" autocomplete="off" enterkeyhint="send"></textarea>
       <button class="ask-send" id="ask-send" type="button" aria-label="送信">${ic('send')}</button>
     </div>`;
 }
@@ -37,13 +37,21 @@ function wireAsk(el, c, onChanged) {
   const askIn = $('#ask-in', el), askBox = askIn.closest('.ask-box');
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 72;
   const scrollBottom = () => { log.scrollTop = log.scrollHeight; updLogFade(log); };
-  const messageHTML = m => `<div class="msg msg-${m.role}">${m.role === 'ai' ? mdHTML(m.content) : esc(m.content).replace(/\n/g, '<br>')}</div>`;
+  // 同方连发分组：按 msgs 数组里邻居算 grp-single/first/middle/last，只决定气泡间距与尾巴，消息数据不动。
+  // bubble() 在 push 前调用时新消息下标就是 msgs.length（prev 取已在数组里的最后一条，next 恒为异方），分组与落库后一致。
+  const grpOf = (i, role) => {
+    const r = role ?? msgs[i]?.role, same = j => msgs[j] && msgs[j].role === r;
+    return !same(i - 1) && !same(i + 1) ? 'grp-single' : !same(i - 1) ? 'grp-first' : !same(i + 1) ? 'grp-last' : 'grp-middle';
+  };
+  const messageHTML = (m, grp) => `<div class="msg msg-${m.role} ${grp || 'grp-single'}">${m.role === 'ai' ? mdHTML(m.content) : esc(m.content).replace(/\n/g, '<br>')}</div>`;
   const bubble = (role, content, follow) => {
     log.hidden = false;
     empty.hidden = true;
-    log.insertAdjacentHTML('beforeend', messageHTML({ role, content }));
+    log.insertAdjacentHTML('beforeend', messageHTML({ role, content }, grpOf(msgs.length, role)));
+    const el = log.lastElementChild;
+    el.classList.add('msg-new');   // 实时追加才播入场；renderMsgs 全量重渲不挂
     if (follow) scrollBottom();
-    return log.lastElementChild;
+    return el;
   };
 
   // 会話履歴はサーバー（SQLite）が唯一の保存先（ローカルには保存しない）。
@@ -56,7 +64,7 @@ function wireAsk(el, c, onChanged) {
     return isNaN(d.getTime()) ? '' : d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
   const renderMsgs = () => {
-    log.innerHTML = msgs.map(messageHTML).join('');
+    log.innerHTML = msgs.map((m, i) => messageHTML(m, grpOf(i))).join('');
     log.hidden = !msgs.length;
     empty.hidden = !!msgs.length;
     if (msgs.length) scrollBottom();
@@ -152,7 +160,7 @@ function wireAsk(el, c, onChanged) {
     bubble('user', text, true);
     msgs.push({ role: 'user', content: text }); updateTools();
     // 等待动画：三个点轮流跳；首个增量到达时换成逐渐长出来的气泡
-    log.insertAdjacentHTML('beforeend', '<div class="msg msg-ai msg-typing" aria-label="AIが回答中"><i></i><i></i><i></i></div>');
+    log.insertAdjacentHTML('beforeend', `<div class="msg msg-ai msg-typing" aria-label="AIが回答中">${ic('bot')}</div>`);
     scrollBottom();
     const wait = log.lastElementChild;
     let ai = null, full = '';
@@ -222,7 +230,7 @@ function wireAsk(el, c, onChanged) {
         ai.innerHTML = mdHTML(full);
       } else {
         wait.classList.remove('msg-typing');
-        wait.classList.add('msg-error');
+        wait.classList.add('msg-error', 'grp-single');
         wait.textContent = '失敗しました：' + msg;
         full = '失敗しました：' + msg;
       }
@@ -259,10 +267,15 @@ function wireAsk(el, c, onChanged) {
 
   $('#ask-close', el).onclick = () => el.remove();
   const syncSend = () => askBox.classList.toggle('has-text', !!askIn.value.trim());
-  askIn.addEventListener('input', syncSend);
+  const fitAskIn = () => {   // 多行输入：按内容增高到 CSS 的 131px 上限，超出后 textarea 内部滚；清空后回到一行
+    askIn.style.height = 'auto';
+    askIn.style.height = Math.min(askIn.scrollHeight, 131) + 'px';
+  };
+  askIn.addEventListener('input', () => { syncSend(); fitAskIn(); });
+  fitAskIn();
   empty.querySelectorAll('[data-prompt]').forEach(btn => btn.onclick = () => {
     askIn.value = btn.dataset.prompt;
-    syncSend();
+    syncSend(); fitAskIn();
     focusInput();
   });
   $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
@@ -270,11 +283,12 @@ function wireAsk(el, c, onChanged) {
     if (!t || sending) return;
     askIn.blur();   // 送信後はキーボードを閉じる（Enter からの送信も同じ挙動）
     askIn.value = '';
-    syncSend();
+    syncSend(); fitAskIn();
     await send(t);
   });
   askIn.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); $('#ask-send', el).click(); }
+    // Enter 发送、Shift+Enter 换行；IME 选词确认的 Enter 不发送（isComposing / keyCode 229）
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('#ask-send', el).click(); }
   });
   return send;
 }

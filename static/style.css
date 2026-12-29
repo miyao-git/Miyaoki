@@ -625,7 +625,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .ask-log {
   width: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   display: flex; flex-direction: column; gap: 10px;
-  padding: 18px max(14px, calc(50% - 390px)) 24px;
+  padding: 18px max(18px, calc(50% - 390px)) 24px;
   overscroll-behavior: contain; scrollbar-width: thin;
 }
 /* 对话内容在某侧被切断时才在那侧渐进模糊（f-top/f-bot 由 updLogFade 按滚动位置切换）。 */
@@ -652,22 +652,47 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
   color: var(--fg); font-size: 13px;
 }
 .msg {
-  max-width: 100%; padding: 9px 13px; border: 1px solid transparent; border-radius: 18px;
-  font-size: 15px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
-  animation: msgIn .18s var(--ease-out);
+  position: relative;
+  max-width: 100%; padding: 10px 14px; border: 1px solid transparent; border-radius: 20px;
+  font-size: 15px; line-height: 1.7; letter-spacing: -.01em; white-space: pre-wrap; word-break: break-word;
 }
+/* 实时新气泡入场（发送 rise+scale）：只挂在 bubble() 实时追加的气泡上，历史恢复/renderMsgs 不挂所以不重播 */
+.msg-new { animation: msgSend .3s var(--ease-out-strong); }
+@keyframes msgSend { from { opacity: 0; transform: translateY(12px) scale(.92); } }
+/* 同方连发分组（类由 chat.js 按 msgs 邻居算 single/first/middle/last）：组间 16px、组内 4px，基底是 .ask-log 的 gap 10px */
+.msg.grp-single, .msg.grp-first { margin-top: 6px; }
+.msg.grp-middle, .msg.grp-last { margin-top: -6px; }
+.msg:first-child { margin-top: 0; }
+/* Solid 尾巴：同方组最后一发（single/last）底部靠发送方一侧伸出个小卷，::after 以页底色挖出弧线把它切成卷；伸出量压在 .ask-log 横 padding 内不引横滚 */
+.msg-user.grp-single::before, .msg-user.grp-last::before,
+.msg-ai.grp-single::before, .msg-ai.grp-last::before {
+  content: ''; position: absolute; bottom: -1px; width: 28px; height: 18px; pointer-events: none;
+  animation: tailIn .16s var(--ease-out);
+}
+.msg-user.grp-single::after, .msg-user.grp-last::after,
+.msg-ai.grp-single::after, .msg-ai.grp-last::after {
+  content: ''; position: absolute; bottom: -1px; width: 14px; height: 19px; background: var(--bg); pointer-events: none;
+  animation: tailIn .16s var(--ease-out);
+}
+.msg-user.grp-single::before, .msg-user.grp-last::before { right: -6px; background: var(--accent); border-bottom-left-radius: 10px 7px; border-bottom-right-radius: 2px; }
+.msg-user.grp-single::after, .msg-user.grp-last::after { right: -12px; border-bottom-left-radius: 9px 11px; }
+.msg-ai.grp-single::before, .msg-ai.grp-last::before { left: -6px; background: var(--card); border-bottom-right-radius: 10px 7px; border-bottom-left-radius: 2px; }
+.msg-ai.grp-single::after, .msg-ai.grp-last::after { left: -12px; border-bottom-right-radius: 9px 11px; }
+@keyframes tailIn { from { opacity: 0; } }
 /* 气泡要能长按复制：.sheet>div * 的 none 优先级(0,1,1)高于 .msg(0,1,0)，单独写 .msg 压不过去，须带 .sheet 祖先（子元素同理） */
 .sheet .msg, .sheet .msg * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
 .msg-user {
-  align-self: flex-end; border-bottom-right-radius: 6px;
+  align-self: flex-end;
   background: var(--accent); color: #fff;
 }
 .msg-ai {
-  align-self: flex-start; border-bottom-left-radius: 6px;
+  align-self: flex-start;
   border-color: color-mix(in srgb, var(--line) 72%, transparent); background: var(--card);
 }
+/* AI 气泡定宽从第一块起就按最终宽度布局：流式增长时前面的行不再反复换行（短回答也会宽一些）；typing 未定稿时仍 hug */
+.msg-ai:not(.msg-typing) { width: min(92%, 620px); }
 .msg-error { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
-@keyframes msgIn { from { opacity: 0; transform: translateY(4px); } }
+
 /* AI 气泡里的迷你 markdown（mdHTML 生成） */
 .msg p { margin: 0 0 .55em; }
 .msg p:last-child, .msg ul:last-child, .msg ol:last-child, .msg blockquote:last-child { margin-bottom: 0; }
@@ -698,27 +723,29 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .msg th { background: var(--card2); font-weight: 650; white-space: nowrap; }
 .msg tr > :last-child { border-right: 0; }
 .msg tbody tr:last-child td { border-bottom: 0; }
-.msg-typing { display: inline-flex; gap: 5px; align-items: center; min-height: 44px; min-width: 58px; }
-.msg-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); animation: typing 1.2s var(--ease-in-out) infinite; }
-.msg-typing i:nth-child(2) { animation-delay: .2s; }
-.msg-typing i:nth-child(3) { animation-delay: .4s; }
-@keyframes typing { 0%, 60%, 100% { opacity: .25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
+/* 等待指示：bot 图标循环眨眼（kubai bot-message-square 的几何 + 眼睛组做 CSS 循环，reduced-motion 下停在睁眼静帧） */
+.msg-typing { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 58px; }
+.msg-typing .ic { width: 26px; height: 26px; color: var(--dim); }
+.msg .bot-eyes { transform-box: fill-box; transform-origin: center; animation: botBlink 2.8s var(--ease-in-out) infinite; }
+@keyframes botBlink { 0%, 86%, 100% { transform: scaleY(1); } 90%, 94% { transform: scaleY(.12); } }
 .ask-box {
-  display: flex; align-items: center; gap: 8px; flex: none;
+  display: flex; align-items: flex-end; gap: 8px; flex: none;
   width: calc(100% - 28px); max-width: 752px; min-height: 52px;
-  margin: 10px auto 0; padding: 5px 5px 5px 16px;
+  margin: 10px auto 0; padding: 6px 6px 6px 16px;
   border: 1px solid var(--line); border-radius: 26px; background: var(--card);
   box-shadow: 0 6px 24px rgba(0,0,0,.12);
   transition: transform .15s var(--ease-out);
 }
 .ask-box:active { transform: scale(.98); }   /* 输入框被按动时整框内收（和首页按钮同款按压感），松手回弹 */
 .ask-box:focus-within { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); }
-.ask-box input {
-  flex: 1; min-width: 0; height: 40px; margin: 0; padding: 0;
-  border: 0; border-radius: 0; background: transparent; color: var(--fg); font-size: 16px;
+/* 多行输入：高度由 chat.js 的 fitAskIn 按内容增高到 131px 上限，超上限 textarea 内部滚；字号保持 16px 防 iOS 聚焦缩放 */
+.ask-box textarea {
+  flex: 1; min-width: 0; min-height: 0; height: 39px; max-height: 131px; margin: 0; padding: 8px 2px;
+  border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; line-height: 1.45;
+  resize: none; overflow-y: auto; scrollbar-width: thin;
 }
-.ask-box input::placeholder { color: var(--dim); }
-.ask-box input:focus { outline: none; }
+.ask-box textarea::placeholder { color: var(--dim); }
+.ask-box textarea:focus { outline: none; }
 .ask-send {
   display: flex; align-items: center; justify-content: center; flex: none;
   width: 40px; height: 40px; min-height: 40px; padding: 0;
@@ -766,7 +793,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
   .chat-header { padding-inline: max(18px, calc(50% - 410px)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .msg, .ask-history { animation: none; }
+  .msg, .msg-new, .ask-history, .msg .bot-eyes { animation: none; }
   .ask-send { transition: none; }
 }
 /* 設定：行式レイアウト。区切り線は引かず組タイトルと余白で分ける。控件は高48・角丸12・塗りのみに統一（枠はフォーカス時のみ） */
