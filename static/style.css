@@ -795,7 +795,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .set-row.off .set-pickerbtn { pointer-events: none; }
 .set-resetbtn { margin-top: 14px; height: 48px; padding: 0 4px; background: transparent; border: 0; color: var(--dim); font-size: 15px; }
 .set-scroll { display: flex; flex-direction: column; padding-bottom: calc(12px + var(--sab)); }   /* 保存バー粘底用（設定頁のみ）。padding はバー底の静止位置と一致させ、触底で位置が跳ばないようにする */
-.s-savebar { position: sticky; bottom: 0; margin-top: auto; display: none; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; z-index: 2; background: var(--card); border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent); border-radius: 26px; box-shadow: 0 3px 5px -1px rgb(0 0 0 / .20), 0 6px 10px rgb(0 0 0 / .14), 0 1px 18px rgb(0 0 0 / .12); }   /* バーはスクロール区の中：外殻直下だと iOS が滑动 transform 中に背景を落とす。radius は高さ52の半分＝見た目ピル形。陰影は Material elevation 6 相当の3層（本影・半影・環境光） */
+.s-savebar { position: sticky; bottom: 0; margin-top: auto; display: none; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; z-index: 2; background: var(--card); border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent); border-radius: 26px; box-shadow: 0 0 3px rgb(0 0 0 / .20), 0 0 12px rgb(0 0 0 / .12), 0 0 26px rgb(0 0 0 / .07); }   /* バーはスクロール区の中：外殻直下だと iOS が滑动 transform 中に背景を落とす。radius は高さ52の半分＝見た目ピル形。陰影は画面正面の面光源を想定し offset なしで四周均一に铺く（方向光だと上下で濃淡が割れる） */
 .s-savebar.on { display: flex; animation: savebarIn .22s var(--ease-out); }
 .pop-layer .s-savebar { animation: none; position: static !important; }   /* 快照克隆时节点移动会重启入场动画，退场中横条会重新淡入变透明；拖拽中の絶対配置インラインを克隆内で打ち消す */
 @keyframes savebarIn { from { opacity: 0; transform: translateY(8px); } }
