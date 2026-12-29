@@ -338,6 +338,23 @@ def test_ask_persistence(tmp):
         hist_empty = server.ask_history(identifier="w1", conv_id=None)
         check("删除最后一个会话后为空", hist_empty["conv_id"] is None and hist_empty["convs"] == []
               and hist_empty["messages"] == [], hist_empty)
+
+        # 超过 10 条也不能截断：完整历史拼进上下文，前面是稳定前缀（prompt 缓存友好）
+        con = sqlite3.connect(db)
+        cur = con.execute(
+            "insert into ask_convs(identifier, created_at, updated_at) values ('w1', '2026-12-29T00:00:00+00:00', '2026-12-29T00:00:00+00:00')")
+        cid3 = cur.lastrowid
+        for i in range(12):
+            con.execute(
+                "insert into ask_msgs(conv_id, role, content, created_at) values (?, ?, ?, '2026-12-29T00:00:00+00:00')",
+                (cid3, "user" if i % 2 == 0 else "assistant", f"m{i}"))
+        con.commit()
+        con.close()
+        evs, sent = call_ask("最后一问", conv_id=cid3)
+        check("全部历史拼进上下文（不截断到 10 条）",
+              len(sent) == 1 + 12 + 1 and sent[1]["content"] == "m0"
+              and sent[-2]["content"] == "m11" and sent[-1]["content"] == "最后一问",
+              len(sent))
     finally:
         server.DB, server.AUDIO, server.ROOT = old_db, old_audio, old_root
         overrides.PATH = old_ov

@@ -1094,11 +1094,12 @@ def _save_ask_assistant(conv_id, content):
     con.close()
 
 
-def _load_ask_history(con, conv_id, limit=10):
+def _load_ask_history(con, conv_id):
+    """拼全部历史（不截断）：前缀每轮稳定增长，才能命中服务端 prompt 缓存。"""
     rows = con.execute(
-        "select role, content from ask_msgs where conv_id=? order by id desc limit ?",
-        (conv_id, limit)).fetchall()
-    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+        "select role, content from ask_msgs where conv_id=? order by id",
+        (conv_id,)).fetchall()
+    return [{"role": r["role"], "content": r["content"]} for r in rows]
 
 
 def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
