@@ -158,9 +158,11 @@ function wireAsk(el, c, onChanged) {
     updateTools();
     await initPromise;
     bubble('user', text, true);
+    // 键盘收起延迟到发送动画播完（与入场同帧 blur 会把动画吞掉）；期间又输入了新文本就不再收
+    setTimeout(() => { if (document.activeElement === askIn && !askIn.value) askIn.blur(); }, 420);
     msgs.push({ role: 'user', content: text }); updateTools();
-    // 等待动画：三个点轮流跳；首个增量到达时换成逐渐长出来的气泡
-    log.insertAdjacentHTML('beforeend', `<div class="msg msg-ai msg-typing" aria-label="AIが回答中">${ic('bot')}</div>`);
+    // 等待指示：bot 图标独立于气泡；首个增量到达时换成逐渐长出来的气泡
+    log.insertAdjacentHTML('beforeend', `<div class="msg-typing" aria-label="AIが回答中">${ic('bot')}</div>`);
     scrollBottom();
     const wait = log.lastElementChild;
     let ai = null, full = '';
@@ -230,7 +232,7 @@ function wireAsk(el, c, onChanged) {
         ai.innerHTML = mdHTML(full);
       } else {
         wait.classList.remove('msg-typing');
-        wait.classList.add('msg-error', 'grp-single');
+        wait.classList.add('msg', 'msg-ai', 'msg-error', 'grp-single');
         wait.textContent = '失敗しました：' + msg;
         full = '失敗しました：' + msg;
       }
@@ -281,7 +283,7 @@ function wireAsk(el, c, onChanged) {
   $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
     const t = askIn.value.trim();
     if (!t || sending) return;
-    askIn.blur();   // 送信後はキーボードを閉じる（Enter からの送信も同じ挙動）
+    // キーボードを閉じるのは送信アニメーション後（send() 内で遅延 blur。Enter からも同じ経路）
     askIn.value = '';
     syncSend(); fitAskIn();
     await send(t);
