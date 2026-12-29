@@ -4,15 +4,15 @@
 背景：words 表的内容列（reading / tts_* / ruby / accent / examples）每次构建都被 build_db
 从 bookmarks.json + 构建产物重写，书签本身又每 6 小时从物書堂重新导出——直接改库里这些
 列活不过下一轮构建。所以 AI 修复动作（/api/ask 的
-set_reading / add_alt_reading / drop_example）记录在 overrides.json，build_db 导入完之后
+set_reading / add_alt_reading / remove_alt_reading / set_tts_text / drop_example / add_example）记录在 overrides.json，build_db 导入完之后
 套用一遍（幂等），修复才持久；执行动作时也走这里：先记录、再对线上库当场套用。
 人工补录（補充待ち）写在 words.manual，异读合并写 alt_readings，这两列重导时保留，不走
 overrides。
 
 记录格式（按 identifier，只存被改的字段）：
   {"reading": "こっきょう", "tts_text": ..., "tts_source": ..., "ruby": [...], "accent": ...,
-   "alt_readings": [{"r": "くにざかい", "accent": "3/5"}],
-   "drop_examples": ["2278659"]}
+   "alt_readings": [{"r": "くにざかい", "accent": "3/5"}], "alt_removed": ["はた"],
+   "drop_examples": ["2278659"], "add_examples": ["例句文本"]}
 
 改读音的连带（容易漏的部分）：
   - open_jtalk 重新 trace 拿新读音的 tts_text / ruby / accent（不可用时退假名直读）
@@ -33,7 +33,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import APP_DB, AUDIO, jdump, jload, kata2hira  # noqa: E402
+from common import APP_DB, AUDIO, jdump, jload, kata2hira, manual_example_key  # noqa: E402
 from build_audio import analyse, reading_of, ruby_of  # noqa: E402
 
 PATH = os.environ.get("MONOKAKIDO_OVERRIDES") or os.path.join(os.path.dirname(APP_DB), "overrides.json")
@@ -96,11 +96,14 @@ def apply_word(con, ident, ov, audio_dir=None):
     if "ruby" in ov:
         sets.append("ruby=?")
         vals.append(jdump(ov["ruby"]))
-    if "alt_readings" in ov:
+    if "alt_readings" in ov or "alt_removed" in ov:
         cur = jload(con.execute(
             "select alt_readings from words where identifier=?", (ident,)).fetchone()[0], [])
-        by_r = {a["r"]: a for a in cur if a.get("r")}
-        for i, a in enumerate(ov["alt_readings"]):
+        removed = {str(r) for r in ov.get("alt_removed", [])}
+        by_r = {a["r"]: a for a in cur if a.get("r") and a["r"] not in removed}
+        for i, a in enumerate(ov.get("alt_readings", [])):
+            if a.get("r") in removed:
+                continue
             a = dict(a)
             a.setdefault("audio", alt_audio_path(ident, i))
             old = by_r.get(a["r"])
@@ -109,13 +112,20 @@ def apply_word(con, ident, ov, audio_dir=None):
         alt = list(by_r.values())
         sets.append("alt_readings=?")
         vals.append(jdump(alt) if alt else None)
-    if "drop_examples" in ov:
-        drop = {str(x) for x in ov["drop_examples"]}
+    if "drop_examples" in ov or "add_examples" in ov:
+        drop = {str(x) for x in ov.get("drop_examples", [])}
         ex = jload(con.execute("select examples from words where identifier=?", (ident,)).fetchone()[0], [])
+        have = {str(e.get("id")) for e in ex}
+        for ja in ov.get("add_examples", []):
+            ja = (ja or "").strip()
+            key = manual_example_key(ja) if ja else ""
+            if ja and key not in have:
+                ex.append({"id": key, "ja": ja, "score": None, "span": None})
+                have.add(key)
         ex = [e for e in ex if str(e.get("id")) not in drop]
         sets += ["examples=?", "has_example=?"]
         vals += [jdump(ex), int(bool(ex))]
-    if "reading" in ov:
+    if "reading" in ov or "tts_text" in ov:
         sets.append("audio=?")
         vals.append(f"audio/words_edge/{ident}.mp3" if os.path.exists(_word_file(audio_dir, ident)) else None)
     if not sets:
@@ -186,9 +196,45 @@ def add_alt_reading(con, ident, reading, audio_dir=None):
     if reading == row["reading"] or any(a.get("r") == reading for a in alt):
         return f"「{reading}」はすでに登録されています"
     alt.append({"r": reading})
-    ov = record(ident, alt_readings=alt)
+    removed = [r for r in load().get(ident, {}).get("alt_removed", []) if r != reading]
+    ov = record(ident, alt_readings=alt, alt_removed=removed)
     apply_word(con, ident, ov, audio_dir)
     return f"異読「{reading}」を追加しました"
+
+
+def remove_alt_reading(con, ident, reading, audio_dir=None):
+    """删除一个异读（朗读音频文件保留，只从卡片上拿掉）。"""
+    con.row_factory = sqlite3.Row
+    row = con.execute("select alt_readings from words where identifier=?", (ident,)).fetchone()
+    if row is None:
+        raise KeyError(ident)
+    reading = kata2hira(reading)
+    alt = jload(row["alt_readings"], [])
+    if not any(a.get("r") == reading for a in alt):
+        return f"異読「{reading}」は登録されていません"
+    removed = load().get(ident, {}).get("alt_removed", [])
+    if reading not in removed:
+        removed.append(reading)
+    ov = record(ident, alt_removed=removed)
+    apply_word(con, ident, ov, audio_dir)
+    return f"異読「{reading}」を削除しました"
+
+
+def set_tts_text(con, ident, text, audio_dir=None):
+    """指定单词音频的朗读文本（如 TTS 把 畑 读成 はた，改成假名 はたけ），并等后台重新合成。"""
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("朗读文本为空")
+    con.row_factory = sqlite3.Row
+    if con.execute("select 1 from words where identifier=?", (ident,)).fetchone() is None:
+        raise KeyError(ident)
+    audio_dir = audio_dir or AUDIO
+    old_file = _word_file(audio_dir, ident)
+    if os.path.exists(old_file):
+        os.remove(old_file)
+    ov = record(ident, tts_text=text, tts_source="custom")
+    apply_word(con, ident, ov, audio_dir)
+    return f"発音の朗読テキストを「{text}」に変更しました"
 
 
 def drop_example(con, ident, ex_id, audio_dir=None):
@@ -205,6 +251,28 @@ def drop_example(con, ident, ex_id, audio_dir=None):
     ov = record(ident, drop_examples=drop)
     apply_word(con, ident, ov, audio_dir)
     return f"例文（{ex_id}）を削除しました"
+
+
+def add_example(con, ident, ja, audio_dir=None):
+    """添加一条手工例句（音频由后台按手动例句同一套哈希键生成）。"""
+    ja = (ja or "").strip()
+    if not ja:
+        raise ValueError("例句为空")
+    row = con.execute("select examples from words where identifier=?", (ident,)).fetchone()
+    if row is None:
+        raise KeyError(ident)
+    key = manual_example_key(ja)
+    ex = jload(row[0], [])
+    if any(str(e.get("id")) == key or e.get("ja") == ja for e in ex):
+        return "同じ例文がすでにあります"
+    ovs = load().get(ident, {})
+    adds = list(ovs.get("add_examples", []))
+    if ja not in adds:
+        adds.append(ja)
+    drop = [x for x in ovs.get("drop_examples", []) if str(x) != key]
+    ov = record(ident, add_examples=adds, drop_examples=drop)
+    apply_word(con, ident, ov, audio_dir)
+    return f"例文（{key}）を追加しました"
 
 
 if __name__ == "__main__":

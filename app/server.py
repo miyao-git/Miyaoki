@@ -735,10 +735,13 @@ ASK_PROMPT = """你是日语背词应用的词卡助手。用户正在看下面�
 可用动作（按需组合，多余的动作不要加）：
   - {{"do": "set_reading", "reading": "新的主读音（平假名）"}}  改主读音；旧读音会自动保留为异读（带发音），不要再 add_alt_reading
   - {{"do": "add_alt_reading", "reading": "异读（平假名）"}}  补一个异读（带发音）
+  - {{"do": "remove_alt_reading", "reading": "要删的异读（平假名）"}}  删掉一个错误/多余的异读
+  - {{"do": "set_tts_text", "text": "朗读文本（通常是假名）"}}  读音本身没错、但单词音频合成读错时，指定发音用的朗读文本（如 畑 被读成 はた，改成 はたけ）
   - {{"do": "drop_example", "id": "例句id"}}  删有问题的例句（不属于这个词 / 内容有错）
+  - {{"do": "add_example", "ja": "新的日文例句"}}  补充例句（要自然、简短、包含目标词且读音正确；拿不准时先用文字确认）
 动作格式示例（键名必须是 do，不是 type 或 name）：
   {{"actions": [{{"do": "set_reading", "reading": "こっきょう"}}], "reply": "已把主读音改为こっきょう"}}
-修复要谨慎：拿不准就先用文字跟用户确认，不要执行动作。例句内容有错时删除（drop_example），不要自己编新例句。什么都不用改时就普通回答，不要输出 JSON。
+修复要谨慎：拿不准就先用文字跟用户确认，不要执行动作。删除例句用 drop_example，不要自己编错误例句。什么都不用改时就普通回答，不要输出 JSON。
 - 音调（accent）类问题：应用界面不显示音调，发音是 edge-tts 神经合成，逐词调音调做不到。先确认读音本身没错；读音没错就向用户解释标准音调（可参照词卡数据里的 accent 标签，"0/3"＝頭高型这类），不做修正动作。"""
 
 
@@ -749,6 +752,7 @@ def ask_context(con, ident):
         "reading": row["reading"],
         "accent": row["accent"],
         "alt_readings": [a.get("r") for a in jload(row["alt_readings"], [])],
+        "tts_text": row["tts_text"],
         "examples": [{"id": e.get("id"), "ja": e.get("ja")} for e in jload(row["examples"], [])],
         "jpn_defs": [d.get("text") for d in jload(row["jpn_defs"], [])],
         "senses": jload(row["senses"], []),
@@ -761,7 +765,7 @@ def spawn_audio_build():
     Mac 本地没有就等下一次推送构建）。跑在另一个会话里，不占请求线程。"""
     if importlib.util.find_spec("edge_tts") is None:
         return
-    script = (f"{sys.executable} tools/build_audio_edge.py --what words && "
+    script = (f"{sys.executable} tools/build_audio_edge.py --what all && "
               f"{sys.executable} tools/overrides.py --reapply")
     # 输出落盘（以前是 DEVNULL，生成失败没人看得见，表现就是「文本加上了声音没有」）
     os.makedirs(os.path.join(ROOT, "data", "logs"), exist_ok=True)
@@ -782,8 +786,16 @@ def run_actions(con, ident, actions):
             elif do == "add_alt_reading":
                 done.append(overrides.add_alt_reading(con, ident, a["reading"], AUDIO))
                 audio_touched = True
+            elif do == "remove_alt_reading":
+                done.append(overrides.remove_alt_reading(con, ident, a["reading"], AUDIO))
+            elif do == "set_tts_text":
+                done.append(overrides.set_tts_text(con, ident, a["text"], AUDIO))
+                audio_touched = True
             elif do == "drop_example":
                 done.append(overrides.drop_example(con, ident, a["id"], AUDIO))
+            elif do == "add_example":
+                done.append(overrides.add_example(con, ident, a["ja"], AUDIO))
+                audio_touched = True
             else:
                 done.append(f"未知动作 {do}，已忽略")
         except Exception as e:
