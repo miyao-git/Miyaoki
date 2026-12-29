@@ -22,6 +22,7 @@ async function viewSettings() {
   const fetchModels = body => api('/api/llm/models', { method: 'POST', body }).catch(() => ({ models: [] }));
   const s = home.settings;
   const ruleDefaults = home.learning_defaults;
+  const legacyKeys = Object.keys(localStorage).filter(k => k.startsWith('mk_askhist_'));
   const THEMES = [['', '#3b5bdb', '藍'], ['violet', '#7c3aed', '紫'], ['green', '#059669', '緑'], ['rose', '#e11d48', '赤'], ['orange', '#ea580c', '橙'], ['cyan', '#0891b2', '青']];
   let pendingTheme = s.theme || '';
   // 模型做成下拉：已存的模型不在拉回来的列表里（端点没通 / 自定义模型名）时也保留为一个选项，
@@ -49,6 +50,11 @@ async function viewSettings() {
       <div class="set-stacklab">モデル<span class="set-ctlwrap"><select id="s-llm-model" class="set-input set-sel">${modelOpts([], s.llm_model || '')}</select><button id="s-llm-refresh" type="button" class="set-textbtn">更新</button></span></div>
       <p class="set-help">AI への質問や詞句の修正に使う OpenAI 互換端点。URL とキーを入れ替えたら「更新」でその端点のモデルを読み込み直します。空欄なら既定の端点を使います。</p>
     </section>
+    ${legacyKeys.length ? `<section class="set-group" id="set-legacy-ask">
+      <h2 class="set-title">旧AI会話</h2>
+      <p class="set-help">端末に残っている旧会話履歴をサーバーへ一度だけアップロードしてローカルから削除します。</p>
+      <button id="s-import-legacy" type="button" class="ghost">旧会話をアップロード</button>
+    </section>` : ''}
     <section class="set-group">
       <h2 class="set-title">テーマカラー</h2>
       <div class="theme-swatches">${THEMES.map(([v, c, n]) => `<span class="theme-item${(s.theme || '') === v ? ' on' : ''}"><button type="button" class="theme-sw${(s.theme || '') === v ? ' on' : ''}" data-theme-val="${v}" aria-label="${n}" style="background:${c}"></button>${n}</span>`).join('')}</div>
@@ -74,6 +80,34 @@ async function viewSettings() {
     <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div>
     <div class="s-savebar" id="s-savebar"><button type="button" id="s-save-cancel" class="set-textbtn cancel">キャンセル</button><span class="s-save-count" id="s-save-count"></span><button type="button" id="s-save-btn" class="s-savebtn">保存する</button></div></div>`;
   wireSubScroll();
+  const legacyBtn = $('#s-import-legacy');
+  if (legacyBtn) legacyBtn.onclick = e => act(e.currentTarget, async () => {
+    const items = [];
+    for (const key of legacyKeys) {
+      try {
+        const raw = JSON.parse(localStorage.getItem(key) || 'null');
+        const convs = (raw && Array.isArray(raw.convs) ? raw.convs : [])
+          .filter(v => v && Array.isArray(v.messages) && v.messages.length)
+          .slice(-20)
+          .map(v => ({
+            id: typeof v.id === 'number' ? v.id : null,
+            messages: v.messages.slice(-100).map(m => ({
+              role: m.role === 'ai' ? 'ai' : 'user',
+              content: String(m.content || '').slice(0, 20000),
+            })).filter(m => m.content),
+          }))
+          .filter(v => v.messages.length);
+        if (convs.length) items.push({ identifier: key.slice('mk_askhist_'.length), convs });
+      } catch {}
+    }
+    if (!items.length) { toast('旧会話データがありません'); return; }
+    try {
+      const r = await api('/api/ask/import', { method: 'POST', body: { items } });
+      legacyKeys.forEach(k => localStorage.removeItem(k));
+      $('#set-legacy-ask')?.remove();
+      toast(`旧会話をアーカイブしました（${r.convs} 件）`);
+    } catch { toast('アップロードに失敗しました'); }
+  });
   // マスク（text-security）非対応環境では平文表示になってしまうため、その環境でのみ password 欄へ戻す
   if (!CSS.supports('-webkit-text-security', 'disc') && !CSS.supports('text-security', 'disc')) $('#s-llm-key').type = 'password';
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };

@@ -11,6 +11,7 @@
 import importlib.util
 import json
 import os
+import asyncio
 import sqlite3
 import sys
 import tempfile
@@ -99,9 +100,8 @@ def test_parsing_and_validation():
 
 
 def test_ask_models():
-    server.AskIn.model_validate({"identifier": "w1", "message": "hi", "history": [
-        {"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]})
-    check("AskIn：正常 history 通过", True)
+    server.AskIn.model_validate({"identifier": "w1", "message": "hi", "conv_id": 3})
+    check("AskIn：正常请求通过", True)
 
     def bad(payload, label):
         try:
@@ -110,9 +110,8 @@ def test_ask_models():
         except ValidationError:
             check("AskIn 拒绝：" + label, True)
 
-    bad({"identifier": "w1", "message": "hi", "history": [{"role": "system", "content": "x"}]}, "system 角色")
-    bad({"identifier": "w1", "message": "hi", "history": [{"role": "user", "content": 123}]}, "非字符串 content")
-    bad({"identifier": "w1", "message": "hi", "history": [{"role": "user", "content": "x"}] * 11}, "超过 10 条历史")
+    bad({"identifier": "w1", "message": "hi", "history": [{"role": "user", "content": "a"}]}, "客户端 history 字段")
+    bad({"identifier": "w1", "message": "hi", "conv_id": 0}, "非法 conv_id")
     bad({"identifier": "w1", "message": "x" * 4001}, "超长用户消息")
     bad({"identifier": "", "message": "hi"}, "空 identifier")
 
@@ -253,6 +252,111 @@ def test_ask_events_actions(tmp):
         server.llm_client.chat_stream = orig_stream
 
 
+def test_ask_persistence(tmp):
+    db = os.path.join(tmp, "persist.db")
+    make_db(db)
+    audio_dir = os.path.join(tmp, "audio-p")
+    os.makedirs(os.path.join(audio_dir, "words_edge"), exist_ok=True)
+    old_db, old_audio, old_root, old_ov = server.DB, server.AUDIO, server.ROOT, overrides.PATH
+    old_mig, old_cfg, old_stream, old_spawn = server._MIGRATED, server.llm_client.load_config, server.llm_client.chat_stream, server.spawn_audio_build
+    server.DB, server.AUDIO, server.ROOT = db, audio_dir, tmp
+    overrides.PATH = os.path.join(tmp, "overrides-p.json")
+    server._MIGRATED = False
+    server.llm_client.load_config = lambda db_path=None: {"url": "u", "key": "", "model": "m"}
+    server.spawn_audio_build = lambda: None
+    submitted = []
+
+    def call_ask(message, conv_id=None, chunks=("回答",)):
+        def fake_stream(messages, cfg=None):
+            submitted.append(messages)
+            yield from chunks
+        server.llm_client.chat_stream = fake_stream
+        resp = server.ask(server.AskIn(identifier="w1", message=message, conv_id=conv_id))
+
+        async def collect():
+            return [x async for x in resp.body_iterator]
+
+        raw = "".join(asyncio.run(collect()))
+        evs = [json.loads(x) for x in raw.splitlines() if x.strip()]
+        return evs, submitted[-1]
+
+    try:
+        evs, sent = call_ask("第一问", chunks=("第一", "回答"))
+        cid = evs[0]["id"] if evs and evs[0].get("t") == "conv" else None
+        hist = server.ask_history(identifier="w1", conv_id=None)
+        check("会话落库：首轮事件带 conv id、消息可读回",
+              cid and evs[0]["t"] == "conv" and hist["conv_id"] == cid
+              and hist["messages"] == [{"role": "user", "content": "第一问"},
+                                       {"role": "ai", "content": "第一回答"}]
+              and len(hist["convs"]) == 1 and hist["convs"][0]["snippet"] == "第一问",
+              (cid, hist))
+
+        evs, sent = call_ask("第二问", conv_id=cid, chunks=("第二回答",))
+        hist = server.ask_history(identifier="w1", conv_id=None)
+        check("会话落库：第二轮把上一轮 user+assistant 作为上下文、不重发当前问题",
+              [m["role"] for m in sent] == ["system", "user", "assistant", "user"]
+              and sent[1]["content"] == "第一问" and sent[2]["content"] == "第一回答"
+              and sent[3]["content"] == "第二问" and len(hist["messages"]) == 4
+              and hist["messages"][-1] == {"role": "ai", "content": "第二回答"},
+              (sent, hist))
+
+        evs, sent = call_ask("新会话", conv_id=None, chunks=("另一回答",))
+        cid2 = evs[0]["id"]
+        hist_default = server.ask_history(identifier="w1", conv_id=None)
+        hist_old = server.ask_history(identifier="w1", conv_id=cid)
+        check("新会话独立建 conv，默认取最新，可恢复旧会话",
+              cid2 != cid and hist_default["conv_id"] == cid2
+              and hist_default["messages"][0]["content"] == "新会话"
+              and hist_old["messages"][0]["content"] == "第一问"
+              and [c["id"] for c in hist_default["convs"]] == [cid2, cid],
+              (hist_default, hist_old))
+
+        # 错误也落 assistant 失败消息，保证刷新后能看到
+        def boom(messages, cfg=None):
+            raise RuntimeError("boom")
+        server.llm_client.chat_stream = boom
+        resp = server.ask(server.AskIn(identifier="w1", message="会失败", conv_id=cid2))
+
+        async def collect2():
+            return [x async for x in resp.body_iterator]
+        evs = [json.loads(x) for x in "".join(asyncio.run(collect2())).splitlines() if x.strip()]
+        hist_err = server.ask_history(identifier="w1", conv_id=cid2)
+        check("请求失败：保存失败回复、返回 err 事件",
+              evs[-1]["t"] == "err" and hist_err["messages"][-1]["content"].startswith("失敗しました："),
+              (evs, hist_err))
+
+        server.delete_ask_conv(cid2)
+        hist_after = server.ask_history(identifier="w1", conv_id=None)
+        check("删除会话：消息级联删除、默认回退到剩余会话",
+              hist_after["conv_id"] == cid and [c["id"] for c in hist_after["convs"]] == [cid], hist_after)
+        server.delete_ask_conv(cid)
+        hist_empty = server.ask_history(identifier="w1", conv_id=None)
+        check("删除最后一个会话后为空", hist_empty["conv_id"] is None and hist_empty["convs"] == []
+              and hist_empty["messages"] == [], hist_empty)
+
+        # 旧 localStorage 数据一次性导入（ai → assistant）
+        res = server.ask_import(server.AskImportIn.model_validate({
+            "items": [{"identifier": "w1", "convs": [{"id": 1700000000000, "messages": [
+                {"role": "user", "content": "旧问题"},
+                {"role": "ai", "content": "旧回答"},
+            ]}]}],
+        }))
+        hist_imp = server.ask_history(identifier="w1", conv_id=None)
+        arch_path = os.path.join(tmp, "data", "logs", res["archive"])
+        check("旧本地会话一次性归档导入服务端",
+              res["convs"] == 1 and os.path.exists(arch_path)
+              and hist_imp["conv_id"] is not None
+              and hist_imp["messages"] == [{"role": "user", "content": "旧问题"},
+                                           {"role": "ai", "content": "旧回答"}],
+              (res, hist_imp))
+    finally:
+        server.DB, server.AUDIO, server.ROOT = old_db, old_audio, old_root
+        overrides.PATH = old_ov
+        server._MIGRATED = old_mig
+        server.llm_client.load_config, server.llm_client.chat_stream = old_cfg, old_stream
+        server.spawn_audio_build = old_spawn
+
+
 def test_llm_judge_schema(tmp):
     orig_call, orig_reachable, orig_sleep = llm_judge._call, llm_judge.reachable, time.sleep
     time.sleep = lambda s: None
@@ -322,6 +426,7 @@ def main():
     test_ask_models()
     test_stream_events()
     test_ask_events_actions(tmp)
+    test_ask_persistence(tmp)
     test_llm_judge_schema(tmp)
     print("\n" + ("ALL PASS" if not fails else "FAILED: " + ", ".join(fails)))
     sys.exit(1 if fails else 0)

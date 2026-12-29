@@ -46,31 +46,14 @@ function wireAsk(el, c, onChanged) {
     return log.lastElementChild;
   };
 
-  // 会话历史（本机 localStorage，按单词分）：重开恢复上次对话继续问；「新しい会話」で新規、旧会话留在「履歴」里可恢复/删除。
-  // msgs=展示记录（user/ai），hist=发给模型的记录（user/assistant），恢复时由 msgs 映射。
-  const storeKey = 'mk_askhist_' + c.identifier;
-  let state = { active: null, convs: [] };
-  try { const raw = JSON.parse(localStorage.getItem(storeKey) || 'null'); if (raw && Array.isArray(raw.convs)) state = raw; } catch {}
-  let curConv = state.convs.find(v => v.id === state.active) || state.convs[state.convs.length - 1] || null;
-  if (!curConv) { curConv = { id: Date.now(), messages: [] }; state.convs.push(curConv); state.active = curConv.id; }
-  let msgs = curConv.messages;
-  let hist = msgs.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content }));
-  let sending = false;
-  const saveConv = () => {
-    curConv.messages = msgs.slice(-100);
-    state.convs = state.convs.filter(v => v.id === curConv.id || v.messages.length).slice(-20);
-    state.active = curConv.id;
-    try { localStorage.setItem(storeKey, JSON.stringify(state)); } catch {}
-  };
+  // 会話履歴はサーバー（SQLite）が唯一の保存先（ローカルには保存しない）。
+  let convs = [], convId = null, newDraft = true, msgs = [], sending = false, loaded = false;
   const tools = $('#ask-tools', el);
   tools.innerHTML = `<button class="chat-icon" id="ask-hist" type="button" aria-label="履歴" title="履歴">${ic('history')}</button><button class="chat-icon" id="ask-new" type="button" aria-label="新しい会話" title="新しい会話">${ic('newchat')}</button>`;
   const histBtn = $('#ask-hist', el), newBtn = $('#ask-new', el);
-  const updateTools = () => {
-    tools.hidden = !(msgs.length || state.convs.length > 1);
-    histBtn.hidden = state.convs.length <= 1;
-    histBtn.disabled = newBtn.disabled = sending;
-    const arch = $('#m-arch', el);
-    if (arch) arch.hidden = msgs.length > 0;
+  const fmtDate = ts => {
+    const d = new Date(ts);
+    return isNaN(d.getTime()) ? '' : d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
   const renderMsgs = () => {
     log.innerHTML = msgs.map(messageHTML).join('');
@@ -78,26 +61,49 @@ function wireAsk(el, c, onChanged) {
     empty.hidden = !!msgs.length;
     if (msgs.length) scrollBottom();
   };
-  const fmtDate = ts => new Date(ts).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const updateTools = () => {
+    const canHist = convs.length > (newDraft ? 0 : 1);
+    tools.hidden = !(msgs.length || convs.length);
+    histBtn.hidden = !canHist;
+    histBtn.disabled = newBtn.disabled = sending || !loaded;
+    const arch = $('#m-arch', el);
+    if (arch) arch.hidden = msgs.length > 0;
+  };
   const renderHistList = () => {
-    histList.innerHTML = state.convs.slice().reverse().map(v => {
-      const first = v.messages.find(m => m.role === 'user');
-      const snippet = first ? first.content : '（空の会話）';
-      const current = v.id === curConv.id;
+    histList.innerHTML = convs.map(v => {
+      const current = !newDraft && v.id === convId;
+      const snippet = v.snippet || '（空の会話）';
       return `<div class="ask-histitem${current ? ' cur' : ''}">
         <button class="ask-resume" data-resume="${v.id}" type="button">
-          <span class="ask-histdate">${fmtDate(v.id)}${current ? ' · 現在の会話' : ''}</span>
+          <span class="ask-histdate">${fmtDate(v.updated_at || v.created_at)}${current ? ' · 現在の会話' : ''}</span>
           <span class="ask-histsummary">${esc(snippet)}</span>
         </button>
         <button class="chat-icon ask-delete" data-del="${v.id}" type="button" aria-label="会話を削除" title="削除">${ic('trash')}</button>
       </div>`;
     }).join('') || '<div class="ask-histempty">履歴はありません</div>';
   };
-  const activate = conv => {
-    curConv = conv; state.active = conv.id;
-    msgs = conv.messages;
-    hist = msgs.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content }));
-    renderMsgs(); saveConv(); updateTools();
+  const loadThread = async cid => {
+    try {
+      const q = 'identifier=' + encodeURIComponent(c.identifier) + (cid != null ? '&conv_id=' + cid : '');
+      const res = await api('/api/ask/history?' + q);
+      convs = res.convs || [];
+      convId = res.conv_id ?? null;
+      newDraft = convId == null;
+      msgs = res.messages || [];
+    } catch {
+      toast('会話履歴を読み込めませんでした');
+    } finally {
+      loaded = true;
+      renderMsgs();
+      updateTools();
+    }
+  };
+  const syncConvs = async () => {
+    try {
+      const res = await api('/api/ask/history?identifier=' + encodeURIComponent(c.identifier));
+      convs = res.convs || convs;
+      updateTools();
+    } catch {}
   };
   const focusInput = () => {
     positionSheets(kbPredictedHeight());
@@ -108,50 +114,54 @@ function wireAsk(el, c, onChanged) {
     if (show) { askIn.blur(); renderHistList(); }
   };
   newBtn.onclick = () => {
-    if (sending) return;
-    const conv = { id: Date.now(), messages: [] };
-    state.convs.push(conv);
-    activate(conv);
+    if (sending || !loaded) return;
+    convId = null; newDraft = true; msgs = [];
+    renderMsgs(); updateTools();
     showHistory(false);
     focusInput();
   };
-  histBtn.onclick = () => { if (!sending) showHistory(historyPanel.hidden); };
+  histBtn.onclick = () => { if (!sending && loaded) showHistory(historyPanel.hidden); };
   $('#ask-hist-close', el).onclick = () => showHistory(false);
-  histList.onclick = e => {
+  histList.onclick = async e => {
     if (sending) return;
     const del = e.target.closest('[data-del]'), res = e.target.closest('[data-resume]');
     if (del) {
       const id = +del.dataset.del;
-      state.convs = state.convs.filter(v => v.id !== id);
-      if (curConv.id === id) {
-        if (!state.convs.length) state.convs.push({ id: Date.now(), messages: [] });
-        activate(state.convs[state.convs.length - 1]);
-      }
-      saveConv(); renderHistList(); updateTools();
+      try { await api('/api/ask/conv/' + id, { method: 'DELETE' }); }
+      catch { toast('削除に失敗しました'); return; }
+      convs = convs.filter(v => v.id !== id);
+      if (convId === id) { await loadThread(null); renderHistList(); }
+      else { renderHistList(); updateTools(); }
     } else if (res) {
-      const conv = state.convs.find(v => v.id === +res.dataset.resume);
-      if (conv) { activate(conv); showHistory(false); focusInput(); }
+      const id = +res.dataset.resume;
+      if (id === convId && !newDraft) { showHistory(false); focusInput(); return; }
+      await loadThread(id);
+      showHistory(false); focusInput();
     }
   };
+
   renderMsgs();
   updateTools();
+  const initPromise = loadThread(null);
 
   const send = async text => {
     if (sending) return;
     sending = true;
+    updateTools();
+    await initPromise;
     bubble('user', text, true);
-    msgs.push({ role: 'user', content: text }); saveConv(); updateTools();
+    msgs.push({ role: 'user', content: text }); updateTools();
     // 等待动画：三个点轮流跳；首个增量到达时换成逐渐长出来的气泡
     log.insertAdjacentHTML('beforeend', '<div class="msg msg-ai msg-typing" aria-label="AIが回答中"><i></i><i></i><i></i></div>');
     scrollBottom();
     const wait = log.lastElementChild;
     let ai = null, full = '';
     try {
-      // 流式（NDJSON 一行一个事件）：d=增量 / end=结束（动作模式的 reply 和执行结果在这） / err
+      // 流式（NDJSON 一行一个事件）：conv=新会话 id / d=增量 / end=结束 / err=出错
       const r = await fetch('/api/ask', {
         headers: { 'content-type': 'application/json' },
         method: 'POST',
-        body: JSON.stringify({ identifier: c.identifier, message: text, history: hist.slice(-10).map(m => ({ role: m.role, content: m.content.slice(0, 4000) })) }),
+        body: JSON.stringify({ identifier: c.identifier, message: text, conv_id: convId }),
       });
       if (!r.ok || !r.body) throw new Error(await r.text());
       const reader = r.body.getReader();
@@ -167,7 +177,9 @@ function wireAsk(el, c, onChanged) {
           buf = buf.slice(nl + 1);
           if (!line) continue;
           const ev = JSON.parse(line);
-          if (ev.t === 'd') {
+          if (ev.t === 'conv') {
+            if (ev.id != null) { convId = ev.id; newDraft = false; }
+          } else if (ev.t === 'd') {
             // 用户上滑后就停在原处；只有原本贴底时才让流式气泡继续跟随。
             const follow = nearBottom();
             if (!ai) { wait.remove(); ai = bubble('ai', '', false); }
@@ -199,8 +211,8 @@ function wireAsk(el, c, onChanged) {
         ai.innerHTML = mdHTML(full);
         if (follow) scrollBottom(); else updLogFade(log);
       }
-      hist.push({ role: 'user', content: text }, { role: 'assistant', content: full });
-      msgs.push({ role: 'ai', content: full }); saveConv();
+      msgs.push({ role: 'ai', content: full });
+      await syncConvs();
     } catch (err) {
       let msg = err.message;
       try { msg = JSON.parse(msg).detail || msg; } catch {}
@@ -214,8 +226,8 @@ function wireAsk(el, c, onChanged) {
         wait.textContent = '失敗しました：' + msg;
         full = '失敗しました：' + msg;
       }
-      hist.push({ role: 'user', content: text }, { role: 'assistant', content: full });
-      msgs.push({ role: 'ai', content: full }); saveConv();
+      msgs.push({ role: 'ai', content: full });
+      if (convId != null) await syncConvs();
       if (follow) scrollBottom();
     } finally {
       sending = false;

@@ -67,7 +67,9 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
   人工补录写在 `words.manual`、异读合并写 `alt_readings`、归档状态写 `archive_reason`，这几列重导时保留。
 - `app/server.py`：FastAPI + SQLite + FSRS；`/api/ask` 流式 NDJSON，动作模式（整条回复以 `@@ACTION` 开头，
   随后是 JSON）收完校验执行修复动作（列表见 ASK_PROMPT / `tools/overrides.py`）后在 end 里回 reply + done。
-  每轮对话追加到 VPS `data/logs/ask.jsonl`（畸形动作原文另记 `ask.log`）；前端 localStorage 仍保留展示用历史。
+  会话记录存服务端 SQLite 的 `ask_convs`/`ask_msgs`（`/api/ask/history`、`/api/ask/conv/{id}`）；
+  旧版前端 localStorage 会话由设置页临时按钮一次性 POST `/api/ask/import` 归档（`data/logs/ask_legacy_*.json`）并导入；
+  每轮另记 `data/logs/ask.jsonl`（畸形动作原文另记 `ask.log`）。
 - `static/`：无框架 PWA，JS 已按章节拆分（加载顺序即依赖顺序：`md → core → lookup → audio → debug → parts → shell → home → study → sheet → chat → pending → words → settings → gestures → app`，`app.js` 只剩启动代码），共用同一版本号（`sync.py` 校验 core 的 APP_VERSION + index 全部 `?v=` + sw）。`launchd/` 里只有导出推送 plist 在用（服务常驻 plist 不使用）。
 
 ## 关键设计决定（改之前先确认要不要动）

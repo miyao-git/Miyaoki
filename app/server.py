@@ -77,6 +77,22 @@ app.add_middleware(GZipMiddleware, minimum_size=500)
 _MIGRATED = False
 
 
+def _ensure_ask_tables(con):
+    con.execute(
+        "create table if not exists ask_convs ("
+        "id integer primary key autoincrement, identifier text not null, "
+        "created_at text not null, updated_at text not null)"
+    )
+    con.execute(
+        "create table if not exists ask_msgs ("
+        "id integer primary key autoincrement, "
+        "conv_id integer not null references ask_convs(id) on delete cascade, "
+        "role text not null, content text not null, created_at text not null)"
+    )
+    con.execute("create index if not exists idx_ask_convs_ident on ask_convs(identifier, updated_at)")
+    con.execute("create index if not exists idx_ask_msgs_conv on ask_msgs(conv_id, id)")
+
+
 def db():
     con = sqlite3.connect(DB)
     con.row_factory = sqlite3.Row
@@ -97,6 +113,7 @@ def db():
             "create table if not exists push_subscriptions "
             "(endpoint text primary key, p256dh text not null, auth text not null, created_at text)"
         )
+        _ensure_ask_tables(con)
         con.commit()
         _MIGRATED = True
     return con
@@ -721,17 +738,34 @@ def add_word(body: AddWordIn):
 
 # ---------- AI 助手：词卡问答 + 修复动作 ----------
 
-class AskMessage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    role: Literal["user", "assistant"]
-    content: str = Field(max_length=4000)
-
-
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     identifier: str = Field(min_length=1, max_length=64)
     message: str = Field(min_length=1, max_length=4000)
-    history: list[AskMessage] = Field(default_factory=list, max_length=10)   # 只发最近 10 条
+    conv_id: int | None = Field(default=None, ge=1)
+
+
+class AskImportMsg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant", "ai"]
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class AskImportConv(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int | None = None
+    messages: list[AskImportMsg] = Field(min_length=1, max_length=100)
+
+
+class AskImportItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    identifier: str = Field(min_length=1, max_length=64)
+    convs: list[AskImportConv] = Field(min_length=1, max_length=20)
+
+
+class AskImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[AskImportItem] = Field(min_length=1, max_length=500)
 
 
 KANA_READING_RE = re.compile(r"^[\u3041-\u309fーゝゞ]+$")
@@ -944,7 +978,7 @@ def _log_ask_fail(ident, text):
         pass
 
 
-def _log_ask_turn(ident, headline, message, reply=None, done=None, error=None, raw=None):
+def _log_ask_turn(ident, headline, message, reply=None, done=None, error=None, raw=None, conv_id=None):
     """每轮对话记一行 JSONL 到 data/logs/ask.jsonl（VPS 本地持久化，便于跨设备/事后回查）。"""
     try:
         log_dir = os.path.join(ROOT, "data", "logs")
@@ -956,6 +990,8 @@ def _log_ask_turn(ident, headline, message, reply=None, done=None, error=None, r
             "message": message,
             "reply": reply,
         }
+        if conv_id is not None:
+            rec["conv_id"] = conv_id
         if done:
             rec["done"] = done
         if error:
@@ -1056,48 +1092,49 @@ def _nd(obj):
     return json.dumps(obj, ensure_ascii=False) + "\n"
 
 
-@app.post("/api/ask")
-def ask(body: AskIn):
-    """流式响应（NDJSON）：{"t":"d","v":增量} … {"t":"end","reply":..,"done":[..]}。
+def _done_text(reply, results):
+    lines = [("✓ " if r["ok"] else "✗ ") + r["message"] for r in results]
+    return reply + (("\n" + "\n".join(lines)) if lines else "")
 
-    普通回答边生成边流；动作模式（@@ACTION 开头）整段缓冲，收完校验执行后一次性给
-    reply + done（[{ok, message}]）。占位/空回复静默重试一轮，再不行发 err。
-    """
+
+def _save_ask_assistant(conv_id, content):
+    if conv_id is None:
+        return
     con = db()
-    if not con.execute("select 1 from words where identifier=?", (body.identifier,)).fetchone():
-        con.close()
-        raise HTTPException(404, "no such word")
-    ctx = ask_context(con, body.identifier)
-    messages = [{"role": "system", "content": ASK_PROMPT.format(
-        word=json.dumps(ctx, ensure_ascii=False))}]
-    # 上下文只留最近 10 条（入口已校验角色/长度/条数），token 不会越滚越大
-    messages += [{"role": m.role, "content": m.content} for m in body.history]
-    messages.append({"role": "user", "content": body.message})
+    now = iso(utcnow())
+    con.execute("insert into ask_msgs(conv_id, role, content, created_at) values (?, 'assistant', ?, ?)",
+                (conv_id, content, now))
+    con.execute("update ask_convs set updated_at=? where id=?", (now, conv_id))
+    con.commit()
     con.close()
-    cfg = llm_client.load_config(DB)
-
-    def gen():
-        for ev in _ask_events(messages, body.identifier, cfg, ctx["headline"], body.message):
-            yield _nd(ev)
-
-    return StreamingResponse(gen(), media_type="application/x-ndjson")
 
 
-def _ask_events(messages, ident, cfg, headline="", message=""):
+def _load_ask_history(con, conv_id, limit=10):
+    rows = con.execute(
+        "select role, content from ask_msgs where conv_id=? order by id desc limit ?",
+        (conv_id, limit)).fetchall()
+    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+
+def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
     """NDJSON 事件流本体（与 HTTP 解耦，便于单测）：d 增量 / end 结束 / err 出错。"""
-    text, streamed = "", False
+    text, streamed, shown = "", False, []
     for event in _chat_events(messages, cfg):
         kind, val = event[0], event[1]
         if kind == "delta":
+            shown.append(val)
             yield {"t": "d", "v": val}
         elif kind == "error":
-            _log_ask_turn(ident, headline, message, error=val)
+            content = ("".join(shown) + "\n" if shown else "") + "失敗しました：" + val
+            _log_ask_turn(ident, headline, message, error=val, conv_id=conv_id)
+            _save_ask_assistant(conv_id, content)
             yield {"t": "err", "msg": val}
             return
         else:
             text, streamed = val, event[2]
     if streamed:
-        _log_ask_turn(ident, headline, message, reply=text)
+        _log_ask_turn(ident, headline, message, reply=text, conv_id=conv_id)
+        _save_ask_assistant(conv_id, text)
         yield {"t": "end", "reply": None, "done": []}
         return
     parsed = parse_action_reply(text)
@@ -1106,7 +1143,8 @@ def _ask_events(messages, ident, cfg, headline="", message=""):
         _log_ask_fail(ident, text)
         err_msg = "动作格式错误，未执行任何修改"
         done = [{"ok": False, "message": err_msg}]
-        _log_ask_turn(ident, headline, message, reply="", done=done, error=err_msg, raw=text)
+        _log_ask_turn(ident, headline, message, reply="", done=done, error=err_msg, raw=text, conv_id=conv_id)
+        _save_ask_assistant(conv_id, _done_text("", done))
         yield {"t": "end", "reply": "", "done": done}
         return
     actions, err = validate_actions(parsed["actions"])
@@ -1114,7 +1152,7 @@ def _ask_events(messages, ident, cfg, headline="", message=""):
     if err:
         _log_ask_fail(ident, text)
         results = [{"ok": False, "message": err}]
-        _log_ask_turn(ident, headline, message, reply=reply, done=results, error=err, raw=text)
+        _log_ask_turn(ident, headline, message, reply=reply, done=results, error=err, raw=text, conv_id=conv_id)
     elif actions:
         con = db()
         results, audio_touched = run_actions(con, ident, actions)
@@ -1122,10 +1160,134 @@ def _ask_events(messages, ident, cfg, headline="", message=""):
         con.close()
         if audio_touched and any(r["ok"] for r in results):
             spawn_audio_build()
-        _log_ask_turn(ident, headline, message, reply=reply, done=results)
+        _log_ask_turn(ident, headline, message, reply=reply, done=results, conv_id=conv_id)
     else:
-        _log_ask_turn(ident, headline, message, reply=reply)
+        _log_ask_turn(ident, headline, message, reply=reply, conv_id=conv_id)
+    _save_ask_assistant(conv_id, _done_text(reply, results))
     yield {"t": "end", "reply": reply, "done": results}
+
+
+@app.post("/api/ask")
+def ask(body: AskIn):
+    """流式响应（NDJSON）：conv=会话 id / d=增量 / end=结束 / err=出错。
+
+    会话记录存服务端 ask_convs/ask_msgs；动作模式（@@ACTION 开头）整段缓冲，收完校验
+    执行后一次性给 reply + done（[{ok, message}]）。占位/空回复静默重试一轮，再不行发 err。
+    """
+    con = db()
+    if not con.execute("select 1 from words where identifier=?", (body.identifier,)).fetchone():
+        con.close()
+        raise HTTPException(404, "no such word")
+    ctx = ask_context(con, body.identifier)
+    now = iso(utcnow())
+    conv_id = body.conv_id
+    if conv_id is None:
+        cur = con.execute(
+            "insert into ask_convs(identifier, created_at, updated_at) values (?, ?, ?)",
+            (body.identifier, now, now))
+        conv_id = cur.lastrowid
+    elif not con.execute("select 1 from ask_convs where id=? and identifier=?",
+                         (conv_id, body.identifier)).fetchone():
+        con.close()
+        raise HTTPException(404, "no such conversation")
+    history = _load_ask_history(con, conv_id)
+    messages = [{"role": "system", "content": ASK_PROMPT.format(
+        word=json.dumps(ctx, ensure_ascii=False))}]
+    messages += history
+    messages.append({"role": "user", "content": body.message})
+    con.execute("insert into ask_msgs(conv_id, role, content, created_at) values (?, 'user', ?, ?)",
+                (conv_id, body.message, now))
+    con.execute("update ask_convs set updated_at=? where id=?", (now, conv_id))
+    con.commit()
+    con.close()
+    cfg = llm_client.load_config(DB)
+
+    def gen():
+        yield _nd({"t": "conv", "id": conv_id})
+        for ev in _ask_events(messages, body.identifier, cfg, ctx["headline"], body.message, conv_id):
+            yield _nd(ev)
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson")
+
+
+@app.get("/api/ask/history")
+def ask_history(identifier: str = Query(min_length=1, max_length=64),
+                conv_id: int | None = Query(default=None, ge=1)):
+    con = db()
+    rows = con.execute(
+        """select c.id, c.created_at, c.updated_at,
+                  (select m.content from ask_msgs m
+                   where m.conv_id=c.id and m.role='user' order by m.id limit 1) as snippet
+           from ask_convs c where c.identifier=?
+           order by c.updated_at desc, c.id desc limit 20""",
+        (identifier,)).fetchall()
+    convs = [{"id": r["id"], "created_at": r["created_at"], "updated_at": r["updated_at"],
+              "snippet": r["snippet"] or ""} for r in rows]
+    if conv_id is not None:
+        if not any(c["id"] == conv_id for c in convs):
+            exists = con.execute("select 1 from ask_convs where id=? and identifier=?",
+                                 (conv_id, identifier)).fetchone()
+            con.close()
+            if not exists:
+                raise HTTPException(404, "no such conversation")
+            active_id = conv_id
+        else:
+            active_id = conv_id
+    else:
+        active_id = convs[0]["id"] if convs else None
+    messages = []
+    if active_id is not None:
+        mrows = con.execute(
+            "select role, content from ask_msgs where conv_id=? order by id desc limit 200",
+            (active_id,)).fetchall()
+        messages = [{"role": "ai" if r["role"] == "assistant" else "user", "content": r["content"]}
+                    for r in reversed(mrows)]
+    con.close()
+    return {"conv_id": active_id, "messages": messages, "convs": convs}
+
+
+@app.delete("/api/ask/conv/{conv_id}")
+def delete_ask_conv(conv_id: int):
+    con = db()
+    con.execute("delete from ask_msgs where conv_id=?", (conv_id,))
+    con.execute("delete from ask_convs where id=?", (conv_id,))
+    con.commit()
+    con.close()
+    return {"ok": True}
+
+
+@app.post("/api/ask/import")
+def ask_import(body: AskImportIn):
+    """一次性归档导入旧版前端 localStorage 会话（设置页临时按钮触发，用完可删）。"""
+    log_dir = os.path.join(ROOT, "data", "logs")
+    os.makedirs(log_dir, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    archive = f"ask_legacy_{stamp}.json"
+    with open(os.path.join(log_dir, archive), "w", encoding="utf-8") as f:
+        json.dump(body.model_dump(), f, ensure_ascii=False, indent=1)
+    con = db()
+    n = 0
+    for item in body.items:
+        for cv in item.convs:
+            ts = iso(utcnow())
+            if cv.id and cv.id > 10**11:      # 旧会话 id 是 Date.now() 毫秒时间戳
+                try:
+                    ts = dt.datetime.fromtimestamp(cv.id / 1000, dt.timezone.utc).isoformat(timespec="seconds")
+                except (ValueError, OSError):
+                    pass
+            cur = con.execute(
+                "insert into ask_convs(identifier, created_at, updated_at) values (?, ?, ?)",
+                (item.identifier, ts, ts))
+            cid = cur.lastrowid
+            for m in cv.messages:
+                role = "assistant" if m.role in ("assistant", "ai") else "user"
+                con.execute(
+                    "insert into ask_msgs(conv_id, role, content, created_at) values (?, ?, ?, ?)",
+                    (cid, role, m.content, ts))
+            n += 1
+    con.commit()
+    con.close()
+    return {"ok": True, "convs": n, "archive": archive}
 
 
 @app.get("/api/pending")
