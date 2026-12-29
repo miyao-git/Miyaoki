@@ -30,6 +30,12 @@
 - **图标与操作**：统一 `ic()`/`IC` 的 SVG（`currentColor`），不用 emoji 代替图标；纯图标按钮必须有
   日文 `aria-label`，不熟悉的图标补 `title`。发请求的按钮用 `act()`（见 AGENTS.md）；
   保留已有 hover/active/disabled 反馈，不添加夸张缩放动画。
+- **栏位模糊**：固定栏（顶栏/底栏/单词一览头/设置保存条）的模糊只由单个 `::before` 层承担
+  （tint 渐变 + backdrop blur + mask 同停靠同步），从屏幕顶（或栏上沿外）起、到内容静止位置为止
+  消尽，不侵占内容静止区；裁剪线处 tint 必须满不透明。令牌见 `:root` 的 `--blur-radius` /
+  `--blur-saturate` / `--bar-a*`（从 `--bg` 派生）/ `--barm-a*`；栏上可操作元素（搜索框、筛选胶囊）
+  用半透明面 `--bar-chip-bg` 浮在层上，自身不加 backdrop-filter。横滑分页与快照层动画中关闭模糊。
+  聊天日志两端是 mask 淡出不是模糊，边距用 `--fade-edge`。几何细节与坑见 PITFALLS「模糊层几何」。
 
 ## 3. 按钮规范
 
