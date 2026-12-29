@@ -1053,21 +1053,26 @@ def _ask_events(messages, ident, cfg):
             return
         else:
             text, streamed = val, event[2]
-    reply, results = text, []
-    parsed = None if streamed else parse_action_reply(text)
-    if parsed is not None:
-        actions, err = validate_actions(parsed["actions"])
-        reply = parsed["reply"]
-        if err:
-            results = [{"ok": False, "message": err}]
-        elif actions:
-            con = db()
-            results, audio_touched = run_actions(con, ident, actions)
-            con.commit()
-            con.close()
-            if audio_touched and any(r["ok"] for r in results):
-                spawn_audio_build()
-    yield {"t": "end", "reply": None if streamed else reply, "done": results}
+    if streamed:
+        yield {"t": "end", "reply": None, "done": []}
+        return
+    parsed = parse_action_reply(text)
+    if parsed is None:
+        # 进了 @@ACTION 动作模式但 JSON/字段畸形：明确失败，绝不把协议文本原样回给用户
+        yield {"t": "end", "reply": "", "done": [{"ok": False, "message": "动作格式错误，未执行任何修改"}]}
+        return
+    actions, err = validate_actions(parsed["actions"])
+    reply, results = parsed["reply"], []
+    if err:
+        results = [{"ok": False, "message": err}]
+    elif actions:
+        con = db()
+        results, audio_touched = run_actions(con, ident, actions)
+        con.commit()
+        con.close()
+        if audio_touched and any(r["ok"] for r in results):
+            spawn_audio_build()
+    yield {"t": "end", "reply": reply, "done": results}
 
 
 @app.get("/api/pending")

@@ -155,10 +155,10 @@ def judge(tasks, workers=WORKERS, url=URL, model=MODEL, cache_path=CACHE, quiet=
     def stale(k):
         """缓存里的判定是别的模型（或者没记来源）做的 → 想让当前模型复核一遍。"""
         v = cache.get(k)
-        return bool(v) and v.get("_model") != model
+        return isinstance(v, dict) and v.get("_model") != model
 
     todo = [(k, p) for k, p, _ in tasks
-            if rejudge or k not in cache or (recheck_stale and stale(k))]
+            if rejudge or not valid(k, cache.get(k)) or (recheck_stale and stale(k))]
     fail = 0
 
     def work(item):
@@ -190,8 +190,9 @@ def judge(tasks, workers=WORKERS, url=URL, model=MODEL, cache_path=CACHE, quiet=
                     fail += 1
                 else:
                     v["_model"] = model
-                    if k in cache and cache[k].get("_model") != model:
-                        v["_prev"] = cache[k]      # 复核：旧判定留在 _prev，不丢
+                    old = cache.get(k)
+                    if isinstance(old, dict) and valid(k, old) and old.get("_model") != model:
+                        v["_prev"] = old           # 复核：旧判定留在 _prev，不丢
                     cache[k] = v
                 if done % 100 == 0:
                     save_cache(cache, cache_path)      # 中途也存一下，断了不用重头

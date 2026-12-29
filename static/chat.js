@@ -151,7 +151,7 @@ function wireAsk(el, c, onChanged) {
       const r = await fetch('/api/ask', {
         headers: { 'content-type': 'application/json' },
         method: 'POST',
-        body: JSON.stringify({ identifier: c.identifier, message: text, history: hist.slice(-10) }),
+        body: JSON.stringify({ identifier: c.identifier, message: text, history: hist.slice(-10).map(m => ({ role: m.role, content: m.content.slice(0, 4000) })) }),
       });
       if (!r.ok || !r.body) throw new Error(await r.text());
       const reader = r.body.getReader();

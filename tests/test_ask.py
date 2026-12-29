@@ -207,6 +207,14 @@ def test_ask_events_actions(tmp):
         check("畸形动作拒绝执行且标记失败",
               end["done"] and end["done"][0]["ok"] is False and before == after, end)
 
+        # 3b) 畸形 @@ACTION JSON：不改库，也不把协议原文回给用户
+        evs = ask_once(['@@ACTION\n{bad'])
+        end = evs[-1]
+        check("畸形 @@ACTION 明确失败且不显示协议原文",
+              end["done"] and end["done"][0]["ok"] is False
+              and "@@ACTION" not in (end["reply"] or "") and "bad" not in (end["reply"] or ""),
+              end)
+
         # 4) 组合动作部分失败：逐项结果，不算全成功；成功的动作仍落库并触发音频
         spawned.clear()
         evs = ask_once(['@@ACTION\n{"actions":[{"do":"drop_example","id":"nope"},'
@@ -257,6 +265,19 @@ def test_llm_judge_schema(tmp):
         cache = llm_judge.load_cache(legacy_path)
         check("离线判定：合法旧缓存迁移到新 key 且不重问",
               res.get("ex:2:new", {}).get("match") is False and "ex:2:new" in cache, (res, cache))
+
+        # 当前 key 下已有坏缓存：不能既不采用也不重问，必须重新请求并覆盖
+        cur_path = os.path.join(tmp, "curbad.json")
+        with open(cur_path, "w", encoding="utf-8") as f:
+            json.dump({"ex:2:cur": {"match": "false"}}, f)
+        calls2 = []
+        llm_judge._call = lambda p, url=None, model=None: (calls2.append(p) or {"match": True})
+        res = llm_judge.judge([("ex:2:cur", "p", None)], url="u", model="m",
+                              cache_path=cur_path, quiet=True, validate=validate)
+        entry = llm_judge.load_cache(cur_path).get("ex:2:cur", {})
+        check("离线判定：当前 key 坏缓存会重问并覆盖",
+              res.get("ex:2:cur", {}).get("match") is True and len(calls2) == 1
+              and entry.get("match") is True and "_prev" not in entry, (res, calls2, entry))
 
         # 旧缓存里的坏类型不能迁移
         with open(legacy_path, "w", encoding="utf-8") as f:
