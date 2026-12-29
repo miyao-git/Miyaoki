@@ -750,6 +750,7 @@ body.swiping .topbar::before, body.swiping .wl-head::before { -webkit-backdrop-f
 .set-input { width: 120px; height: 48px; margin: 0; padding: 0 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); background: var(--card2); font-size: 16px; text-align: right; flex: none; }
 .set-input:focus { outline: none; border-color: var(--accent); }
 .set-input.wfull { width: 100%; text-align: left; display: block; }
+.set-keymask { -webkit-text-security: disc; text-security: disc; }   /* APIキー欄：パスワード欄ではなく密钥として扱い表示だけマスク（自動入力・新規パスワード生成の対象外にする） */
 .set-sel { text-align: left; padding-right: 36px; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M5 9l7 7 7-7'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
 .set-ctlwrap { display: flex; align-items: stretch; gap: 8px; flex: 1; justify-content: flex-end; min-width: 0; }   /* stretch：按钮盒与下拉框同高同框，文字不再偏上3px（center 时替换元素基線偏移） */
 .set-ctlwrap .set-input { flex: 1; width: auto; min-width: 0; }
