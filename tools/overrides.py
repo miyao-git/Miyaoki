@@ -243,14 +243,15 @@ def drop_example(con, ident, ex_id, audio_dir=None):
     if row is None:
         raise KeyError(ident)
     ex = jload(row[0], [])
-    if not any(str(e.get("id")) == str(ex_id) for e in ex):
+    target = next((e for e in ex if str(e.get("id")) == str(ex_id)), None)
+    if target is None:
         return False, f"例文 {ex_id} が見つかりません"
     drop = load().get(ident, {}).get("drop_examples", [])
     if str(ex_id) not in [str(x) for x in drop]:
         drop.append(str(ex_id))
     ov = record(ident, drop_examples=drop)
     apply_word(con, ident, ov, audio_dir)
-    return True, f"例文（{ex_id}）を削除しました"
+    return True, f"例文（{ex_id}）を削除しました：「{target.get('ja', '')}」"
 
 
 def add_example(con, ident, ja, audio_dir=None):
@@ -272,7 +273,7 @@ def add_example(con, ident, ja, audio_dir=None):
     drop = [x for x in ovs.get("drop_examples", []) if str(x) != key]
     ov = record(ident, add_examples=adds, drop_examples=drop)
     apply_word(con, ident, ov, audio_dir)
-    return True, f"例文（{key}）を追加しました"
+    return True, f"例文（{key}）を追加しました：「{ja}」"
 
 
 if __name__ == "__main__":

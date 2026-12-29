@@ -64,8 +64,13 @@ def test_prompt_and_context(tmp):
     ctx = server.ask_context(con, "w1")
     con.close()
     check("context 带异读 accent", ctx["alt_readings"] == [{"reading": "はた", "accent": "1/2"}], ctx["alt_readings"])
+    check("context 例句带来源标记（非数字 id=added）",
+          ctx["examples"][0]["origin"] == "added", ctx["examples"])
+    check("context 带已删/已加例句记录字段",
+          "removed_examples" in ctx and "added_examples" in ctx, ctx)
     check("prompt 纠正 accent 说明", "0＝平板型" in server.ASK_PROMPT and "而不是頭高型" in server.ASK_PROMPT)
     check("prompt 声明 @@ACTION 动作前缀", "@@ACTION" in server.ASK_PROMPT)
+    check("prompt 说明动作结果可信/旧词卡状态", "服务端真实执行结果" in server.ASK_PROMPT and "origin：corpus" in server.ASK_PROMPT)
 
 
 def test_parsing_and_validation():
