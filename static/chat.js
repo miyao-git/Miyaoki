@@ -302,10 +302,8 @@ function wireAsk(el, c, onChanged) {
           ai = bubble('ai', '', false, turnEl);
         }
         if (end.done.length) {
-          const okAny = end.done.some(r2 => r2.ok), allOk = end.done.every(r2 => r2.ok);
+          const okAny = end.done.some(r2 => r2.ok);
           if (!toolCount) full += '\n' + end.done.map(r2 => (r2.ok ? '✓ ' : '✗ ') + r2.message).join('\n');   // 无逐条事件时（校验失败等）行仍进正文
-          if (allOk) toast('修正しました');
-          else if (okAny) toast('一部失敗しました');
           if (okAny && onChanged) onChanged();   // 下のカード/詳細を読み直す（削除した例文が残らないように）
         }
         if (ai) ai.innerHTML = mdHTML(full);
