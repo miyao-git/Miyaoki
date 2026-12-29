@@ -195,15 +195,17 @@ def test_ask_events_actions(tmp):
         check("普通回答里 actions 不执行、不改库",
               end["t"] == "end" and end["done"] == [] and "はた" in alt, (end, alt))
 
-        # 2) @@ACTION 动作模式执行并返回结构化结果
+        # 2) @@ACTION 动作模式：先发 tool（动作参数）再执行，end 里返回结构化结果
         evs = ask_once(['@@ACTION\n{"actions":[{"do":"remove_alt_reading","reading":"はた"}],"reply":"已删除"}'])
         end = evs[-1]
         con = sqlite3.connect(db)
         alt = con.execute("select alt_readings from words where identifier='w1'").fetchone()[0]
         con.close()
-        check("@@ACTION 动作模式执行成功",
-              not any(e["t"] == "d" for e in evs) and end["reply"] == "已删除"
-              and end["done"] and end["done"][0]["ok"] is True and alt is None, (end, alt))
+        check("@@ACTION 动作模式：tool 事件 + 执行成功",
+              [e["t"] for e in evs] == ["tool", "end"]
+              and evs[0]["calls"] == [{"do": "remove_alt_reading", "reading": "はた"}]
+              and end["reply"] == "已删除"
+              and end["done"] and end["done"][0]["ok"] is True and alt is None, (evs, alt))
 
         # 3) 畸形动作整条拒绝、不改库、结果为失败
         before = open(ov_path, encoding="utf-8").read() if os.path.exists(ov_path) else ""
@@ -211,7 +213,8 @@ def test_ask_events_actions(tmp):
         end = evs[-1]
         after = open(ov_path, encoding="utf-8").read() if os.path.exists(ov_path) else ""
         check("畸形动作拒绝执行且标记失败",
-              end["done"] and end["done"][0]["ok"] is False and before == after, end)
+              end["done"] and end["done"][0]["ok"] is False and before == after
+              and not any(e["t"] == "tool" for e in evs), (evs, end))
 
         # 3b) 畸形 @@ACTION JSON：不改库、不显示协议原文，但原文记入 ask.log / ask.jsonl 供回查
         evs = ask_once(['@@ACTION\n{bad'], "坏动作问题")
@@ -233,9 +236,11 @@ def test_ask_events_actions(tmp):
         con = sqlite3.connect(db)
         ex = json.loads(con.execute("select examples from words where identifier='w1'").fetchone()[0])
         con.close()
-        check("组合动作部分失败：逐项 ok 标记、成功的生效",
+        check("组合动作部分失败：逐项 ok 标记、成功的生效、tool 与 done 对位",
               [r["ok"] for r in end["done"]] == [False, True]
-              and any(e["ja"] == "畑は広い。" for e in ex) and spawned == ["w1"], (end, ex, spawned))
+              and any(e["ja"] == "畑は広い。" for e in ex) and spawned == ["w1"]
+              and [c["do"] for c in evs[0]["calls"]] == ["drop_example", "add_example"],
+              (evs, ex, spawned))
 
         # 5) 服务端对话 JSONL：每轮一行，含单词、问题、回复、结果/错误/原始畸形动作
         jpath = os.path.join(tmp, "data", "logs", "ask.jsonl")

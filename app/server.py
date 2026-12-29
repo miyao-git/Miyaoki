@@ -1155,7 +1155,8 @@ def _load_ask_history(con, conv_id):
 
 
 def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
-    """NDJSON 事件流本体（与 HTTP 解耦，便于单测）：d 增量 / end 结束 / err 出错。"""
+    """NDJSON 事件流本体（与 HTTP 解耦，便于单测）：
+    d 增量 / tool 工具调用（动作模式，执行前）/ end 结束 / err 出错。"""
     text, streamed, shown = "", False, []
     for event in _chat_events(messages, cfg):
         kind, val = event[0], event[1]
@@ -1192,6 +1193,9 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         results = [{"ok": False, "message": err}]
         _log_ask_turn(ident, headline, message, reply=reply, done=results, error=err, raw=text, conv_id=conv_id)
     elif actions:
+        # 工具调用事件：动作已过入口校验、开始执行就发（音频同步生成可能要等好几秒，
+        # 前端靠它马上有反馈）；calls 与 end.done 按下标一一对应。
+        yield {"t": "tool", "calls": actions}
         con = db()
         results, audio_touched = run_actions(con, ident, actions)
         con.commit()
@@ -1207,10 +1211,11 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
 
 @app.post("/api/ask")
 def ask(body: AskIn):
-    """流式响应（NDJSON）：conv=会话 id / d=增量 / end=结束 / err=出错。
+    """流式响应（NDJSON）：conv=会话 id / d=增量 / tool=工具调用 / end=结束 / err=出错。
 
     会话记录存服务端 ask_convs/ask_msgs；动作模式（@@ACTION 开头）整段缓冲，收完校验
-    执行后一次性给 reply + done（[{ok, message}]）。占位/空回复静默重试一轮，再不行发 err。
+    后先发一条 tool（calls=[动作参数]），执行（含音频生成）完给 end 的 reply + done
+    （[{ok, message}]，与 calls 按下标对应）。占位/空回复静默重试一轮，再不行发 err。
     """
     con = db()
     if not con.execute("select 1 from words where identifier=?", (body.identifier,)).fetchone():
