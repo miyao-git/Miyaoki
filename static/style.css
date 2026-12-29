@@ -572,6 +572,19 @@ body.swiping .topbar::before, body.swiping .wl-fixed::before { -webkit-backdrop-
   font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: nowrap;
 }
 
+/* デバッグ境界：ぼかし層（::before の実線）と容器・裁剪線・静止コンテンツ位置（点線/緑）を色分け表示。
+   層は mask を外して描く（mask があると下端の輪郭まで消えて境界が確認できないため。debug 中のみぼかし範囲が広がる）。 */
+html.dbg-on .topbar { outline: 1px dashed #06b6d4; outline-offset: -1px; }
+html.dbg-on .topbar::before { outline: 2px solid #06b6d4; outline-offset: -2px; -webkit-mask-image: none; mask-image: none; }
+html.dbg-on .wl-fixed { outline: 1px dashed #d946ef; outline-offset: -1px; }
+html.dbg-on .wl-fixed::before { outline: 2px solid #d946ef; outline-offset: -2px; -webkit-mask-image: none; mask-image: none; }
+html.dbg-on .subscroll, html.dbg-on .scroller { outline: 1px dotted #3b82f6; outline-offset: -1px; }
+html.dbg-on .subscroll > :first-child, html.dbg-on .scroller > :first-child { outline: 1px solid #22c55e; outline-offset: -1px; }
+html.dbg-on .bottombar { outline: 1px dashed #f97316; outline-offset: -1px; }
+html.dbg-on .bottombar::before { outline: 2px solid #f97316; outline-offset: -2px; -webkit-mask-image: none; mask-image: none; }
+html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
+html.dbg-on .s-savebar::before { outline: 2px solid #84cc16; outline-offset: -2px; -webkit-mask-image: none; mask-image: none; }
+
 /* AI チャット：全画面アプリシェル。ヘッダーと入力欄は固定し、本文だけをスクロールさせる。 */
 .sheet > .chat-sheet {
   padding-left: 0; padding-right: 0; max-height: 100%; overflow: hidden;

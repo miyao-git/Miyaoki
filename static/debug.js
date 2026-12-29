@@ -2,6 +2,9 @@
 /* ---------- 调试：?debug=1 或在首页连点标题 5 次开启（PWA 里没有地址栏） ---------- */
 const debugOn = () => new URLSearchParams(location.search).has('debug')
   || localStorage.getItem('monokakido_debug') === '1';
+/* dbg-on クラスで境界線デバッグ（style.css の html.dbg-on 規則）を出し分ける。単体・5連点切替・浮層自検の三経路とも同期する */
+const syncDbgClass = () => document.documentElement.classList.toggle('dbg-on', debugOn());
+syncDbgClass();
 /* debug 时慢动作：?slow=N 优先，没给时 debug 开 = x5、关 = x1（每次调用实时读，
    连点 5 下开 debug 也立刻生效）。ego/桌面调试开 ?debug=1 即可逐帧看动画。
    style.css 里的 transition/animation 靠下方事件把时长乘倍率；JS 写死的时长走 animMs()。
@@ -70,6 +73,7 @@ function ensureDbgOverlay() {
   const satP = Math.round(parseFloat(getComputedStyle(pr).paddingTop) || 0);
   pr.remove();
   const upd = () => {
+    syncDbgClass();
     if (!debugOn()) { d.remove(); clearInterval(dbgOverlayTimer); return; }
     const vv = window.visualViewport;
     d.style.top = ((vv ? vv.offsetTop : 62) + 190) + 'px';   // 键盘弹起时 fixed 会被顶飞，每次刷新重锚到可视视口顶边下方
@@ -96,4 +100,4 @@ function ensureDbgOverlay() {
   }
 }
 // debugPanel() 只在背词页被调用，在首页/列表页开调试时浮层不会被创建——这里自检兜底
-setInterval(() => { if (debugOn() && !document.getElementById('dbg-live')) ensureDbgOverlay(); }, 1000);
+setInterval(() => { syncDbgClass(); if (debugOn() && !document.getElementById('dbg-live')) ensureDbgOverlay(); }, 1000);
