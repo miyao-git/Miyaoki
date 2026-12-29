@@ -3,6 +3,19 @@
 基于「辞書 by 物書堂」书签导出的日语背词应用。词典正文加密拿不到，读音 / 释义 / 例句 / 发音
 全部用开源数据 + TTS 补齐，卡片按五层渐进披露（见 AGENTS.md「关键设计决定」）。
 
+## 界面
+
+左からホーム、単語一覧、単語詳細（一覧で「休業」を検索して開いたところ）。
+
+![ホーム・単語一覧・単語詳細](images/overview.png)
+
+<table>
+<tr>
+<td align="center"><img src="images/study.gif" width="360" alt="背词页五层逐层开示"><br>背词页：問題 → 表記 → 例文 → 日本語の意味 → 中国語の意味</td>
+<td align="center"><img src="images/ai-fix.gif" width="360" alt="AI 页调用工具修正例句"><br>AI 页：考え中 → 例文を削除 → 例文を追加 → 音声生成 → 回复</td>
+</tr>
+</table>
+
 ## 运行
 
 正式服务跑在阿里云 VPS 上，手机通过 Tailscale 直连（拓扑与约定见 AGENTS.md「这是什么」；
