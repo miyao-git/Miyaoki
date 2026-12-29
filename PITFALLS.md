@@ -165,7 +165,7 @@
   私密鍵は raw の base64url で保存（PEM だと pywebpush の `from_string` が受け付けない）。
   换密钥会让既存購読全部失効するので気軽に初期化しない。pywebpush 只装在 VPS 的 .venv，缺了只是通知不可用。
   iOS はホーム画面 PWA（16.4+）からしか受けられない（設定 UI の状態出し分けはコード参照）。
-  送信は常駐 `_notify_loop` が1分ごとに自查し、`notify_last_sent`（庫内のみ）で二重送信を防ぐ。
+  送信は常駐 `_notify_loop` が1分ごとに自查する。worker が複数あるとそれぞれ loop を持つため、「読んで書く」方式だと同時 tick で二重送信になる（本番は単一 worker。worker 数に依存しない形にしておく）——`notify_last_sent` の記録は WHERE 付き UPSERT で原子的に奪い合い、勝者（rowcount=1）だけが送る（庫内のみ、フロントには返さない）。
 
 ## 构建、部署与运维
 

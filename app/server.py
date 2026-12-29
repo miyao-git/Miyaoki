@@ -1576,18 +1576,29 @@ def due_reminder_check(now_local=None):
         if not con.execute("select 1 from push_subscriptions limit 1").fetchone():
             return False   # 購読がまだ無い：記録しない（購読した時点で当日の残りを拾える）
         # 先記録してから送る：送信途中で落ちても同じ日に二重に送らない。
-        _set_setting(con, "notify_last_sent", learning_date)
+        # 記録は「読んでから書く」と worker が複数あるとき同時 tick で両方とも
+        # 未送信と判定して二重に送るため、WHERE 付き UPSERT で原子的に奪い合う
+        # （rowcount=1 の勝者だけが送信する）。上の読みは早道の判定に過ぎない。
+        claimed = con.execute(
+            "insert into settings (key, value) values (?,?) "
+            "on conflict(key) do update set value=excluded.value "
+            "where settings.value <> excluded.value",
+            ("notify_last_sent", json.dumps(learning_date)),
+        ).rowcount
         con.commit()
+        if claimed != 1:
+            return False   # 別の worker が先に記録した：今日はそちらが送る
         parts = []
         if due:
             parts.append(f"復習 {due} 語")
         if new_left:
             parts.append(f"新規 {new_left} 語")
-        send_push_all(con, {
+        sent, pruned = send_push_all(con, {
             "title": "単語帳",
             "body": "今日の学習が残っています：" + "、".join(parts),
             "url": "/",
         })
+        print(f"通知送信: {learning_date} {'、'.join(parts)} sent={sent} pruned={pruned}", flush=True)
         return True
     finally:
         con.close()

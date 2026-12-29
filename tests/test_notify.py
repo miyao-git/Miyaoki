@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """每日通知的回归测试：.venv/bin/python tests/test_notify.py
 覆盖：通知時刻前に送らない / 時刻を過ぎたら残量入りの通知を1回だけ送る（同一学習日は
-二重送信しない） / 通知時刻が day_start より前の場合は翌暦日に置かれる /
+二重送信しない） / 複数 connection の同時 tick でも1回だけ送る（複数 worker の競態） /
+通知時刻が day_start より前の場合は翌暦日に置かれる /
 設定 API の時刻検証と、VAPID 秘密鍵がフロントへ返らないこと / 購読の登録・解除。
 送信自体はモックし、実際の到達確認は実機のテスト通知で行う。"""
 import datetime as dt
@@ -70,6 +71,25 @@ check("同一学習日は二度送らない",
       srv.due_reminder_check(dt.datetime(2026, 1, 15, 23, 0, tzinfo=UTC)) is False and len(sent) == 1)
 check("通知時刻が day_start より前なら翌暦日",
       srv._notify_instant("2026-01-15", "02:00", 4, UTC) == dt.datetime(2026, 1, 16, 2, 0, tzinfo=UTC))
+
+# worker が複数あるとそれぞれ _notify_loop を回す。記録を「読んでから書く」と
+# 同刻 tick で両方とも未送信と判定して二重送信になるため、Barrier で揃えて並行実行し、
+# 勝者は1件だけ・送信は1回だけであることを確かめる。
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+_c = srv.db()
+_c.execute("delete from settings where key='notify_last_sent'")
+_c.commit()
+_c.close()
+sent.clear()
+_barrier = threading.Barrier(8)
+def _race_once(_):
+    _barrier.wait()
+    return srv.due_reminder_check(evening)
+with ThreadPoolExecutor(max_workers=8) as _ex:
+    _results = list(_ex.map(_race_once, range(8)))
+check("同時tickでも送るのは1件だけ", _results.count(True) == 1 and len(sent) == 1, (_results, sent))
 
 try:
     import cryptography  # noqa: F401
