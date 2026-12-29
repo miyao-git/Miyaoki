@@ -100,27 +100,6 @@ def _ensure_ask_tables(con):
         con.execute("alter table ask_msgs add column turn_meta text")
     con.execute("create index if not exists idx_ask_convs_ident on ask_convs(identifier, updated_at)")
     con.execute("create index if not exists idx_ask_msgs_conv on ask_msgs(conv_id, id)")
-    _strip_legacy_done_lines(con)
-
-
-def _strip_legacy_done_lines(con):
-    """存量行一次清洗（幂等）：旧版把动作结果（✓/✗ 行）拼进 content 末尾，现在动作行由
-    turn_meta.done 渲染，正文只留 reply。turn_meta 为 NULL 的老行不动（正文是唯一信息）。"""
-    rows = con.execute(
-        "select id, content, turn_meta from ask_msgs "
-        "where role='assistant' and turn_meta is not null").fetchall()
-    for mid, content, raw in rows:
-        try:
-            done = (json.loads(raw) or {}).get("done")
-        except ValueError:
-            continue
-        if not done:
-            continue
-        suffix = "\n".join(("✓ " if r.get("ok") else "✗ ") + str(r.get("message", ""))
-                            for r in done)
-        if content and suffix and content.endswith(suffix):
-            con.execute("update ask_msgs set content=? where id=?",
-                        (content[:-len(suffix)].rstrip("\n"), mid))
 
 
 def db():

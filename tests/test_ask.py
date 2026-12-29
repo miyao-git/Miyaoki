@@ -131,29 +131,9 @@ def test_ask_models():
     server._ensure_ask_tables(con)
     cols = {r[1] for r in con.execute("pragma table_info(ask_msgs)")}
     old = con.execute("select model_content, turn_meta from ask_msgs").fetchone()
-    con.execute("alter table ask_msgs add column model_content text") if "model_content" not in cols else None
-    # 存量行清洗：带 turn_meta 的行剥掉 ✓/✗ 尾行（畸形轮剥成空串）；NULL 的老行不动；重复执行幂等
-    done = [{"ok": False, "message": "例文 nope が見つかりません", "sec": 0.01},
-            {"ok": True, "message": "例文を追加しました：「畑は広い。」", "sec": 0.02}]
-    tail = "\n".join(("✓ " if r["ok"] else "✗ ") + r["message"] for r in done)
-    mal = [{"ok": False, "message": "动作格式错误，未执行任何修改", "sec": 0}]
-    cases = [(11, "assistant", "処理結果\n" + tail, {"done": done}, "処理結果"),
-             (12, "assistant", "\n✗ 动作格式错误，未执行任何修改", {"done": mal}, ""),
-             (13, "assistant", "✓ 手写的老正文", None, "✓ 手写的老正文"),
-             (14, "assistant", "── 我不以尾巴结尾", {"done": done}, "── 我不以尾巴结尾")]
-    for mid, role, content, meta, _ in cases:
-        con.execute("insert into ask_msgs(id, conv_id, role, content, created_at, turn_meta) "
-                    "values (?, 1, ?, ?, '2026-01-02', ?)",
-                    (mid, role, content, json.dumps(meta, ensure_ascii=False) if meta else None))
-    server._ensure_ask_tables(con)
-    got = {r[0]: r[1] for r in con.execute("select id, content from ask_msgs where id > 10")}
-    server._ensure_ask_tables(con)   # 再跑一次：幂等
-    got2 = {r[0]: r[1] for r in con.execute("select id, content from ask_msgs where id > 10")}
     con.close()
     check("ask_msgs 迁移：补 model_content / turn_meta 列，旧行 NULL",
           {"model_content", "turn_meta"} <= cols and old == (None, None), (cols, old))
-    check("存量行清洗：剥掉 ✓/✗ 尾行、畸形轮为空串、NULL 老行不动、幂等",
-          got == {c[0]: c[4] for c in cases} and got2 == got, (got, got2))
 
 
 def test_stream_events():
