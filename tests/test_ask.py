@@ -176,7 +176,7 @@ def test_ask_events_actions(tmp):
     spawned = []
     server.DB, server.AUDIO, server.ROOT = db, audio_dir, tmp
     overrides.PATH = ov_path
-    server.ensure_audio = lambda ident: spawned.append(ident)
+    server.ensure_audio = lambda ident: (time.sleep(0.05), spawned.append(ident))
     orig_stream = server.llm_client.chat_stream
 
     def ask_once(chunks, msg="测试问题"):
@@ -241,6 +241,10 @@ def test_ask_events_actions(tmp):
               and any(e["ja"] == "畑は広い。" for e in ex) and spawned == ["w1"]
               and [c["do"] for c in evs[0]["calls"]] == ["drop_example", "add_example"],
               (evs, ex, spawned))
+        # 音频同步生成（这里用 0.05s 的桩）的等待时间记到动了音频的那个动作上
+        check("每动作带 sec，音频生成时间归到动了音频的动作",
+              all(isinstance(r.get("sec"), (int, float)) for r in end["done"])
+              and end["done"][0]["sec"] < 0.05 <= end["done"][1]["sec"], end["done"])
 
         # 5) 服务端对话 JSONL：每轮一行，含单词、问题、回复、结果/错误/原始畸形动作
         jpath = os.path.join(tmp, "data", "logs", "ask.jsonl")

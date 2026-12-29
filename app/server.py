@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 
 from typing import Annotated, Literal, Union
@@ -1087,32 +1088,36 @@ def _chat_events(messages, cfg):
         return
 
 
+# 会改动单词/例句音频的动作（执行后要同步补 edge 音频）
+AUDIO_ACTIONS = {"set_reading", "add_alt_reading", "set_tts_text", "add_example"}
+
+
 def run_actions(con, ident, actions):
-    """执行已通过入口校验的动作，返回 ([{ok, message}], 是否动了音频)。"""
-    results, audio_touched = [], False
-    for a in actions:
+    """执行已通过入口校验的动作，返回 ([{ok, message, sec}], [动了音频的动作下标])。"""
+    results, audio_idxs = [], []
+    for i, a in enumerate(actions):
         do = a["do"]
+        t0 = time.monotonic()
         try:
             if do == "set_reading":
                 ok, msg = overrides.set_reading(con, ident, a["reading"], AUDIO)
-                audio_touched = audio_touched or ok
             elif do == "add_alt_reading":
                 ok, msg = overrides.add_alt_reading(con, ident, a["reading"], AUDIO)
-                audio_touched = audio_touched or ok
             elif do == "remove_alt_reading":
                 ok, msg = overrides.remove_alt_reading(con, ident, a["reading"], AUDIO)
             elif do == "set_tts_text":
                 ok, msg = overrides.set_tts_text(con, ident, a["text"], AUDIO)
-                audio_touched = audio_touched or ok
             elif do == "drop_example":
                 ok, msg = overrides.drop_example(con, ident, a["id"], AUDIO)
             else:  # add_example（validate_actions 已限定白名单）
                 ok, msg = overrides.add_example(con, ident, a["ja"], AUDIO)
-                audio_touched = audio_touched or ok
-            results.append({"ok": ok, "message": msg})
+            if ok and do in AUDIO_ACTIONS:
+                audio_idxs.append(i)
+            results.append({"ok": ok, "message": msg, "sec": round(time.monotonic() - t0, 2)})
         except Exception as e:
-            results.append({"ok": False, "message": f"{do} 失敗：{e}"})
-    return results, audio_touched
+            results.append({"ok": False, "message": f"{do} 失敗：{e}",
+                            "sec": round(time.monotonic() - t0, 2)})
+    return results, audio_idxs
 
 
 def _nd(obj):
@@ -1181,7 +1186,7 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         # 进了 @@ACTION 动作模式但 JSON/字段畸形：记日志、明确失败，绝不把协议文本原样回给用户
         _log_ask_fail(ident, text)
         err_msg = "动作格式错误，未执行任何修改"
-        done = [{"ok": False, "message": err_msg}]
+        done = [{"ok": False, "message": err_msg, "sec": 0}]
         _log_ask_turn(ident, headline, message, reply="", done=done, error=err_msg, raw=text, conv_id=conv_id)
         _save_ask_assistant(conv_id, _done_text("", done), text)
         yield {"t": "end", "reply": "", "done": done}
@@ -1190,18 +1195,22 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
     reply, results = parsed["reply"], []
     if err:
         _log_ask_fail(ident, text)
-        results = [{"ok": False, "message": err}]
+        results = [{"ok": False, "message": err, "sec": 0}]
         _log_ask_turn(ident, headline, message, reply=reply, done=results, error=err, raw=text, conv_id=conv_id)
     elif actions:
         # 工具调用事件：动作已过入口校验、开始执行就发（音频同步生成可能要等好几秒，
         # 前端靠它马上有反馈）；calls 与 end.done 按下标一一对应。
         yield {"t": "tool", "calls": actions}
         con = db()
-        results, audio_touched = run_actions(con, ident, actions)
+        results, audio_idxs = run_actions(con, ident, actions)
         con.commit()
         con.close()
-        if audio_touched and any(r["ok"] for r in results):
+        if audio_idxs:
+            t0 = time.monotonic()
             ensure_audio(ident)
+            # 音频是对这一整轮动作统一生成的，等待时间归到最后一个成功且动了音频的动作上
+            results[audio_idxs[-1]]["sec"] = round(
+                results[audio_idxs[-1]]["sec"] + time.monotonic() - t0, 2)
         _log_ask_turn(ident, headline, message, reply=reply, done=results, conv_id=conv_id)
     else:
         _log_ask_turn(ident, headline, message, reply=reply, conv_id=conv_id)
@@ -1215,7 +1224,7 @@ def ask(body: AskIn):
 
     会话记录存服务端 ask_convs/ask_msgs；动作模式（@@ACTION 开头）整段缓冲，收完校验
     后先发一条 tool（calls=[动作参数]），执行（含音频生成）完给 end 的 reply + done
-    （[{ok, message}]，与 calls 按下标对应）。占位/空回复静默重试一轮，再不行发 err。
+    （[{ok, message, sec} | sec＝该动作耗时秒数（含音频生成），与 calls 按下标对应）。占位/空回复静默重试一轮，再不行发 err。
     """
     con = db()
     if not con.execute("select 1 from words where identifier=?", (body.identifier,)).fetchone():
