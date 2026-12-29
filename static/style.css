@@ -523,8 +523,12 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 /* 単語一覧・補充待ち：連続した一覧。外枠のカードは置かず、必要な細い区切りだけ残す */
 .list { padding: 0 2px; }
 .empty-state { padding: 40px 16px; text-align: center; color: var(--dim); font-size: 14px; line-height: 1.8; }
-.search { margin-bottom: 10px; }
-.search input { margin-top: 0; height: 48px; border-radius: 999px; padding: 10px 18px; border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.search { margin-bottom: 10px; position: relative; }
+.search input { margin-top: 0; height: 48px; border-radius: 999px; padding: 10px 44px 10px 18px; border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.wq-clear { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); }
+.wq-clear[hidden] { display: none; }
+.wq-clear:active { background: var(--card2); }
+.wq-clear .ic { width: 16px; height: 16px; }
 .search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 /* 一覧系の固定ヘッダー：顶栏＋検索＋筛选を一体で sticky（top は env のみ＝真機でも確実に貼り付く）。
    ぼかし層は wl-fixed の ::before が単層で担う：裁剪線まで実色、筛选条の52pxで首行静止位置（層下端）まで漸変する。 */

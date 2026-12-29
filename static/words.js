@@ -49,7 +49,7 @@ async function viewWords(append, preset) {
   app.innerHTML = `
     <div class="wl-fixed">${subTopbar('単語一覧')}
     <div class="wl-head has-search${prevSearchHidden ? ' search-hidden' : ''}">
-    <div class="search"><input id="wq" type="search" lang="ja" enterkeyhint="search" placeholder="漢字・かなで検索" value="${esc(S.wq)}"></div>
+    <div class="search"><input id="wq" type="text" lang="ja" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="漢字・かなで検索" value="${esc(S.wq)}"><button type="button" class="wq-clear" aria-label="検索をクリア"${S.wq ? '' : ' hidden'}>${ic('x')}</button></div>
     <div class="wtabs filter-tabs has-ind">${W_TABS.map(([k, label]) =>
       `<button data-kind="${k}" class="wt-${k}${S.wkind === k ? ' on' : ''}" aria-pressed="${S.wkind === k}"><span class="ht-fill" aria-hidden="true"></span><span class="ht-label">${label}<span class="dim">${r.counts[k]}</span></span></button>`).join('')}</div>
     </div>
@@ -91,7 +91,10 @@ async function viewWords(append, preset) {
   };
   input.addEventListener('compositionstart', () => { composing = true; });
   input.addEventListener('compositionend', () => { composing = false; schedule(); });
-  input.oninput = e => { if (!composing && !e.isComposing) schedule(); };
+  input.oninput = e => { syncClear(); if (!composing && !e.isComposing) schedule(); };
+  const clearBtn = $('.wq-clear', app);
+  const syncClear = () => { if (clearBtn) clearBtn.hidden = !input.value; };
+  if (clearBtn) clearBtn.onclick = () => { input.value = ''; S.wq = ''; syncClear(); input.focus(); schedule(); };
   if (keepFocus) {
     input.focus();
     const [a, b] = S.wsel || [input.value.length, input.value.length];
