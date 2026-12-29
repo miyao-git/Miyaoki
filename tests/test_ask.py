@@ -131,9 +131,29 @@ def test_ask_models():
     server._ensure_ask_tables(con)
     cols = {r[1] for r in con.execute("pragma table_info(ask_msgs)")}
     old = con.execute("select model_content, turn_meta from ask_msgs").fetchone()
+    con.execute("alter table ask_msgs add column model_content text") if "model_content" not in cols else None
+    # 存量行清洗：带 turn_meta 的行剥掉 ✓/✗ 尾行（畸形轮剥成空串）；NULL 的老行不动；重复执行幂等
+    done = [{"ok": False, "message": "例文 nope が見つかりません", "sec": 0.01},
+            {"ok": True, "message": "例文を追加しました：「畑は広い。」", "sec": 0.02}]
+    tail = "\n".join(("✓ " if r["ok"] else "✗ ") + r["message"] for r in done)
+    mal = [{"ok": False, "message": "动作格式错误，未执行任何修改", "sec": 0}]
+    cases = [(11, "assistant", "処理結果\n" + tail, {"done": done}, "処理結果"),
+             (12, "assistant", "\n✗ 动作格式错误，未执行任何修改", {"done": mal}, ""),
+             (13, "assistant", "✓ 手写的老正文", None, "✓ 手写的老正文"),
+             (14, "assistant", "── 我不以尾巴结尾", {"done": done}, "── 我不以尾巴结尾")]
+    for mid, role, content, meta, _ in cases:
+        con.execute("insert into ask_msgs(id, conv_id, role, content, created_at, turn_meta) "
+                    "values (?, 1, ?, ?, '2026-01-02', ?)",
+                    (mid, role, content, json.dumps(meta, ensure_ascii=False) if meta else None))
+    server._ensure_ask_tables(con)
+    got = {r[0]: r[1] for r in con.execute("select id, content from ask_msgs where id > 10")}
+    server._ensure_ask_tables(con)   # 再跑一次：幂等
+    got2 = {r[0]: r[1] for r in con.execute("select id, content from ask_msgs where id > 10")}
     con.close()
     check("ask_msgs 迁移：补 model_content / turn_meta 列，旧行 NULL",
           {"model_content", "turn_meta"} <= cols and old == (None, None), (cols, old))
+    check("存量行清洗：剥掉 ✓/✗ 尾行、畸形轮为空串、NULL 老行不动、幂等",
+          got == {c[0]: c[4] for c in cases} and got2 == got, (got, got2))
 
 
 def test_stream_events():
@@ -421,21 +441,34 @@ def test_ask_persistence(tmp):
         raw_action = '@@ACTION\n{"actions":[{"do":"add_example","ja":"畑は広い。"}],"reply":"追加しました"}'
         evs, s4 = call_ask("加一条", conv_id=cidp, chunks=(raw_action,))
         evs, s5 = call_ask("下一条", conv_id=cidp, chunks=("好",))
-        check("动作轮历史用模型原始输出（模型前缀一致），UI 仍存展示文本",
+        check("动作轮历史用模型原始输出（模型前缀一致），UI 正文只存 reply（无 ✓/✗ 行）",
               any(m["role"] == "assistant" and m["content"] == raw_action for m in s5)
-              and not any("✓ 例文" in m["content"] for m in s5)
-              and any("✓ 例文" in m["content"] for m in
-                      server.ask_history(identifier="w1", conv_id=cidp)["messages"]),
+              and not any("✓ " in m["content"] for m in s5[1:])
+              and any(m["role"] == "ai" and m["content"] == "追加しました"
+                      and m["meta"]["done"][0]["ok"] is True
+                      and "例文" in m["meta"]["done"][0]["message"]
+                      for m in server.ask_history(identifier="w1", conv_id=cidp)["messages"]),
               s5[-4:])
         hm = server.ask_history(identifier="w1", conv_id=cidp)["messages"]
         act_meta = next(m["meta"] for m in hm
-                        if m["role"] == "ai" and "例文" in m["content"] and m["meta"].get("calls"))
+                        if m["role"] == "ai" and m["meta"] and m["meta"].get("calls"))
         check("动作轮 turn_meta：calls/done/audio/total_sec/thought_sec",
               act_meta["calls"] == [{"do": "add_example", "ja": "畑は広い。"}]
               and act_meta["done"][0]["ok"] is True and "sec" in act_meta["done"][0]
               and act_meta["audio"] is True
               and act_meta["total_sec"] >= act_meta["thought_sec"] >= 0,
               act_meta)
+        call_ask("坏参数", conv_id=cidp,
+                 chunks=('@@ACTION\n{"actions":[{"do":"add_alt_reading","reading":""}],"reply":"だめ"}',))
+        call_ask("畸形", conv_id=cidp, chunks=('@@ACTION\n{bad',))
+        bad_ai = [m for m in server.ask_history(identifier="w1", conv_id=cidp)["messages"]
+                  if m["role"] == "ai"][-2:]
+        check("校验失败/畸形轮：正文只存 reply（畸形为空）、无 ✗ 行、失败在 meta.done",
+              bad_ai[0]["content"] == "だめ" and bad_ai[0]["meta"]["calls"] == []
+              and bad_ai[0]["meta"]["done"][0]["ok"] is False
+              and not any("✗ " in m["content"] for m in bad_ai)
+              and bad_ai[1]["content"] == "" and bad_ai[1]["meta"]["done"][0]["ok"] is False,
+              bad_ai)
         # 旧行 turn_meta 为 NULL：history 里 meta 返回 null
         con = sqlite3.connect(db)
         cur = con.execute(

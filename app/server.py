@@ -100,6 +100,27 @@ def _ensure_ask_tables(con):
         con.execute("alter table ask_msgs add column turn_meta text")
     con.execute("create index if not exists idx_ask_convs_ident on ask_convs(identifier, updated_at)")
     con.execute("create index if not exists idx_ask_msgs_conv on ask_msgs(conv_id, id)")
+    _strip_legacy_done_lines(con)
+
+
+def _strip_legacy_done_lines(con):
+    """存量行一次清洗（幂等）：旧版把动作结果（✓/✗ 行）拼进 content 末尾，现在动作行由
+    turn_meta.done 渲染，正文只留 reply。turn_meta 为 NULL 的老行不动（正文是唯一信息）。"""
+    rows = con.execute(
+        "select id, content, turn_meta from ask_msgs "
+        "where role='assistant' and turn_meta is not null").fetchall()
+    for mid, content, raw in rows:
+        try:
+            done = (json.loads(raw) or {}).get("done")
+        except ValueError:
+            continue
+        if not done:
+            continue
+        suffix = "\n".join(("✓ " if r.get("ok") else "✗ ") + str(r.get("message", ""))
+                            for r in done)
+        if content and suffix and content.endswith(suffix):
+            con.execute("update ask_msgs set content=? where id=?",
+                        (content[:-len(suffix)].rstrip("\n"), mid))
 
 
 def db():
@@ -1129,11 +1150,6 @@ def _nd(obj):
     return json.dumps(obj, ensure_ascii=False) + "\n"
 
 
-def _done_text(reply, results):
-    lines = [("✓ " if r["ok"] else "✗ ") + r["message"] for r in results]
-    return reply + (("\n" + "\n".join(lines)) if lines else "")
-
-
 def _save_ask_assistant(conv_id, content, model_content=None, turn_meta=None):
     if conv_id is None:
         return
@@ -1206,7 +1222,7 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         meta = {"thought_sec": thought_sec, "calls": [], "done": done, "audio": False,
                 "total_sec": round(time.monotonic() - t0, 2)}
         _log_ask_turn(ident, headline, message, reply="", done=done, error=err_msg, raw=text, conv_id=conv_id)
-        _save_ask_assistant(conv_id, _done_text("", done), text, meta)
+        _save_ask_assistant(conv_id, "", text, meta)
         yield {"t": "end", "reply": "", "done": done}
         return
     actions, err = validate_actions(parsed["actions"])
@@ -1237,7 +1253,7 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         _log_ask_turn(ident, headline, message, reply=reply, conv_id=conv_id)
     meta = {"thought_sec": thought_sec, "calls": actions, "done": results, "audio": audio_done,
             "total_sec": round(time.monotonic() - t0, 2)}
-    _save_ask_assistant(conv_id, _done_text(reply, results), text, meta)
+    _save_ask_assistant(conv_id, reply, text, meta)
     yield {"t": "end", "reply": reply, "done": results}
 
 
