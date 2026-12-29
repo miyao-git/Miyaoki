@@ -43,17 +43,27 @@ function wireAsk(el, c, onChanged) {
     const r = role ?? msgs[i]?.role, same = j => msgs[j] && msgs[j].role === r;
     return !same(i - 1) && !same(i + 1) ? 'grp-single' : !same(i - 1) ? 'grp-first' : !same(i + 1) ? 'grp-last' : 'grp-middle';
   };
-  const messageHTML = (m, grp) => `<div class="msg msg-${m.role} ${grp || 'grp-single'}">${m.role === 'ai' ? mdHTML(m.content) : esc(m.content).replace(/\n/g, '<br>')}</div>`;
-  const bubble = (role, content, follow) => {
+  const messageHTML = (m, grp) => `<div class="msg msg-${m.role}${m.role === 'ai' ? ' turn-plain' : ''} ${grp || 'grp-single'}">${m.role === 'ai' ? mdHTML(m.content) : esc(m.content).replace(/\n/g, '<br>')}</div>`;
+  const bubble = (role, content, follow, parent) => {
     log.hidden = false;
     empty.hidden = true;
-    log.insertAdjacentHTML('beforeend', messageHTML({ role, content }, grpOf(msgs.length, role)));
-    const el = log.lastElementChild;
+    const host = parent || log;
+    host.insertAdjacentHTML('beforeend', messageHTML({ role, content }, grpOf(msgs.length, role)));
+    const el = host.lastElementChild;
     el.classList.add('msg-new');   // 实时追加才播入场；renderMsgs 全量重渲不挂
     if (follow) scrollBottom();
     return el;
   };
 
+  // 动作轮工具块：tool 事件到达时先渲染「実行中」行（activity ヘッダー＋転圈），end 到達后逐行落定（✓/✗＋message＋sec）。
+  const ACTION_LABEL = a => ({
+    set_reading: ['読みを変更', a.reading],
+    add_alt_reading: ['異読を追加', a.reading],
+    remove_alt_reading: ['異読を削除', a.reading],
+    set_tts_text: ['読み上げテキストを変更', a.text],
+    drop_example: ['例文を削除', '#' + a.id],
+    add_example: ['例文を追加', '「' + (a.ja || '').slice(0, 18) + ((a.ja || '').length > 18 ? '…' : '') + '」'],
+  }[a.do] || [a.do, '']);
   // 会話履歴はサーバー（SQLite）が唯一の保存先（ローカルには保存しない）。
   let convs = [], convId = null, newDraft = true, msgs = [], sending = false, loaded = false;
   const tools = $('#ask-tools', el);
@@ -161,13 +171,37 @@ function wireAsk(el, c, onChanged) {
     // 键盘收起延迟到发送动画播完（与入场同帧 blur 会把动画吞掉）；期间又输入了新文本就不再收
     setTimeout(() => { if (document.activeElement === askIn && !askIn.value) askIn.blur(); }, 420);
     msgs.push({ role: 'user', content: text }); updateTools();
-    // 等待指示：bot 图标独立于气泡；首个增量到达时换成逐渐长出来的气泡
-    log.insertAdjacentHTML('beforeend', `<div class="msg-typing" aria-label="AIが回答中">${ic('bot')}</div>`);
+    // AI 回合容器（无气泡纯文本列）：thinking 计时→考えました行（≥1s 才留）→逐条动作行→纯文本正文→脚注
+    const tSend = performance.now();
+    const turnEl = document.createElement('div');
+    turnEl.className = 'turn';
+    log.appendChild(turnEl);
+    let live = null, liveTimer = null, tLive = 0, thoughtDone = false, ai = null, full = '', callsByIdx = {}, anyOk = false, anyNg = false, toolCount = 0;
+    const fmtSec = s2 => (s2 || 0).toFixed(1) + 's';
+    const stopLiveTimer = () => { if (liveTimer) clearInterval(liveTimer); liveTimer = null; };
+    const startLiveTimer = () => { stopLiveTimer(); tLive = performance.now(); const el = live; liveTimer = setInterval(() => { const t = el && el.querySelector('.t-time'); if (t) t.textContent = fmtSec((performance.now() - tLive) / 1000); }, 100); };
+    const liveHTML = (icon, label) => `<span class="t-ic">${ic(icon)}</span><span class="t-label" role="status">${esc(label)}</span><span class="t-time">0.0s</span>`;
+    const newLive = (icon, label, cls) => { const d = document.createElement('div'); d.className = 'msg-typing ' + cls; d.innerHTML = liveHTML(icon, label); turnEl.appendChild(d); live = d; startLiveTimer(); return d; };
+    const setLive = (icon, label, cls) => { if (!live) return newLive(icon, label, cls); live.className = 'msg-typing ' + cls; live.innerHTML = liveHTML(icon, label); startLiveTimer(); return live; };
+    const showThought = () => {
+      if (thoughtDone) return; thoughtDone = true;
+      const sec = (performance.now() - tLive) / 1000;
+      if (sec >= 1) { const d = document.createElement('div'); d.className = 'turn-line'; d.innerHTML = `<span>考えました</span><span class="sec">${fmtSec(sec)}</span>`; turnEl.insertBefore(d, live); }
+    };
+    const actionText = a => { const [name, arg] = ACTION_LABEL(a || {}); return arg ? `${name} ${arg}` : name; };
+    const completeLive = (ok, text, sec) => {
+      stopLiveTimer();
+      const d = document.createElement('div'); d.className = 'turn-line' + (ok ? '' : ' ng');
+      d.innerHTML = `<span></span><span class="sec">${sec != null ? fmtSec(sec) : ''}</span>`;
+      d.firstChild.textContent = text;
+      if (live) turnEl.replaceChild(d, live); else turnEl.appendChild(d);
+      live = null;
+    };
+    const morphErrorLive = () => { stopLiveTimer(); live.className = 'msg-typing st-error'; live.querySelector('.t-ic').innerHTML = ic('ngcross'); live.querySelector('.t-label').textContent = '失敗しました…'; live.querySelector('.t-time').textContent = ''; };
+    newLive('bot', '考え中…', 'st-thinking');
     scrollBottom();
-    const wait = log.lastElementChild;
-    let ai = null, full = '';
     try {
-      // 流式（NDJSON 一行一个事件）：conv=新会话 id / d=增量 / end=结束 / err=出错
+      // 流式（NDJSON 一行一个事件）：conv / tool（整批，兼容用）/ tool_start / tool_done / phase / d / end / err
       const r = await fetch('/api/ask', {
         headers: { 'content-type': 'application/json' },
         method: 'POST',
@@ -189,10 +223,31 @@ function wireAsk(el, c, onChanged) {
           const ev = JSON.parse(line);
           if (ev.t === 'conv') {
             if (ev.id != null) { convId = ev.id; newDraft = false; }
+          } else if (ev.t === 'tool_start') {
+            const followT = nearBottom();
+            callsByIdx[ev.i] = ev.call;
+            if (!thoughtDone) showThought();
+            setLive('activity', actionText(ev.call), 'st-working');
+            if (followT) scrollBottom(); else updLogFade(log);
+          } else if (ev.t === 'tool_done') {
+            const followT = nearBottom();
+            const ok = !!ev.ok;
+            if (ok) anyOk = true; else anyNg = true;
+            toolCount++;
+            completeLive(ok, ok ? actionText(callsByIdx[ev.i]) : (ev.message || actionText(callsByIdx[ev.i])), ev.sec);
+            if (followT) scrollBottom(); else updLogFade(log);
+          } else if (ev.t === 'phase') {
+            const followT = nearBottom();
+            if (!thoughtDone) showThought();
+            setLive('activity', '音声を生成中…', 'st-working');
+            if (followT) scrollBottom(); else updLogFade(log);
           } else if (ev.t === 'd') {
             // 用户上滑后就停在原处；只有原本贴底时才让流式气泡继续跟随。
             const follow = nearBottom();
-            if (!ai) { wait.remove(); ai = bubble('ai', '', false); }
+            if (!ai) {
+              if (live) { if (!thoughtDone) showThought(); stopLiveTimer(); live.remove(); live = null; }
+              ai = bubble('ai', '', false, turnEl);
+            }
             full += ev.v;
             ai.innerHTML = mdHTML(full);
             if (follow) scrollBottom(); else updLogFade(log);
@@ -201,24 +256,39 @@ function wireAsk(el, c, onChanged) {
           } else if (ev.t === 'err') {
             throw new Error(ev.msg);
           }
+          // 'tool' 整批事件由逐条 tool_start/tool_done 驱动渲染，不单独处理
         }
+      }
+      if (!end && live) {   // 流が途中で切れた：live 行を Error 態にしてから错误行を出す
+        if (!thoughtDone) showThought();
+        morphErrorLive();
+        await new Promise(res => setTimeout(res, 450));
+        live.remove(); live = null;
+        full = '失敗しました：応答が途切れました';
+        ai = bubble('ai', '', false, turnEl);
+        ai.innerHTML = mdHTML(full);
       }
       if (end) {
         const follow = nearBottom();
-        // 动作模式：文本没流过，end 里带整理好的 reply
+        if (live) { if (!thoughtDone) showThought(); stopLiveTimer(); live.remove(); live = null; }
         if (end.reply != null && !ai) {
-          wait.remove();
           full = end.reply;
-          ai = bubble('ai', '', false);
+          ai = bubble('ai', '', false, turnEl);
         }
         if (end.done.length) {
-          const okAny = end.done.some(r => r.ok), allOk = end.done.every(r => r.ok);
-          full += '\n' + end.done.map(r => (r.ok ? '✓ ' : '✗ ') + r.message).join('\n');
+          const okAny = end.done.some(r2 => r2.ok), allOk = end.done.every(r2 => r2.ok);
+          if (!toolCount) full += '\n' + end.done.map(r2 => (r2.ok ? '✓ ' : '✗ ') + r2.message).join('\n');   // 无逐条事件时（校验失败等）行仍进正文
           if (allOk) toast('修正しました');
           else if (okAny) toast('一部失敗しました');
           if (okAny && onChanged) onChanged();   // 下のカード/詳細を読み直す（削除した例文が残らないように）
         }
-        ai.innerHTML = mdHTML(full);
+        if (ai) ai.innerHTML = mdHTML(full);
+        if (toolCount > 0) {
+          const foot = document.createElement('div');
+          foot.className = 'foot-line ' + (anyNg ? 'ng' : 'ok');
+          foot.innerHTML = `${ic(anyNg ? 'ngcross' : 'okcheck')}<span>${anyNg ? (anyOk ? '一部失敗しました' : '修正に失敗しました') : '修正しました'} · 合計 ${fmtSec((performance.now() - tSend) / 1000)}</span>`;
+          turnEl.appendChild(foot);
+        }
         if (follow) scrollBottom(); else updLogFade(log);
       }
       msgs.push({ role: 'ai', content: full });
@@ -230,16 +300,24 @@ function wireAsk(el, c, onChanged) {
       if (ai) {
         full += '\n失敗しました：' + msg;
         ai.innerHTML = mdHTML(full);
-      } else {
-        wait.classList.remove('msg-typing');
-        wait.classList.add('msg', 'msg-ai', 'msg-error', 'grp-single');
-        wait.textContent = '失敗しました：' + msg;
+      } else if (live) {
+        if (!thoughtDone) showThought();
+        morphErrorLive();
+        await new Promise(res => setTimeout(res, 450));
+        live.remove(); live = null;
         full = '失敗しました：' + msg;
+        ai = bubble('ai', '', false, turnEl);
+        ai.innerHTML = mdHTML(full);
+      } else {
+        full = '失敗しました：' + msg;
+        ai = bubble('ai', '', false, turnEl);
+        ai.innerHTML = mdHTML(full);
       }
       msgs.push({ role: 'ai', content: full });
       if (convId != null) await syncConvs();
       if (follow) scrollBottom();
     } finally {
+      stopLiveTimer();
       sending = false;
       updateTools();
     }

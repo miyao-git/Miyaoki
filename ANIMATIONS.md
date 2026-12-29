@@ -43,7 +43,7 @@
 
 | 状态 | 画面上在动什么 | 时钟 | 时长/缓动 | 判据（可截图验证） | 慢动作时刻 |
 |---|---|---|---|---|---|
-| 循环中 | 两只眼睛每 2.8s 眨一次（scaleY 1→.12→1），其余静止 | CSS animation infinite | 2.8s `--ease-in-out` | 2.6s 附近截图眼睛为短横线，0.5s 时为竖线 | ×5 取帧 |
+| 循环中 | 两只眼睛每 1.05s 眨一次（scaleY 1→.12→1），与 activity 走线同周期，其余静止 | CSS animation infinite | 1.05s `--ease-in-out` | 0.85s 附近截图眼睛为短横线，0.3s 时为竖线 | ×5 取帧 |
 | 结束 | 首块到达时整个 typing 元素被 AI 气泡替换 | — | — | 无残留图标 | — |
 | reduced-motion | 停在睁眼静帧 | media query 关 animation | — | 任意时刻截图眼睛均为竖线 | — |
 

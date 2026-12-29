@@ -710,11 +710,33 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .msg th { background: var(--card2); font-weight: 650; white-space: nowrap; }
 .msg tr > :last-child { border-right: 0; }
 .msg tbody tr:last-child td { border-bottom: 0; }
-/* 等待指示：bot 图标循环眨眼，独立于气泡（回复开始流式时才出气泡）；kubai bot-message-square 的几何 + 眼睛组做 CSS 循环，reduced-motion 下停在睁眼静帧 */
-.msg-typing { align-self: flex-start; display: flex; align-items: center; min-height: 44px; padding-left: 6px; }
-.msg-typing .ic { width: 26px; height: 26px; color: var(--dim); }
-.bot-eyes { transform-box: fill-box; transform-origin: center; animation: botBlink 2.8s var(--ease-in-out) infinite; }
-@keyframes botBlink { 0%, 86%, 100% { transform: scaleY(1); } 90%, 94% { transform: scaleY(.12); } }
+/* AI 回合（无气泡纯文本列）：思考行→动作行→纯文本正文→脚注。loader 图标家族统一：bot=Thinking/activity=Working·Waiting/okcheck=Done/ngcross=Error */
+.turn{display:flex;flex-direction:column;margin-top:6px}
+.turn-line{display:flex;justify-content:space-between;gap:16px;color:color-mix(in srgb,var(--dim) 62%,transparent);font-size:14.5px;line-height:1.55;padding:3px 2px}
+.turn-line .sec{flex:none;color:color-mix(in srgb,var(--dim) 55%,transparent);font-size:12.5px;font-variant-numeric:tabular-nums;padding-top:2px}
+.turn-line.ng{color:var(--bad)}
+.msg-typing{display:flex;align-items:center;gap:8px;min-height:27px;padding:3px 2px;color:color-mix(in srgb,var(--dim) 78%,transparent)}
+.msg-typing .t-ic{display:flex;flex:none;width:21px;height:21px;color:var(--dim)}
+.msg-typing .t-ic .ic{width:21px;height:21px}
+.msg-typing.st-thinking .t-ic,.msg-typing.st-working .t-ic,.msg-typing.st-waiting .t-ic{color:var(--accent)}
+.msg-typing.st-waiting{opacity:.65}
+.msg-typing.st-error .t-ic{color:var(--bad);animation:errShake .45s var(--ease-out)}
+.t-label{font-size:14px;line-height:1.5}
+.t-time{margin-left:auto;font-size:12.5px;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--dim) 55%,transparent)}
+.bot-eyes{transform-box:fill-box;transform-origin:center;animation:botBlink 1.05s var(--ease-in-out) infinite}
+@keyframes botBlink{0%,70%,100%{transform:scaleY(1)}76%,84%{transform:scaleY(.12)}}
+.act-guide{opacity:.28}
+.act-path{stroke-dasharray:34 66;animation:actSweep 1.05s linear infinite}
+.msg-typing.st-waiting .act-path{animation-duration:2.3s}
+@keyframes actSweep{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+@keyframes errShake{0%{transform:translateX(0)}15%{transform:translateX(-1.6px)}30%{transform:translateX(1.4px)}45%{transform:translateX(-1.1px)}60%{transform:translateX(.9px)}75%{transform:translateX(-.5px)}100%{transform:translateX(0)}}
+.mk-path{stroke-dasharray:100;stroke-dashoffset:100;animation:drawMark .42s var(--ease-out) forwards}
+@keyframes drawMark{to{stroke-dashoffset:0}}
+.msg-ai.turn-plain{background:transparent;border:0;border-radius:0;padding:0 2px;width:auto;max-width:none;margin-top:12px}
+.foot-line{display:flex;align-items:center;gap:8px;margin-top:10px;padding:0 2px;color:color-mix(in srgb,var(--dim) 78%,transparent);font-size:13.5px;line-height:1.5}
+.foot-line .ic{width:16px;height:16px;flex:none}
+.foot-line.ok .ic{color:var(--good)}
+.foot-line.ng .ic{color:var(--bad)}
 .ask-box {
   display: flex; align-items: flex-end; gap: 8px; flex: none;
   width: calc(100% - 28px); max-width: 752px; min-height: 52px;
@@ -780,7 +802,9 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
   .chat-header { padding-inline: max(18px, calc(50% - 410px)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .msg, .msg-new, .ask-history, .bot-eyes { animation: none; }
+  .msg, .msg-new, .ask-history, .bot-eyes, .act-path, .msg-typing.st-error .t-ic { animation: none; }
+  .act-path { stroke-dasharray: none; }
+  .mk-path { animation: none; stroke-dashoffset: 0; }
   .ask-send { transition: none; }
 }
 /* 設定：行式レイアウト。区切り線は引かず組タイトルと余白で分ける。控件は高48・角丸12・塗りのみに統一（枠はフォーカス時のみ） */
