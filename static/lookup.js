@@ -39,7 +39,6 @@ async function openLookup(run, cands, mention) {
     el.remove();
     return toast('検索に失敗：' + err.message);
   }
-  const best = items.length ? items[0].q : run;
   el.firstElementChild.innerHTML = `
     <div class="row" style="margin-bottom:8px">
       <h2 class="grow sheet-title" style="margin:0">「${esc(run)}」</h2>
@@ -58,7 +57,7 @@ async function openLookup(run, cands, mention) {
       </div>`).join('')
       : '<div class="empty-state" style="padding:24px 8px 8px">単語帳にはまだ登録されていません。</div>'}
     <div class="row" style="margin-top:12px">
-      <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(best)}">物書堂で調べる</a>
+      <a class="btn small grow" href="mkdictionaries:///?text=${encodeURIComponent(run)}">物書堂で調べる</a>
       ${items.length ? '' : '<button class="small grow primary" id="lk-add">単語帳に追加</button>'}
     </div>
     ${items.length ? '' : '<div class="dim small" style="margin-top:8px">追加すると、次回の取り込みで読み・意味・例文が補われます。</div>'}`;
@@ -66,7 +65,7 @@ async function openLookup(run, cands, mention) {
   const addBtn = $('#lk-add', el);
   if (addBtn) addBtn.onclick = e => act(e.currentTarget, async () => {
     try {
-      const r = await api('/api/add-word', {method: 'POST', body: {text: best}});
+      const r = await api('/api/add-word', {method: 'POST', body: {text: run}});
       el.remove();
       toast(r.exists ? 'すでに登録されています' : '追加しました');
     } catch (err) {

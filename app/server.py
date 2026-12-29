@@ -13,6 +13,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 
 from fastapi import FastAPI, HTTPException, Query
@@ -1080,6 +1081,17 @@ class LookupIn(BaseModel):
     mention: bool = False   # 点在中文释义层时才允许「释义里提到这个词」的兜底命中
 
 
+def _ojt_reading(text):
+    """open_jtalk 取假名读音：表記送り仮名違い（縛りつける ≒ 縛り付ける）的兼底。"""
+    try:
+        import build_audio
+        with tempfile.TemporaryDirectory() as td:
+            rows, ok = build_audio.analyse(text, td)
+            return build_audio.reading_of(rows) if ok else None
+    except Exception:
+        return None
+
+
 @app.post("/api/lookup")
 def lookup(body: LookupIn):
     """长按例句/释义里的词查词：一次传多个候选子串，返回在库词的命中（按候选顺序）。
@@ -1090,6 +1102,7 @@ def lookup(body: LookupIn):
     items = []
     seen = set()
     texts = [t.strip() for t in body.texts[:48] if t.strip()]
+    traces = 0
     for t in texts:
         rows = con.execute(
             """select w.identifier, w.headline, w.reading, w.primary_form, w.jlpt, w.freq_rank,
@@ -1102,6 +1115,19 @@ def lookup(body: LookupIn):
                limit 3""",
             (t, t, f'%"{t}"%', f"%【{t}】%", f"%・{t}】%", f"%【{t}・%", t, t),
         ).fetchall()
+        if not rows and traces < 3 and len(t) >= 2 and re.search(r"[\u3400-\u9fff]", t):
+            traces += 1
+            rd = _ojt_reading(t)
+            if rd and rd != t:
+                rows = con.execute(
+                    """select w.identifier, w.headline, w.reading, w.primary_form, w.jlpt, w.freq_rank,
+                              c.state, c.reps
+                       from words w join cards c using(identifier)
+                       where w.archived=0 and w.reading=?
+                       order by (w.primary_form=?) desc, (w.freq_rank is null), w.freq_rank asc
+                       limit 3""",
+                    (rd, t),
+                ).fetchall()
         for r in rows:
             if r["identifier"] in seen:
                 continue
