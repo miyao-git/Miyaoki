@@ -40,9 +40,9 @@ function paintTabFills(p, curKind, tgtKind, step) {
   // 上色 = 同形胶囊平移与按钮胶囊的交集：两胶囊同向行（滑向下一页向右）——旧胶囊从重合向右滑出（自左侧起退色、残部靠右）、新胶囊自左侧滑入与按钮重合（自左侧起上色、間は涂らない）
   const dir = step > 0 ? -1 : 1;   // 页面行进方向（下一页向左）；胶囊行进方向取反
   const fillBg = S.view === 'words'
-    ? 'color-mix(in srgb, var(--wc) 20%, var(--card))'
-    : 'color-mix(in srgb, var(--accent) 16%, var(--card))';
-  const baseBg = S.view === 'words' ? 'color-mix(in srgb, var(--wc) 8%, var(--card))' : 'var(--card)';   // 未選択時の浅い底色（退色・着色の途中もこれを表示）
+    ? 'color-mix(in srgb, var(--wc) 20%, var(--bar-chip-bg))'
+    : 'color-mix(in srgb, var(--accent) 16%, var(--bar-chip-bg))';
+  const baseBg = S.view === 'words' ? 'color-mix(in srgb, var(--wc) 8%, var(--bar-chip-bg))' : 'var(--bar-chip-bg)';   // 未選択時の浅い底色（退色・着色の途中もこれを表示）
   if (!tabFillCache || !tabFillCache.length || !document.contains(tabFillCache[0].b)) {
     tabFillCache = [...document.querySelectorAll('.filter-tabs.has-ind button[data-kind]')].map(b => ({ b, k: b.dataset.kind, f: b.querySelector('.ht-fill') }));
   }
