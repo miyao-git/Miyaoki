@@ -339,7 +339,6 @@ def test_ask_persistence(tmp):
         check("删除最后一个会话后为空", hist_empty["conv_id"] is None and hist_empty["convs"] == []
               and hist_empty["messages"] == [], hist_empty)
 
-        # 超过 10 条也不能截断：完整历史拼进上下文，前面是稳定前缀（prompt 缓存友好）
         con = sqlite3.connect(db)
         cur = con.execute(
             "insert into ask_convs(identifier, created_at, updated_at) values ('w1', '2026-12-29T00:00:00+00:00', '2026-12-29T00:00:00+00:00')")

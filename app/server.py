@@ -1095,7 +1095,6 @@ def _save_ask_assistant(conv_id, content):
 
 
 def _load_ask_history(con, conv_id):
-    """拼全部历史（不截断）：前缀每轮稳定增长，才能命中服务端 prompt 缓存。"""
     rows = con.execute(
         "select role, content from ask_msgs where conv_id=? order by id",
         (conv_id,)).fetchall()
