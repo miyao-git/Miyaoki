@@ -28,7 +28,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import BOOKMARKS, BUILD, KANA_RE, KANJI_RE, TATOEBAS, TOMOSHI_DB, norm_headline, pos_class
-from llm_judge import judge, load_cache
+from llm_judge import bool_field, judge, load_cache, task_key
 
 K = r"\u3400-\u4dbf\u4e00-\u9fff\u3005"
 KA = r"\u3041-\u309f\u30a1-\u30ff\u30fc"
@@ -529,14 +529,16 @@ def main():
                 else:
                     n_kana += 1
                 marked = text[:span[0]] + "【" + surface + "】" + text[span[1]:]
+                prompt = EX_PROMPT.format(word="・".join(forms_of[w]), reading=rd, sent=marked)
                 tasks.append((
+                    task_key("ex", 2, prompt), prompt,
                     "ex:v1:%s:%s" % (bookmarks[w]["identifier"], uid),
-                    EX_PROMPT.format(word="・".join(forms_of[w]), reading=rd, sent=marked),
                 ))
             asked = len(tasks)
             print("  候选 %d 条：规则拒掉 %d、假名匹配 %d、两者都是 %d → 共 %d 条问模型" % (
                 len(index), n_reject, n_kana, n_both, asked), file=sys.stderr, flush=True)
-            verdicts = judge(tasks, recheck_stale=args.recheck_stale)
+            verdicts = judge(tasks, recheck_stale=args.recheck_stale,
+                             validate=lambda k, v: bool_field(v, "match") is not None)
 
         # 配额跳过没问的候选不能丢已缓存的模型判定：judge 只返回本轮问到的任务，
         # 缓存文件里旧的纠正（如「せる」是使役助动词非目标词）仍要在选句时生效
@@ -544,10 +546,17 @@ def main():
         got = collections.defaultdict(list)
         by_llm = 0
         for (w, uid, sc, span, matched, text, sid), ok in zip(index, oks):
-            vkey = "ex:v1:%s:%s" % (bookmarks[w]["identifier"], uid)
+            surface = text[span[0]:span[1]]
+            marked = text[:span[0]] + "【" + surface + "】" + text[span[1]:]
+            prompt = EX_PROMPT.format(word="・".join(forms_of[w]), reading=readings[w], sent=marked)
+            vkey = task_key("ex", 2, prompt)
             v = verdicts.get(vkey) or cached_v.get(vkey)
-            if v is not None and bool(v.get("match")) != ok:
-                ok = bool(v.get("match"))       # 模型和规则不一致时以模型为准
+            if v is None:
+                # 配额跳过没问的候选：旧 key 的已有判定（如果类型合法）仍要生效
+                v = cached_v.get("ex:v1:%s:%s" % (bookmarks[w]["identifier"], uid))
+            vm = bool_field(v, "match")
+            if vm is not None and vm != ok:
+                ok = vm                          # 模型和规则不一致时以模型为准
                 by_llm += 1
             if not ok:
                 dropped += 1

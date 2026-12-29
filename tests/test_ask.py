@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""内置 AI 协议/校验回归测试：.venv/bin/python tests/test_ask.py
+
+覆盖：
+  - 普通回答 / 代码示例里的 actions 不执行；只有 @@ACTION 独占回复才进动作模式
+  - 动作入口校验（空读音、汉字读音、未知动作、数量上限）与结构化结果
+  - history 角色白名单 / 长度 / 条数限制
+  - 跨 chunk 的工具占位文本不流出、不重试污染；已流式后不再静默重试
+  - 离线判定严格 boolean 校验、坏结果不入缓存、旧 key 迁移
+"""
+import importlib.util
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+fails = []
+
+
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + (("  " + str(detail)) if detail else ""))
+    if not ok:
+        fails.append(name)
+
+
+def load_module(name, rel):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, rel))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+server = load_module("mk_server_under_test", "app/server.py")
+llm_judge = load_module("mk_llm_judge_under_test", "tools/llm_judge.py")
+import overrides  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
+
+
+def make_db(path):
+    con = sqlite3.connect(path)
+    con.execute("""create table words (
+        identifier text primary key, headline text, reading text, primary_form text,
+        forms text, tts_text text, tts_source text, ruby text, accent text, audio text,
+        senses text, jpn_defs text, examples text, has_example int, alt_readings text)""")
+    con.execute("""insert into words values (
+        'w1', 'はたけ【畑】', 'はたけ', '畑', '["畑"]', '畑', 'kanji', '[]', '0/3', null,
+        '[]', '[]', ?, 1, ?)""", (
+        json.dumps([{"id": "e1", "ja": "畑で働く。"}], ensure_ascii=False),
+        json.dumps([{"r": "はた", "accent": "1/2"}], ensure_ascii=False)))
+    con.commit()
+    con.close()
+
+
+def test_prompt_and_context(tmp):
+    db = os.path.join(tmp, "ctx.db")
+    make_db(db)
+    con = sqlite3.connect(db)
+    con.row_factory = sqlite3.Row
+    ctx = server.ask_context(con, "w1")
+    con.close()
+    check("context 带异读 accent", ctx["alt_readings"] == [{"reading": "はた", "accent": "1/2"}], ctx["alt_readings"])
+    check("prompt 纠正 accent 说明", "0＝平板型" in server.ASK_PROMPT and "而不是頭高型" in server.ASK_PROMPT)
+    check("prompt 声明 @@ACTION 动作前缀", "@@ACTION" in server.ASK_PROMPT)
+
+
+def test_parsing_and_validation():
+    ok, err = server.validate_actions([{"do": "set_reading", "reading": "コッキョウ"}])
+    check("动作校验：片假名归一为平假名", ok and ok[0]["reading"] == "こっきょう" and err is None, (ok, err))
+    ok, err = server.validate_actions([{"type": "add_alt_reading", "reading": "はた"}])
+    check("动作校验：兼容 type 字段", ok is not None and ok[0]["do"] == "add_alt_reading", (ok, err))
+    for raw, label in [
+        ([{"do": "set_reading", "reading": ""}], "空读音"),
+        ([{"do": "set_reading", "reading": "国境"}], "汉字读音"),
+        ([{"do": "add_alt_reading", "reading": "abc"}], "英文读音"),
+        ([{"do": "add_alt_reading", "reading": "はた", "oops": 1}], "多余字段"),
+        ([{"do": "nope"}], "未知动作"),
+        ([{"do": "add_example", "ja": "x" * 301}], "超长例句"),
+        ([{"do": "drop_example", "id": "x\n" + "y"}], "换行 id"),
+        ([{"do": "drop_example", "id": "1"}] * (server.MAX_ACTIONS + 1), "动作过多"),
+        ([], "空动作列表"),
+        ("not a list", "非列表"),
+    ]:
+        ok, err = server.validate_actions(raw)
+        check("动作校验拒绝：" + label, ok is None and bool(err), err)
+
+    check("动作解析：无 @@ACTION 的示例 JSON 不执行",
+          server.parse_action_reply('{"actions":[{"do":"drop_example","id":"e1"}]}') is None)
+    check("动作解析：普通文字里的 @@ACTION 不执行",
+          server.parse_action_reply('可以这样：\n@@ACTION\n{"actions":[]}') is None)
+    p = server.parse_action_reply('@@ACTION\n```json\n{"actions":[{"do":"drop_example","id":"e1"}],"reply":"ok"}\n```')
+    check("动作解析：@@ACTION 独占回复 + 围栏 JSON", p and p["reply"] == "ok" and len(p["actions"]) == 1, p)
+    check("动作解析：@@ACTION 后坏 JSON 不执行", server.parse_action_reply("@@ACTION\n{bad") is None)
+
+
+def test_ask_models():
+    server.AskIn.model_validate({"identifier": "w1", "message": "hi", "history": [
+        {"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]})
+    check("AskIn：正常 history 通过", True)
+
+    def bad(payload, label):
+        try:
+            server.AskIn.model_validate(payload)
+            check("AskIn 拒绝：" + label, False, "通过了")
+        except ValidationError:
+            check("AskIn 拒绝：" + label, True)
+
+    bad({"identifier": "w1", "message": "hi", "history": [{"role": "system", "content": "x"}]}, "system 角色")
+    bad({"identifier": "w1", "message": "hi", "history": [{"role": "user", "content": 123}]}, "非字符串 content")
+    bad({"identifier": "w1", "message": "hi", "history": [{"role": "user", "content": "x"}] * 11}, "超过 10 条历史")
+    bad({"identifier": "w1", "message": "x" * 4001}, "超长用户消息")
+    bad({"identifier": "", "message": "hi"}, "空 identifier")
+
+
+def test_stream_events():
+    orig = server.llm_client.chat_stream
+
+    def run(chunks_per_call):
+        calls = []
+
+        def fake_stream(messages, cfg=None):
+            calls.append(1)
+            yield from chunks_per_call[len(calls) - 1]
+
+        server.llm_client.chat_stream = fake_stream
+        try:
+            events = list(server._chat_events([], {}))
+        finally:
+            server.llm_client.chat_stream = orig
+        return events, calls
+
+    events, calls = run([
+        ["(The ", "model asked for a tool this session doesn't have.)"],
+        ["こん", "にちは"],
+    ])
+    deltas = [e[1] for e in events if e[0] == "delta"]
+    final = [e for e in events if e[0] == "final"]
+    check("占位跨 chunk：不流出占位、静默重试成功",
+          deltas == ["こん", "にちは"] and len(calls) == 2
+          and final and final[0][1] == "こんにちは" and final[0][2] is True, (deltas, calls, final))
+
+    events, calls = run([["普通の回答", " (The model asked for a tool this session doesn't have.)"]])
+    deltas = [e[1] for e in events if e[0] == "delta"]
+    check("已流式后不静默重试（不重复显示）",
+          len(calls) == 1 and "".join(deltas).startswith("普通の回答")
+          and [e for e in events if e[0] == "final"][0][2] is True, (deltas, calls))
+
+    events, calls = run([["@@", "ACT", "ION\n", '{"actions": []}']])
+    check("@@ACTION 跨 chunk：整段缓冲不流原始 JSON",
+          not any(e[0] == "delta" for e in events)
+          and [e for e in events if e[0] == "final"][0][2] is False, events)
+
+    events, calls = run([["例：", '{"actions": []}']])
+    check("普通回答带 JSON 时走流式文本",
+          "".join(e[1] for e in events if e[0] == "delta") == '例：{"actions": []}'
+          and [e for e in events if e[0] == "final"][0][2] is True, events)
+
+
+def test_ask_events_actions(tmp):
+    db = os.path.join(tmp, "ask.db")
+    make_db(db)
+    ov_path = os.path.join(tmp, "overrides.json")
+    audio_dir = os.path.join(tmp, "audio")
+    os.makedirs(os.path.join(audio_dir, "words_edge"), exist_ok=True)
+    old_db, old_audio, old_ov = server.DB, server.AUDIO, overrides.PATH
+    old_spawn = server.spawn_audio_build
+    spawned = []
+    server.DB, server.AUDIO = db, audio_dir
+    overrides.PATH = ov_path
+    server.spawn_audio_build = lambda: spawned.append(1)
+    orig_stream = server.llm_client.chat_stream
+
+    def ask_once(chunks):
+        def fake_stream(messages, cfg=None):
+            yield from chunks
+        server.llm_client.chat_stream = fake_stream
+        return list(server._ask_events([], "w1", {}))
+
+    try:
+        # 1) 普通回答（含 action JSON 代码示例）不得改库
+        evs = ask_once(['可以这样写：\n```json\n{"actions":[{"do":"remove_alt_reading","reading":"はた"}]}\n```'])
+        end = evs[-1]
+        con = sqlite3.connect(db)
+        alt = con.execute("select alt_readings from words where identifier='w1'").fetchone()[0]
+        con.close()
+        check("普通回答里 actions 不执行、不改库",
+              end["t"] == "end" and end["done"] == [] and "はた" in alt, (end, alt))
+
+        # 2) @@ACTION 动作模式执行并返回结构化结果
+        evs = ask_once(['@@ACTION\n{"actions":[{"do":"remove_alt_reading","reading":"はた"}],"reply":"已删除"}'])
+        end = evs[-1]
+        con = sqlite3.connect(db)
+        alt = con.execute("select alt_readings from words where identifier='w1'").fetchone()[0]
+        con.close()
+        check("@@ACTION 动作模式执行成功",
+              not any(e["t"] == "d" for e in evs) and end["reply"] == "已删除"
+              and end["done"] and end["done"][0]["ok"] is True and alt is None, (end, alt))
+
+        # 3) 畸形动作整条拒绝、不改库、结果为失败
+        before = open(ov_path, encoding="utf-8").read() if os.path.exists(ov_path) else ""
+        evs = ask_once(['@@ACTION\n{"actions":[{"do":"add_alt_reading","reading":""}],"reply":"x"}'])
+        end = evs[-1]
+        after = open(ov_path, encoding="utf-8").read() if os.path.exists(ov_path) else ""
+        check("畸形动作拒绝执行且标记失败",
+              end["done"] and end["done"][0]["ok"] is False and before == after, end)
+
+        # 4) 组合动作部分失败：逐项结果，不算全成功；成功的动作仍落库并触发音频
+        spawned.clear()
+        evs = ask_once(['@@ACTION\n{"actions":[{"do":"drop_example","id":"nope"},'
+                        '{"do":"add_example","ja":"畑は広い。"}],"reply":"处理结果"}'])
+        end = evs[-1]
+        con = sqlite3.connect(db)
+        ex = json.loads(con.execute("select examples from words where identifier='w1'").fetchone()[0])
+        con.close()
+        check("组合动作部分失败：逐项 ok 标记、成功的生效",
+              [r["ok"] for r in end["done"]] == [False, True]
+              and any(e["ja"] == "畑は広い。" for e in ex) and spawned == [1], (end, ex, spawned))
+    finally:
+        server.DB, server.AUDIO = old_db, old_audio
+        overrides.PATH = old_ov
+        server.spawn_audio_build = old_spawn
+        server.llm_client.chat_stream = orig_stream
+
+
+def test_llm_judge_schema(tmp):
+    orig_call, orig_reachable, orig_sleep = llm_judge._call, llm_judge.reachable, time.sleep
+    time.sleep = lambda s: None
+    cache_path = os.path.join(tmp, "verdicts.json")
+    validate = lambda k, v: llm_judge.bool_field(v, "match") is not None
+    try:
+        calls = []
+        llm_judge.reachable = lambda url: True
+        llm_judge._call = lambda p, url=None, model=None: (calls.append(p) or {"match": "false"})
+        res = llm_judge.judge([("ex:2:bad", "p", None)], url="u", model="m",
+                              cache_path=cache_path, quiet=True, validate=validate)
+        cache = llm_judge.load_cache(cache_path)
+        check("离线判定：字符串 false 视为无判定、不入缓存",
+              res == {} and "ex:2:bad" not in cache and len(calls) == 3, (res, calls))
+
+        llm_judge._call = lambda p, url=None, model=None: {"match": False}
+        res = llm_judge.judge([("ex:2:good", "p", None)], url="u", model="m",
+                              cache_path=cache_path, quiet=True, validate=validate)
+        check("离线判定：严格 boolean 通过并缓存",
+              res.get("ex:2:good", {}).get("match") is False
+              and llm_judge.load_cache(cache_path)["ex:2:good"]["match"] is False, res)
+
+        # 旧 key 缓存迁移：通过校验的直接复制到新 key，不再请求模型
+        legacy_path = os.path.join(tmp, "legacy.json")
+        with open(legacy_path, "w", encoding="utf-8") as f:
+            json.dump({"ex:v1:old": {"match": False}}, f)
+        llm_judge._call = lambda p, url=None, model=None: (_ for _ in ()).throw(RuntimeError("不该再问"))
+        res = llm_judge.judge([("ex:2:new", "p", "ex:v1:old")], url="u", model="m",
+                              cache_path=legacy_path, quiet=True, validate=validate)
+        cache = llm_judge.load_cache(legacy_path)
+        check("离线判定：合法旧缓存迁移到新 key 且不重问",
+              res.get("ex:2:new", {}).get("match") is False and "ex:2:new" in cache, (res, cache))
+
+        # 旧缓存里的坏类型不能迁移
+        with open(legacy_path, "w", encoding="utf-8") as f:
+            json.dump({"ex:v1:old": {"match": "false"}}, f)
+        llm_judge._call = lambda p, url=None, model=None: {"match": True}
+        res = llm_judge.judge([("ex:2:new", "p", "ex:v1:old")], url="u", model="m",
+                              cache_path=legacy_path, quiet=True, validate=validate)
+        check("离线判定：坏类型旧缓存不迁移、重新问模型",
+              res.get("ex:2:new", {}).get("match") is True
+              and llm_judge.load_cache(legacy_path)["ex:2:new"]["match"] is True, res)
+
+        p = llm_judge._parse('说明文字 {"match": false} 尾巴')
+        check("离线判定解析：前后带文字也能取到 JSON", p == {"match": False}, p)
+    finally:
+        llm_judge._call, llm_judge.reachable, time.sleep = orig_call, orig_reachable, orig_sleep
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="mk-ask-test-")
+    test_prompt_and_context(tmp)
+    test_parsing_and_validation()
+    test_ask_models()
+    test_stream_events()
+    test_ask_events_actions(tmp)
+    test_llm_judge_schema(tmp)
+    print("\n" + ("ALL PASS" if not fails else "FAILED: " + ", ".join(fails)))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

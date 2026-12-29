@@ -15,6 +15,7 @@
   - 模型不可用 / 超时 / 解析失败 → 该项**没有判定**，调用方沿用规则结果，
     绝不阻断构建（和 edge-tts 一样的策略）
 """
+import hashlib
 import json
 import os
 import re
@@ -68,13 +69,32 @@ def save_cache(cache, path=CACHE):
         json.dump(cache, f, ensure_ascii=False, indent=1)
 
 
+def task_key(prefix, version, prompt):
+    """缓存 key = 类别 + 提示词版本 + 完整判定输入的哈希（输入任一字段变了自动失效）。"""
+    h = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
+    return f"{prefix}:{version}:{h}"
+
+
+def bool_field(v, name):
+    """严格取 JSON boolean：类型不对 / 缺字段都返回 None（当作没有判定，回退规则）。"""
+    if not isinstance(v, dict):
+        return None
+    x = v.get(name)
+    return x if isinstance(x, bool) else None
+
+
 def _parse(text):
     """模型偶尔会包 ```json 围栏或前后带话，取出第一个 JSON 对象。"""
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
+    s = text.strip()
+    m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", s, re.S)
+    if m:
+        s = m.group(1).strip()
+    i = s.find("{")
+    if i < 0:
         return None
     try:
-        return json.loads(m.group(0))
+        obj, _ = json.JSONDecoder().raw_decode(s[i:])
+        return obj
     except Exception:
         return None
 
@@ -101,23 +121,43 @@ def reachable(url=URL, timeout=5):
 
 
 def judge(tasks, workers=WORKERS, url=URL, model=MODEL, cache_path=CACHE, quiet=False,
-          rejudge=False, recheck_stale=False):
-    """tasks: [(key, prompt)]，key 要自带提示词版本。
+          rejudge=False, recheck_stale=False, validate=None):
+    """tasks: [(key, prompt)] 或 [(key, prompt, legacy_key)]，key 要自带提示词版本。
 
+    validate(key, verdict) 返回 True 才接受/入缓存（严格 schema 校验，坏结果当没判定）；
+    带 legacy_key 的旧缓存条目若通过校验会迁移到新 key 下，不用重问。
     返回 {key: 判定}；拿不到判定的 key 不在结果里（调用方按「没判定」处理）。
 
     缓存 key **不带模型 id**：判定是关于「这句话/这个词」的事实，不是关于模型的事实，
     所以换模型不该把已经问过的结果丢掉。每条判定里记 `_model` 标明是谁判的。
     确实想用新模型重判时传 rejudge=True（或者改提示词版本号）。
     """
+    norm = []
+    for t in tasks:
+        if len(t) == 3:
+            norm.append(t)
+        else:
+            norm.append((t[0], t[1], None))
+    tasks = norm
     cache = load_cache(cache_path)
+
+    def valid(k, v):
+        return v is not None and (validate is None or validate(k, v))
+
+    migrated = False
+    for k, _, legacy in tasks:
+        if k not in cache and legacy and valid(k, cache.get(legacy)):
+            cache[k] = cache[legacy]
+            migrated = True
+    if migrated:
+        save_cache(cache, cache_path)
 
     def stale(k):
         """缓存里的判定是别的模型（或者没记来源）做的 → 想让当前模型复核一遍。"""
         v = cache.get(k)
         return bool(v) and v.get("_model") != model
 
-    todo = [(k, p) for k, p in tasks
+    todo = [(k, p) for k, p, _ in tasks
             if rejudge or k not in cache or (recheck_stale and stale(k))]
     fail = 0
 
@@ -126,11 +166,12 @@ def judge(tasks, workers=WORKERS, url=URL, model=MODEL, cache_path=CACHE, quiet=
         for attempt in (1, 2, 3):             # 失败重试，间隔拉长
             try:
                 v = _call(p, url, model)
-                if v is not None:
+                if valid(k, v):
                     return k, v
             except Exception:
-                if attempt < 3:
-                    time.sleep(2.0 * attempt)
+                pass
+            if attempt < 3:
+                time.sleep(2.0 * attempt)
         return k, None
 
     if todo and not reachable(url):
@@ -159,7 +200,7 @@ def judge(tasks, workers=WORKERS, url=URL, model=MODEL, cache_path=CACHE, quiet=
                               file=sys.stderr, flush=True)
         save_cache(cache, cache_path)
 
-    res = {k: cache[k] for k, _ in tasks if k in cache}
+    res = {k: cache[k] for k, _, _ in tasks if valid(k, cache.get(k))}
     if not quiet:
         print("  模型判定：缓存命中 %d，新判 %d，失败 %d" % (
             len(tasks) - len(todo), len(todo) - fail, fail), file=sys.stderr, flush=True)

@@ -218,18 +218,18 @@ def test_overrides(tmp):
                 (f"audio/words_edge/{ident}.mp3", ident))
     con.commit()
 
-    msg = overrides.set_reading(con, ident, "たいざく", audio_dir)
+    ok, msg = overrides.set_reading(con, ident, "たいざく", audio_dir)
     con.commit()
     row = con.execute("select * from words where identifier=?", (ident,)).fetchone()
     alt = json.loads(row["alt_readings"])
-    check("overrides: 改读音生效 + 旧读音进异读", row["reading"] == "たいざく" and [a["r"] for a in alt] == ["たいさく"], msg)
+    check("overrides: 改读音生效 + 旧读音进异读", ok and row["reading"] == "たいざく" and [a["r"] for a in alt] == ["たいさく"], msg)
     check("overrides: 旧音频改名当异读音频",
           not os.path.exists(old_mp3) and os.path.exists(os.path.join(audio_dir, "words_edge", f"{ident}.alt0.mp3")))
 
-    msg = overrides.drop_example(con, ident, "111", audio_dir)
+    ok, msg = overrides.drop_example(con, ident, "111", audio_dir)
     con.commit()
     row = con.execute("select examples, has_example from words where identifier=?", (ident,)).fetchone()
-    check("overrides: 删例句生效", [e["id"] for e in json.loads(row[0])] == ["222"] and row[1] == 1, msg)
+    check("overrides: 删例句生效", ok and [e["id"] for e in json.loads(row[0])] == ["222"] and row[1] == 1, msg)
 
     # 模拟 merge_variants 后来又并入一个异读（带自己的音频路径）
     alt.append({"r": "げんかい", "audio": "audio/words_edge/other.mp3"})

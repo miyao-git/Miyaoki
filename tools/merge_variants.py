@@ -32,7 +32,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import APP_DB, KANJI_RE, ensure_column, jdump, jload  # noqa: E402
-from llm_judge import judge  # noqa: E402
+from llm_judge import bool_field, judge, task_key  # noqa: E402
 
 # 本地模型判：这些读音是不是同一个词的异读、主卡用哪个读音（模型优先，规则兜底）
 VAR_PROMPT = """你是日语词汇专家。判断下面这几个读音是不是同一个词的异读。
@@ -48,10 +48,6 @@ VAR_PROMPT = """你是日语词汇专家。判断下面这几个读音是不是�
 只输出 JSON，不要别的：{{"same_word": true 或 false, "primary": "最常用的读音", "reason": "20字以内"}}"""
 
 
-def vkey(kanji, rows):
-    return "var:v1:%s:%s" % (kanji, "|".join(sorted({r["reading"] for r in rows if r["reading"]})))
-
-
 def def_texts(row):
     """日语释义的文本集合（只看文本，忽略 source 之类的元数据）。"""
     out = set()
@@ -60,6 +56,16 @@ def def_texts(row):
         if t:
             out.add(t.strip())
     return out
+
+
+def group_task(kanji, rows):
+    defs = "\n".join(
+        "读音 %s 的释义：%s" % (r["reading"], "；".join(sorted(def_texts(r)))[:200] or "（无）")
+        for r in rows)
+    prompt = VAR_PROMPT.format(
+        kanji=kanji, readings=" / ".join(r["reading"] for r in rows), defs=defs)
+    legacy = "var:v1:%s:%s" % (kanji, "|".join(sorted({r["reading"] for r in rows if r["reading"]})))
+    return task_key("var", 2, prompt), prompt, legacy
 
 
 def union_by(items, key):
@@ -172,12 +178,9 @@ def main():
         for kanji, rows in sorted(groups.items()):
             if len({r["reading"] for r in rows}) < 2 or restored(rows):
                 continue
-            defs = "\n".join(
-                "读音 %s 的释义：%s" % (r["reading"], "；".join(sorted(def_texts(r)))[:200] or "（无）")
-                for r in rows)
-            tasks.append((vkey(kanji, rows), VAR_PROMPT.format(
-                kanji=kanji, readings=" / ".join(r["reading"] for r in rows), defs=defs)))
-        llm = judge(tasks, recheck_stale=a.recheck_stale)
+            tasks.append(group_task(kanji, rows))
+        llm = judge(tasks, recheck_stale=a.recheck_stale,
+                    validate=lambda k, v: bool_field(v, "same_word") is not None)
 
     merged = skipped = archived = 0
     for kanji, rows in sorted(groups.items()):
@@ -190,20 +193,23 @@ def main():
             continue
         if a.verdicts_only:
             continue
-        v = llm.get(vkey(kanji, rows)) or {}
+        v = llm.get(group_task(kanji, rows)[0]) or {}
         base = def_texts(rows[0])
         overlap = any(def_texts(r) & base for r in rows[1:])
         # 模型说了算；模型没判定（离线 / 没缓存）才退回「释义重合」这个规则。
         # 规则只能当兵子：它把 埋める（うめる/うずめる）当成不同的词，
         # 也把 決定（けつじょう 是佛教术语的读法）当成了异读。
-        same = v.get("same_word") if v.get("same_word") is not None else overlap
+        same_llm = bool_field(v, "same_word")
+        same = same_llm if same_llm is not None else overlap
         if not same:
             skipped += 1
             print("跳过（%s）：%s  %s" % (
-                "模型判为不同的词" if v else "规则：释义不重合",
+                "模型判为不同的词" if same_llm is not None else "规则：释义不重合",
                 kanji, " / ".join(r["reading"] for r in rows)), flush=True)
             continue
-        res = merge_group(con, rows, a.apply, prefer=v.get("primary"))
+        primary = v.get("primary")
+        prefer = primary if isinstance(primary, str) and primary in {r["reading"] for r in rows} else None
+        res = merge_group(con, rows, a.apply, prefer=prefer)
         if not res:
             continue
         merged += 1

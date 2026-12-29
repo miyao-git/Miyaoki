@@ -119,7 +119,8 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
   dvh/vh、safe-area、底栏与屏幕位置、scrollY、弹层 rect、active 元素。iOS 布局问题靠这个定位，不要猜。
 - 改动画前先照 `ANIMATIONS.md` 填状态表；`?debug=1` 自动慢动作 ×5（`?slow=N` 覆盖），ego 调试动画时开 debug 取中间帧。
 - 改了构建管线/查词逻辑后跑回归测试：`node tests/test_lookup.js`、`node tests/test_md.js`、
-  `.venv/bin/python tests/test_build_caches.py`、`.venv/bin/python tests/test_notify.py`。
+  `.venv/bin/python tests/test_build_caches.py`、`.venv/bin/python tests/test_notify.py`、
+  `.venv/bin/python tests/test_ask.py`（内置 AI 协议/校验）。
   改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。
 
 ## 提交

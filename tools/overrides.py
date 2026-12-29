@@ -161,7 +161,7 @@ def set_reading(con, ident, reading, audio_dir=None):
     reading = kata2hira(reading)
     old = row["reading"]
     if reading == old:
-        return f"読み方はすでに「{old}」です"
+        return False, f"読み方はすでに「{old}」です"
     forms = jload(row["forms"], []) or [row["primary_form"]]
     meta = trace_meta(forms, reading)
     alt = [a for a in jload(row["alt_readings"], []) if a.get("r") not in (reading, old)]
@@ -182,7 +182,7 @@ def set_reading(con, ident, reading, audio_dir=None):
     out = f"読み方を「{reading}」に修正"
     if keep_old:
         out += f"（旧読み「{old}」は異読として残ります）"
-    return out
+    return True, out
 
 
 def add_alt_reading(con, ident, reading, audio_dir=None):
@@ -194,12 +194,12 @@ def add_alt_reading(con, ident, reading, audio_dir=None):
     reading = kata2hira(reading)
     alt = jload(row["alt_readings"], [])
     if reading == row["reading"] or any(a.get("r") == reading for a in alt):
-        return f"「{reading}」はすでに登録されています"
+        return False, f"「{reading}」はすでに登録されています"
     alt.append({"r": reading})
     removed = [r for r in load().get(ident, {}).get("alt_removed", []) if r != reading]
     ov = record(ident, alt_readings=alt, alt_removed=removed)
     apply_word(con, ident, ov, audio_dir)
-    return f"異読「{reading}」を追加しました"
+    return True, f"異読「{reading}」を追加しました"
 
 
 def remove_alt_reading(con, ident, reading, audio_dir=None):
@@ -211,13 +211,13 @@ def remove_alt_reading(con, ident, reading, audio_dir=None):
     reading = kata2hira(reading)
     alt = jload(row["alt_readings"], [])
     if not any(a.get("r") == reading for a in alt):
-        return f"異読「{reading}」は登録されていません"
+        return False, f"異読「{reading}」は登録されていません"
     removed = load().get(ident, {}).get("alt_removed", [])
     if reading not in removed:
         removed.append(reading)
     ov = record(ident, alt_removed=removed)
     apply_word(con, ident, ov, audio_dir)
-    return f"異読「{reading}」を削除しました"
+    return True, f"異読「{reading}」を削除しました"
 
 
 def set_tts_text(con, ident, text, audio_dir=None):
@@ -234,7 +234,7 @@ def set_tts_text(con, ident, text, audio_dir=None):
         os.remove(old_file)
     ov = record(ident, tts_text=text, tts_source="custom")
     apply_word(con, ident, ov, audio_dir)
-    return f"発音の朗読テキストを「{text}」に変更しました"
+    return True, f"発音の朗読テキストを「{text}」に変更しました"
 
 
 def drop_example(con, ident, ex_id, audio_dir=None):
@@ -244,13 +244,13 @@ def drop_example(con, ident, ex_id, audio_dir=None):
         raise KeyError(ident)
     ex = jload(row[0], [])
     if not any(str(e.get("id")) == str(ex_id) for e in ex):
-        return f"例文 {ex_id} が見つかりません"
+        return False, f"例文 {ex_id} が見つかりません"
     drop = load().get(ident, {}).get("drop_examples", [])
     if str(ex_id) not in [str(x) for x in drop]:
         drop.append(str(ex_id))
     ov = record(ident, drop_examples=drop)
     apply_word(con, ident, ov, audio_dir)
-    return f"例文（{ex_id}）を削除しました"
+    return True, f"例文（{ex_id}）を削除しました"
 
 
 def add_example(con, ident, ja, audio_dir=None):
@@ -264,7 +264,7 @@ def add_example(con, ident, ja, audio_dir=None):
     key = manual_example_key(ja)
     ex = jload(row[0], [])
     if any(str(e.get("id")) == key or e.get("ja") == ja for e in ex):
-        return "同じ例文がすでにあります"
+        return False, "同じ例文がすでにあります"
     ovs = load().get(ident, {})
     adds = list(ovs.get("add_examples", []))
     if ja not in adds:
@@ -272,7 +272,7 @@ def add_example(con, ident, ja, audio_dir=None):
     drop = [x for x in ovs.get("drop_examples", []) if str(x) != key]
     ov = record(ident, add_examples=adds, drop_examples=drop)
     apply_word(con, ident, ov, audio_dir)
-    return f"例文（{key}）を追加しました"
+    return True, f"例文（{key}）を追加しました"
 
 
 if __name__ == "__main__":

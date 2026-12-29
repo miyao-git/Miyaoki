@@ -151,7 +151,7 @@ function wireAsk(el, c, onChanged) {
       const r = await fetch('/api/ask', {
         headers: { 'content-type': 'application/json' },
         method: 'POST',
-        body: JSON.stringify({ identifier: c.identifier, message: text, history: hist.slice() }),
+        body: JSON.stringify({ identifier: c.identifier, message: text, history: hist.slice(-10) }),
       });
       if (!r.ok || !r.body) throw new Error(await r.text());
       const reader = r.body.getReader();
@@ -190,9 +190,11 @@ function wireAsk(el, c, onChanged) {
           ai = bubble('ai', '', false);
         }
         if (end.done.length) {
-          full += '\n✓ ' + end.done.join('\n✓ ');
-          toast('修正しました');
-          if (onChanged) onChanged();   // 下のカード/詳細を読み直す（削除した例文が残らないように）
+          const okAny = end.done.some(r => r.ok), allOk = end.done.every(r => r.ok);
+          full += '\n' + end.done.map(r => (r.ok ? '✓ ' : '✗ ') + r.message).join('\n');
+          if (allOk) toast('修正しました');
+          else if (okAny) toast('一部失敗しました');
+          if (okAny && onChanged) onChanged();   // 下のカード/詳細を読み直す（削除した例文が残らないように）
         }
         ai.innerHTML = mdHTML(full);
         if (follow) scrollBottom(); else updLogFade(log);
