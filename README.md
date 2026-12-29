@@ -5,14 +5,14 @@
 
 ## 界面
 
-左からホーム、単語一覧、単語詳細（一覧で「休業」を検索して開いたところ）。
+从左到右：ホーム（首页）、単語一覧（单词一览）、単語詳細（单词详情，在一览里搜索「休業」后点开的词卡弹层）。
 
-![ホーム・単語一覧・単語詳細](images/overview.png)
+![首页、单词一览、单词详情](images/overview.png)
 
 <table>
 <tr>
-<td align="center"><img src="images/study.gif" width="360" alt="背词页五层逐层开示"><br>背词页：問題 → 表記 → 例文 → 日本語の意味 → 中国語の意味</td>
-<td align="center"><img src="images/ai-fix.gif" width="360" alt="AI 页调用工具修正例句"><br>AI 页：考え中 → 例文を削除 → 例文を追加 → 音声生成 → 回复</td>
+<td align="center"><img src="images/study.gif" width="360" alt="背词页五层逐层开示"><br>背词页逐层开示：問題（题干） → 表記（表記与读音） → 例文 → 日本語の意味 → 中国語の意味</td>
+<td align="center"><img src="images/ai-fix.gif" width="360" alt="AI 页调用工具修正例句"><br>AI 页调用工具修正例句：考え中（思考） → 例文を削除 → 例文を追加 → 音声生成 → 回复</td>
 </tr>
 </table>
 
