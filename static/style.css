@@ -652,7 +652,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
   color: var(--fg); font-size: 13px;
 }
 .msg {
-  max-width: 84%; padding: 9px 13px; border: 1px solid transparent; border-radius: 18px;
+  max-width: 100%; padding: 9px 13px; border: 1px solid transparent; border-radius: 18px;
   font-size: 15px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
   -webkit-user-select: text; user-select: text; animation: msgIn .18s var(--ease-out);
 }
@@ -678,7 +678,6 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .msg a { color: var(--accent); }
 .msg-user a { color: inherit; }
 .msg hr { border: none; border-top: 1px solid var(--line); margin: .65em 0; }
-.msg-ai:has(.md-table-wrap) { max-width: 100%; }
 .msg .md-table-wrap {
   max-width: 100%; margin: .45em 0 .65em; overflow-x: auto;
   -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
