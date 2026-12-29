@@ -625,7 +625,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .ask-log {
   width: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   display: flex; flex-direction: column; gap: 10px;
-  padding: 18px max(18px, calc(50% - 390px)) 24px;
+  padding: 18px max(18px, calc(50% - 390px)) 32px;   /* 底部 32px > --fade-edge 28px：贴底时最后一发不在 f-bot 淡出区内 */
   overscroll-behavior: contain; scrollbar-width: thin;
 }
 /* 对话内容在某侧被切断时才在那侧渐进模糊（f-top/f-bot 由 updLogFade 按滚动位置切换）。 */

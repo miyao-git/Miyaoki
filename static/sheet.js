@@ -71,11 +71,9 @@ function positionSheets(predictedVvh) {
     let anchorBottom = null;
     // 只有高度真的变化才重锚；重复定位/视口横移和用户普通滚动都不能回写 scrollTop。
     if (lg && lg.clientHeight && heightChanged && !userScrolling) {
-      const last = lg.lastElementChild;
-      const contentBottom = last
-        ? last.getBoundingClientRect().bottom - lg.getBoundingClientRect().top + lg.scrollTop
-        : lg.scrollHeight;
-      anchorBottom = Math.min(lg.scrollTop + lg.clientHeight, contentBottom);
+      // 上限用 scrollHeight 而不是末子元素底边：贴底时跨键盘开合保持贴底（含底部 padding）；
+      // 按末子元素底边封顶会把 padding 吃掉、内容贴住视口底边并被 f-bot 淡出压住（短内容时两者等价，都被 maxTop 钳为 0）。
+      anchorBottom = Math.min(lg.scrollTop + lg.clientHeight, lg.scrollHeight);
     }
     el._sheetTargetH = targetH;
     el.style.height = (targetH + sat) + 'px';   // 上缘多伸一个状态栏高，底边不变
