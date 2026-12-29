@@ -94,6 +94,8 @@ def test_parsing_and_validation():
     p = server.parse_action_reply('@@ACTION\n```json\n{"actions":[{"do":"drop_example","id":"e1"}],"reply":"ok"}\n```')
     check("动作解析：@@ACTION 独占回复 + 围栏 JSON", p and p["reply"] == "ok" and len(p["actions"]) == 1, p)
     check("动作解析：@@ACTION 后坏 JSON 不执行", server.parse_action_reply("@@ACTION\n{bad") is None)
+    p = server.parse_action_reply('@@ACTION\n```JSON\n{"actions":[{"do":"drop_example","id":"e1"}],"reply":"ok"}\n```\n补充说明')
+    check("动作解析：围栏大小写/尾部说明容错", p and p["reply"] == "ok", p)
 
 
 def test_ask_models():
@@ -207,13 +209,22 @@ def test_ask_events_actions(tmp):
         check("畸形动作拒绝执行且标记失败",
               end["done"] and end["done"][0]["ok"] is False and before == after, end)
 
-        # 3b) 畸形 @@ACTION JSON：不改库，也不把协议原文回给用户
-        evs = ask_once(['@@ACTION\n{bad'])
+        # 3b) 畸形 @@ACTION JSON：不改库、不显示协议原文，但原文记入 ask.log 供回查
+        old_root = server.ROOT
+        server.ROOT = tmp
+        try:
+            evs = ask_once(['@@ACTION\n{bad'])
+        finally:
+            server.ROOT = old_root
         end = evs[-1]
+        log_path = os.path.join(tmp, "data", "logs", "ask.log")
+        log_text = open(log_path, encoding="utf-8").read() if os.path.exists(log_path) else ""
         check("畸形 @@ACTION 明确失败且不显示协议原文",
               end["done"] and end["done"][0]["ok"] is False
               and "@@ACTION" not in (end["reply"] or "") and "bad" not in (end["reply"] or ""),
               end)
+        check("畸形 @@ACTION 原文写入 data/logs/ask.log",
+              "@@ACTION" in log_text and "{bad" in log_text and "w1" in log_text, log_text[:200])
 
         # 4) 组合动作部分失败：逐项结果，不算全成功；成功的动作仍落库并触发音频
         spawned.clear()
