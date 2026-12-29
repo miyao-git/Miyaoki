@@ -167,19 +167,19 @@ def test_ask_events_actions(tmp):
     ov_path = os.path.join(tmp, "overrides.json")
     audio_dir = os.path.join(tmp, "audio")
     os.makedirs(os.path.join(audio_dir, "words_edge"), exist_ok=True)
-    old_db, old_audio, old_ov = server.DB, server.AUDIO, overrides.PATH
+    old_db, old_audio, old_ov, old_root = server.DB, server.AUDIO, overrides.PATH, server.ROOT
     old_spawn = server.spawn_audio_build
     spawned = []
-    server.DB, server.AUDIO = db, audio_dir
+    server.DB, server.AUDIO, server.ROOT = db, audio_dir, tmp
     overrides.PATH = ov_path
     server.spawn_audio_build = lambda: spawned.append(1)
     orig_stream = server.llm_client.chat_stream
 
-    def ask_once(chunks):
+    def ask_once(chunks, msg="测试问题"):
         def fake_stream(messages, cfg=None):
             yield from chunks
         server.llm_client.chat_stream = fake_stream
-        return list(server._ask_events([], "w1", {}))
+        return list(server._ask_events([], "w1", {}, "はたけ【畑】", msg))
 
     try:
         # 1) 普通回答（含 action JSON 代码示例）不得改库
@@ -209,13 +209,8 @@ def test_ask_events_actions(tmp):
         check("畸形动作拒绝执行且标记失败",
               end["done"] and end["done"][0]["ok"] is False and before == after, end)
 
-        # 3b) 畸形 @@ACTION JSON：不改库、不显示协议原文，但原文记入 ask.log 供回查
-        old_root = server.ROOT
-        server.ROOT = tmp
-        try:
-            evs = ask_once(['@@ACTION\n{bad'])
-        finally:
-            server.ROOT = old_root
+        # 3b) 畸形 @@ACTION JSON：不改库、不显示协议原文，但原文记入 ask.log / ask.jsonl 供回查
+        evs = ask_once(['@@ACTION\n{bad'], "坏动作问题")
         end = evs[-1]
         log_path = os.path.join(tmp, "data", "logs", "ask.log")
         log_text = open(log_path, encoding="utf-8").read() if os.path.exists(log_path) else ""
@@ -237,8 +232,22 @@ def test_ask_events_actions(tmp):
         check("组合动作部分失败：逐项 ok 标记、成功的生效",
               [r["ok"] for r in end["done"]] == [False, True]
               and any(e["ja"] == "畑は広い。" for e in ex) and spawned == [1], (end, ex, spawned))
+
+        # 5) 服务端对话 JSONL：每轮一行，含单词、问题、回复、结果/错误/原始畸形动作
+        jpath = os.path.join(tmp, "data", "logs", "ask.jsonl")
+        lines = [json.loads(x) for x in open(jpath, encoding="utf-8").read().splitlines() if x.strip()]
+        check("对话 JSONL：每轮一条、字段完整",
+              len(lines) == 5 and all(x.get("identifier") == "w1" and x.get("headline") == "はたけ【畑】" for x in lines)
+              and lines[0]["message"] == "测试问题" and lines[0]["reply"].startswith("可以这样写")
+              and lines[1]["reply"] == "已删除" and lines[1]["done"][0]["ok"] is True,
+              lines[:2])
+        bad = next(x for x in lines if x["message"] == "坏动作问题")
+        check("对话 JSONL：畸形动作带 error/raw",
+              bad.get("error") and "@@ACTION" in bad.get("raw", "") and bad["done"][0]["ok"] is False, bad)
+        check("对话 JSONL：组合动作记录逐项结果",
+              [r["ok"] for r in lines[-1]["done"]] == [False, True], lines[-1])
     finally:
-        server.DB, server.AUDIO = old_db, old_audio
+        server.DB, server.AUDIO, server.ROOT = old_db, old_audio, old_root
         overrides.PATH = old_ov
         server.spawn_audio_build = old_spawn
         server.llm_client.chat_stream = orig_stream

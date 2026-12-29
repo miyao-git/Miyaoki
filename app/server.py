@@ -944,6 +944,30 @@ def _log_ask_fail(ident, text):
         pass
 
 
+def _log_ask_turn(ident, headline, message, reply=None, done=None, error=None, raw=None):
+    """每轮对话记一行 JSONL 到 data/logs/ask.jsonl（VPS 本地持久化，便于跨设备/事后回查）。"""
+    try:
+        log_dir = os.path.join(ROOT, "data", "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        rec = {
+            "ts": dt.datetime.now().isoformat(timespec="seconds"),
+            "identifier": ident,
+            "headline": headline,
+            "message": message,
+            "reply": reply,
+        }
+        if done:
+            rec["done"] = done
+        if error:
+            rec["error"] = error
+        if raw:
+            rec["raw"] = raw[:4000]
+        with open(os.path.join(log_dir, "ask.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
 def _chat_events(messages, cfg):
     """模型回答事件：("delta", 增量) / ("final", 全文, 是否已流过) / ("error", 消息)。
 
@@ -1053,13 +1077,13 @@ def ask(body: AskIn):
     cfg = llm_client.load_config(DB)
 
     def gen():
-        for ev in _ask_events(messages, body.identifier, cfg):
+        for ev in _ask_events(messages, body.identifier, cfg, ctx["headline"], body.message):
             yield _nd(ev)
 
     return StreamingResponse(gen(), media_type="application/x-ndjson")
 
 
-def _ask_events(messages, ident, cfg):
+def _ask_events(messages, ident, cfg, headline="", message=""):
     """NDJSON 事件流本体（与 HTTP 解耦，便于单测）：d 增量 / end 结束 / err 出错。"""
     text, streamed = "", False
     for event in _chat_events(messages, cfg):
@@ -1067,24 +1091,30 @@ def _ask_events(messages, ident, cfg):
         if kind == "delta":
             yield {"t": "d", "v": val}
         elif kind == "error":
+            _log_ask_turn(ident, headline, message, error=val)
             yield {"t": "err", "msg": val}
             return
         else:
             text, streamed = val, event[2]
     if streamed:
+        _log_ask_turn(ident, headline, message, reply=text)
         yield {"t": "end", "reply": None, "done": []}
         return
     parsed = parse_action_reply(text)
     if parsed is None:
         # 进了 @@ACTION 动作模式但 JSON/字段畸形：记日志、明确失败，绝不把协议文本原样回给用户
         _log_ask_fail(ident, text)
-        yield {"t": "end", "reply": "", "done": [{"ok": False, "message": "动作格式错误，未执行任何修改"}]}
+        err_msg = "动作格式错误，未执行任何修改"
+        done = [{"ok": False, "message": err_msg}]
+        _log_ask_turn(ident, headline, message, reply="", done=done, error=err_msg, raw=text)
+        yield {"t": "end", "reply": "", "done": done}
         return
     actions, err = validate_actions(parsed["actions"])
     reply, results = parsed["reply"], []
     if err:
         _log_ask_fail(ident, text)
         results = [{"ok": False, "message": err}]
+        _log_ask_turn(ident, headline, message, reply=reply, done=results, error=err, raw=text)
     elif actions:
         con = db()
         results, audio_touched = run_actions(con, ident, actions)
@@ -1092,6 +1122,9 @@ def _ask_events(messages, ident, cfg):
         con.close()
         if audio_touched and any(r["ok"] for r in results):
             spawn_audio_build()
+        _log_ask_turn(ident, headline, message, reply=reply, done=results)
+    else:
+        _log_ask_turn(ident, headline, message, reply=reply)
     yield {"t": "end", "reply": reply, "done": results}
 
 
