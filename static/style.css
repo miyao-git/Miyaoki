@@ -623,7 +623,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .ask-body { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
 .ask-log[hidden], .ask-empty[hidden], .ask-history[hidden], .ask-tools[hidden], .chat-icon[hidden] { display: none; }
 .ask-log {
-  width: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  width: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
   display: flex; flex-direction: column; gap: 10px;
   padding: 18px max(18px, calc(50% - 390px)) 32px;   /* 底部 32px > --fade-edge 28px：贴底时最后一发不在 f-bot 淡出区内 */
   overscroll-behavior: contain; scrollbar-width: thin;
@@ -693,8 +693,8 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .msg-user a { color: inherit; }
 .msg hr { border: none; border-top: 1px solid var(--line); margin: .65em 0; }
 .msg .md-table-wrap {
-  max-width: 100%; margin: .45em 0 .65em; overflow-x: auto;
-  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  min-width: 0; max-width: 100%; margin: .45em 0 .65em; overflow-x: auto;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; touch-action: pan-x pan-y;
   border: 1px solid var(--line); border-radius: 10px;
 }
 .msg .md-table-wrap:last-child { margin-bottom: 0; }
@@ -711,7 +711,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .msg tr > :last-child { border-right: 0; }
 .msg tbody tr:last-child td { border-bottom: 0; }
 /* AI 回合（无气泡纯文本列）：思考行→动作行→纯文本正文→脚注。loader 图标家族统一：bot=Thinking/activity=Working·Waiting/okcheck=Done/ngcross=Error */
-.turn{display:flex;flex-direction:column;margin-top:6px}
+.turn{display:flex;flex-direction:column;min-width:0;margin-top:6px}   /* min-width:0：富内容（宽表格）只能在自身 wrap 内横滚，不撑破 .turn/.ask-log */
 .turn-line{display:flex;justify-content:space-between;gap:16px;color:color-mix(in srgb,var(--dim) 62%,transparent);font-size:14.5px;line-height:1.55;padding:3px 2px}
 .turn-line .sec{flex:none;color:color-mix(in srgb,var(--dim) 55%,transparent);font-size:12.5px;font-variant-numeric:tabular-nums;padding-top:2px}
 .turn-line.ng{color:var(--bad)}
@@ -732,7 +732,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 @keyframes errShake{0%{transform:translateX(0)}15%{transform:translateX(-1.6px)}30%{transform:translateX(1.4px)}45%{transform:translateX(-1.1px)}60%{transform:translateX(.9px)}75%{transform:translateX(-.5px)}100%{transform:translateX(0)}}
 .mk-path{stroke-dasharray:100;stroke-dashoffset:100;animation:drawMark .42s var(--ease-out) forwards}
 @keyframes drawMark{to{stroke-dashoffset:0}}
-.msg-ai.turn-plain{background:transparent;border:0;border-radius:0;padding:0 2px;width:auto;max-width:none;margin-top:12px}
+.msg-ai.turn-plain{background:transparent;border:0;border-radius:0;padding:0 2px;width:auto;min-width:0;max-width:none;align-self:stretch;margin-top:12px}   /* align-self:stretch：占满回合列宽（盖掉 .msg-ai 的 flex-start hug），宽表格 wrap 才有确定宽度可滚 */
 .foot-line{display:flex;align-items:center;gap:8px;margin-top:10px;padding:0 2px;color:color-mix(in srgb,var(--dim) 78%,transparent);font-size:13.5px;line-height:1.5}
 .foot-line .ic{width:16px;height:16px;flex:none}
 .foot-line.ok .ic{color:var(--good)}
