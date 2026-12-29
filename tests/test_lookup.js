@@ -94,5 +94,19 @@ advance(340);
 advance(600);  // 上一次的守候期此时已到期
 selRanges = 1; advance(80);
 check('新会话的清理不被旧定时器关掉', selRanges === 0 && lookupCalls === 3, 'calls=' + lookupCalls);
-console.log(fail ? `\n${fail} FAILURES` : '\nALL PASS');
-process.exit(fail ? 1 : 0);
+// openLookup 接线：整块文本+落点送服务端分词，标题/追加词形用服务端词典形（lemma），
+// 不再用前端切出来的残片（「生」）。sheet/api/esc/$ 在浏览器里由其它文件提供，这里打桩。
+const T3 = '初めての例が生じ、新しい規則をそれに適用した。';
+let lkBody = null, lkHTML = '';
+const lkEl = { firstElementChild: {}, querySelectorAll: () => [], querySelector: () => null, remove() {} };
+Object.defineProperty(lkEl.firstElementChild, 'innerHTML', { set: v => { lkHTML = v; }, get: () => lkHTML });
+global.sheet = () => lkEl;
+global.api = async (_p, opt) => { lkBody = opt.body; return { items: [], seg: { lemma: '生じる' } }; };
+global.esc = s => s;
+global.$ = () => null;
+openLookup('生', ['生'], false, { text: T3, offset: 6 }).then(() => {
+  check('openLookup 发送整块文本+落点', !!lkBody && lkBody.text === T3 && lkBody.offset === 6, JSON.stringify(lkBody));
+  check('openLookup 标题用服务端词典形', lkHTML.includes('「生じる」'), lkHTML.slice(0, 60));
+  console.log(fail ? `\n${fail} FAILURES` : '\nALL PASS');
+  process.exit(fail ? 1 : 0);
+});

@@ -29,12 +29,14 @@ function maybeLookupHint() {
   toast('単語を長押しすると調べられます');
 }
 
-async function openLookup(run, cands, mention) {
+async function openLookup(run, cands, mention, segCtx) {
   const el = sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
   let items = [];
   try {
-    const r = await api('/api/lookup', { method: 'POST', body: { texts: cands, mention: !!mention } });
+    const r = await api('/api/lookup', { method: 'POST', body: { texts: cands, mention: !!mention, text: segCtx?.text || '', offset: segCtx ? segCtx.offset : -1 } });
     items = r.items || [];
+    // 服务端形态素分析的词典形为准（前端切分只作候选兜底）：标题与「単語帳に追加」都用它
+    if (r.seg && r.seg.lemma) run = r.seg.lemma;
   } catch (err) {
     el.remove();
     return toast('検索に失敗：' + err.message);
@@ -220,7 +222,8 @@ function doLookupAt(x, y) {
   S.swiped = true;
   setTimeout(() => { S.swiped = false; }, 600);
   suppressNextClick();
-  openLookup(run, cands, inZh);
+  // 整块文本+落点送服务端分词取词典形；中文层不送（Sudachi 对中文无意义，释义包含兜底走 mention）
+  openLookup(run, cands, inZh, inZh ? null : { text, offset: anchor });
 }
 
 let lpTimer = null, lpXY = null, lpFired = false, lpTouchEv = null, lpClearTimer = null, lpSession = 0;

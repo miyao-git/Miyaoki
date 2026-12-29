@@ -33,7 +33,7 @@ journalctl -u monokakido -f
 python3 extract_bookmarks.py && python3 tools/sync.py push
 ```
 
-依赖装在 `.venv`（Python 3.12，uv 管理）：`fastapi uvicorn fsrs`。
+依赖装在 `.venv`（Python 3.12，uv 管理，版本清单见根目录 `requirements.txt`）：`fastapi uvicorn fsrs sudachipy sudachidict-core`（后两者是长按选词的服务端分词，Mac 与 VPS 的 `.venv` 各装一次，sync 只推代码不装依赖，缺了静默回退前端候选）。
 
 ## 工程规则（写代码时遵守）
 
@@ -120,7 +120,7 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
 - 改动画前先照 `ANIMATIONS.md` 填状态表；`?debug=1` 自动慢动作 ×5（`?slow=N` 覆盖），ego 调试动画时开 debug 取中间帧。
 - 改了构建管线/查词逻辑后跑回归测试：`node tests/test_lookup.js`、`node tests/test_md.js`、
   `.venv/bin/python tests/test_build_caches.py`、`.venv/bin/python tests/test_notify.py`、
-  `.venv/bin/python tests/test_ask.py`（内置 AI 协议/校验）。
+  `.venv/bin/python tests/test_ask.py`（内置 AI 协议/校验）、`.venv/bin/python tests/test_segment.py`（长按选词服务端分词/词典形）。
   改了对应规则时同步更新用例预期（规则版本号 bump 的地方）。
 
 ## 提交

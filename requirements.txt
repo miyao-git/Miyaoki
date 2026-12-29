@@ -1,0 +1,12 @@
+# 运行端依赖（Python 3.12，uv 管理）：Mac 本地调试 .venv 与 VPS .venv 各装一份，
+# sync.py 只推代码不装依赖，重建 .venv 后按本文件重装：
+#   uv pip install --python .venv/bin/python -r requirements.txt
+# VPS 的 .venv 没有 uv 时用等价的：.venv/bin/python -m pip install -r requirements.txt
+# sudachipy/sudachidict-core 是长按选词的服务端形态素分析（app/server.py _segment_at），
+# 缺了它只是静默回退前端候选、不报错——但功能等于没上线，装完后跑 tests/test_segment.py 确认。
+fastapi==0.168.4
+uvicorn==0.58.0
+fsrs==6.3.4
+pydantic==2.14.4
+sudachipy==0.7.0
+sudachidict-core==20261015

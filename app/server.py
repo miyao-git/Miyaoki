@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.parse
 
 from typing import Annotated, Literal, Union
@@ -913,17 +914,34 @@ def parse_action_reply(text):
     if not s.startswith(ACTION_PREFIX):
         return None
     s = s[len(ACTION_PREFIX):].strip()
-    m = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", s, re.S)
+    m = re.match(r"^```[A-Za-z0-9_-]*[ \t]*\r?\n?", s)
     if m:
-        s = m.group(1).strip()
+        s = s[m.end():]
+        end = s.rfind("```")
+        if end >= 0:
+            s = s[:end].strip()
+    i = s.find("{")
+    if i < 0:
+        return None
     try:
-        obj = json.loads(s)
+        obj, _ = json.JSONDecoder().raw_decode(s[i:])
     except ValueError:
         return None
     if not isinstance(obj, dict) or "actions" not in obj:
         return None
     reply = obj.get("reply")
     return {"actions": obj["actions"], "reply": reply if isinstance(reply, str) else ""}
+
+
+def _log_ask_fail(ident, text):
+    """记录模型返回的畸形动作原文，方便回查（只写本地 VPS 日志，不回给前端）。"""
+    try:
+        log_dir = os.path.join(ROOT, "data", "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "ask.log"), "a", encoding="utf-8") as f:
+            f.write(f"{dt.datetime.now().isoformat(timespec='seconds')} {ident} {text[:4000]!r}\n")
+    except Exception:
+        pass
 
 
 def _chat_events(messages, cfg):
@@ -1058,12 +1076,14 @@ def _ask_events(messages, ident, cfg):
         return
     parsed = parse_action_reply(text)
     if parsed is None:
-        # 进了 @@ACTION 动作模式但 JSON/字段畸形：明确失败，绝不把协议文本原样回给用户
+        # 进了 @@ACTION 动作模式但 JSON/字段畸形：记日志、明确失败，绝不把协议文本原样回给用户
+        _log_ask_fail(ident, text)
         yield {"t": "end", "reply": "", "done": [{"ok": False, "message": "动作格式错误，未执行任何修改"}]}
         return
     actions, err = validate_actions(parsed["actions"])
     reply, results = parsed["reply"], []
     if err:
+        _log_ask_fail(ident, text)
         results = [{"ok": False, "message": err}]
     elif actions:
         con = db()
@@ -1283,6 +1303,8 @@ def words(q: str = "", kind: str = "all", limit: int = Query(50, ge=1, le=200), 
 class LookupIn(BaseModel):
     texts: list[str] = []
     mention: bool = False   # 点在中文释义层时才允许「释义里提到这个词」的兜底命中
+    text: str = ""          # 长按落点所在整块文本；给了就服务端分词取落点词形
+    offset: int = -1        # 落点在 text 中的 UTF-16 code unit 下标（前端 caret 的 offset 是 UTF-16 计的）
 
 
 def _ojt_reading(text):
@@ -1296,16 +1318,71 @@ def _ojt_reading(text):
         return None
 
 
+# 长按选词走 SudachiPy 形态素分析取词典形（此前前端 Intl.Segmenter 切分 + 手写活用还原两头都不准，
+# 补丁越打越多）。依赖见 requirements.txt：sudachipy + sudachidict-core 须预装在运行端 .venv
+#（VPS 与本地调试机各一次，sync.py 只推代码不装依赖）；缺依赖时静默回退前端候选。
+_sudachi_tok = None
+_sudachi_dead = False
+_sudachi_lock = threading.Lock()
+
+
+def _segment_at(text, offset16):
+    """整块文本 + 落点（UTF-16 下标）→ (seg, 候选词形)；seg={"surface", "lemma"}，lemma 取
+    normalized_form（生じ→生じる）。候选同时含 dictionary_form（生ずる）与表层形，哪个在库命中哪个
+    ——两形并存的词（生ずる/生じる、降りる/下りる）只认一形会漏。依赖/分词失败或落点是标点时返回 None。"""
+    global _sudachi_tok, _sudachi_dead
+    if not text or len(text) > 2000 or offset16 < 0:
+        return None
+    # UTF-16 下标 → Python 字符串下标（码点计）；落点在文末时夹到最后一个字符
+    u = idx = 0
+    for i, ch in enumerate(text):
+        if u >= offset16:
+            idx = i
+            break
+        u += 2 if ord(ch) > 0xFFFF else 1
+    else:
+        idx = len(text) - 1
+    with _sudachi_lock:   # tokenizer 不保证并发 tokenize 安全，长按低频，加锁串行无感
+        if _sudachi_tok is None and not _sudachi_dead:
+            try:
+                from sudachipy import Dictionary
+                _sudachi_tok = Dictionary(dict="core").tokenizer()
+            except Exception:
+                _sudachi_dead = True
+        if _sudachi_tok is None:
+            return None
+        try:
+            from sudachipy import SplitMode
+            toks = _sudachi_tok.tokenize(text, SplitMode.C)
+        except Exception:
+            return None
+        for m in toks:
+            if m.begin() <= idx < m.end():
+                if m.part_of_speech()[0] == "補助記号" or not m.surface().strip():
+                    return None
+                lemma = m.normalized_form()
+                cands = list(dict.fromkeys([lemma, m.dictionary_form(), m.surface()]))
+                return ({"surface": m.surface(), "lemma": lemma}, cands)
+    return None
+
+
 @app.post("/api/lookup")
 def lookup(body: LookupIn):
     """长按例句/释义里的词查词：一次传多个候选子串，返回在库词的命中（按候选顺序）。
     只认身份命中：主表记/读音相等，或表記列表（forms 列 / 标题【】里的任一个）相等。释义全文 LIKE 会把
     「女性」这种词配到一堆释义里提到它的无关词上（内、素人、色気…），所以 senses/
     jpn_defs 的包含匹配只在 mention=True（点在中文层、且没有任何身份命中）时兜底。"""
+    seg, seg_cands = None, []
+    if body.text and body.offset >= 0:
+        r = _segment_at(body.text, body.offset)
+        if r:
+            seg, seg_cands = r
     con = db()
     items = []
     seen = set()
     texts = [t.strip() for t in body.texts[:48] if t.strip()]
+    if seg_cands:
+        texts = list(dict.fromkeys([*seg_cands, *texts]))[:48]
     traces = 0
     for t in texts:
         rows = con.execute(
@@ -1356,7 +1433,7 @@ def lookup(body: LookupIn):
                 seen.add(r["identifier"])
                 items.append({**dict(r), "q": t})
     con.close()
-    return {"items": items}
+    return {"items": items, "seg": seg}
 
 
 @app.get("/api/word/{identifier}")
