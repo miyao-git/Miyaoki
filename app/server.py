@@ -91,11 +91,13 @@ def _ensure_ask_tables(con):
         "id integer primary key autoincrement, "
         "conv_id integer not null references ask_convs(id) on delete cascade, "
         "role text not null, content text not null, created_at text not null, "
-        "model_content text)"
+        "model_content text, turn_meta text)"
     )
     cols = {r[1] for r in con.execute("pragma table_info(ask_msgs)")}
     if "model_content" not in cols:
         con.execute("alter table ask_msgs add column model_content text")
+    if "turn_meta" not in cols:
+        con.execute("alter table ask_msgs add column turn_meta text")
     con.execute("create index if not exists idx_ask_convs_ident on ask_convs(identifier, updated_at)")
     con.execute("create index if not exists idx_ask_msgs_conv on ask_msgs(conv_id, id)")
 
@@ -1132,15 +1134,16 @@ def _done_text(reply, results):
     return reply + (("\n" + "\n".join(lines)) if lines else "")
 
 
-def _save_ask_assistant(conv_id, content, model_content=None):
+def _save_ask_assistant(conv_id, content, model_content=None, turn_meta=None):
     if conv_id is None:
         return
     con = db()
     now = iso(utcnow())
     con.execute(
-        "insert into ask_msgs(conv_id, role, content, created_at, model_content) "
-        "values (?, 'assistant', ?, ?, ?)",
-        (conv_id, content, now, model_content))
+        "insert into ask_msgs(conv_id, role, content, created_at, model_content, turn_meta) "
+        "values (?, 'assistant', ?, ?, ?, ?)",
+        (conv_id, content, now, model_content,
+         json.dumps(turn_meta, ensure_ascii=False) if turn_meta is not None else None))
     con.execute("update ask_convs set updated_at=? where id=?", (now, conv_id))
     con.commit()
     con.close()
@@ -1163,24 +1166,35 @@ def _load_ask_history(con, conv_id):
 
 def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
     """NDJSON 事件流本体（与 HTTP 解耦，便于单测）：
-    d 增量 / tool 动作清单（兼容）/ tool_start/tool_done 逐条 / phase 阶段 / end 结束 / err 出错。"""
+    d 增量 / tool 动作清单（兼容）/ tool_start/tool_done 逐条 / phase 阶段 / end 结束 / err 出错。
+
+    每轮另存 turn_meta（ask_msgs.turn_meta）：thought_sec＝生成开始到首个 delta（流式）
+    或全文生成完成（动作整段缓冲）的秒数，动作轮再带 calls / done / audio / total_sec。
+    """
     text, streamed, shown = "", False, []
+    t0 = time.monotonic()
+    thought_sec = None
     for event in _chat_events(messages, cfg):
         kind, val = event[0], event[1]
         if kind == "delta":
+            if thought_sec is None:
+                thought_sec = round(time.monotonic() - t0, 2)
             shown.append(val)
             yield {"t": "d", "v": val}
         elif kind == "error":
+            thought_sec = thought_sec if thought_sec is not None else round(time.monotonic() - t0, 2)
             content = ("".join(shown) + "\n" if shown else "") + "失敗しました：" + val
             _log_ask_turn(ident, headline, message, error=val, conv_id=conv_id)
-            _save_ask_assistant(conv_id, content, content)
+            _save_ask_assistant(conv_id, content, content, {"thought_sec": thought_sec})
             yield {"t": "err", "msg": val}
             return
         else:
             text, streamed = val, event[2]
+    if thought_sec is None:   # 动作模式整段缓冲：全文生成完成即思考结束
+        thought_sec = round(time.monotonic() - t0, 2)
     if streamed:
         _log_ask_turn(ident, headline, message, reply=text, conv_id=conv_id)
-        _save_ask_assistant(conv_id, text, text)
+        _save_ask_assistant(conv_id, text, text, {"thought_sec": thought_sec})
         yield {"t": "end", "reply": None, "done": []}
         return
     parsed = parse_action_reply(text)
@@ -1189,15 +1203,18 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         _log_ask_fail(ident, text)
         err_msg = "动作格式错误，未执行任何修改"
         done = [{"ok": False, "message": err_msg, "sec": 0}]
+        meta = {"thought_sec": thought_sec, "calls": [], "done": done, "audio": False,
+                "total_sec": round(time.monotonic() - t0, 2)}
         _log_ask_turn(ident, headline, message, reply="", done=done, error=err_msg, raw=text, conv_id=conv_id)
-        _save_ask_assistant(conv_id, _done_text("", done), text)
+        _save_ask_assistant(conv_id, _done_text("", done), text, meta)
         yield {"t": "end", "reply": "", "done": done}
         return
     actions, err = validate_actions(parsed["actions"])
-    reply, results = parsed["reply"], []
+    reply, results, audio_done = parsed["reply"], [], False
     if err:
         _log_ask_fail(ident, text)
         results = [{"ok": False, "message": err, "sec": 0}]
+        actions = []
         _log_ask_turn(ident, headline, message, reply=reply, done=results, error=err, raw=text, conv_id=conv_id)
     elif actions:
         # 工具调用事件：动作已过入口校验、开始执行就发（音频同步生成可能要等好几秒，
@@ -1214,10 +1231,13 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         if any(r["ok"] and actions[i]["do"] in AUDIO_ACTIONS for i, r in enumerate(results)):
             yield {"t": "phase", "name": "audio"}
             ensure_audio(ident)
+            audio_done = True
         _log_ask_turn(ident, headline, message, reply=reply, done=results, conv_id=conv_id)
     else:
         _log_ask_turn(ident, headline, message, reply=reply, conv_id=conv_id)
-    _save_ask_assistant(conv_id, _done_text(reply, results), text)
+    meta = {"thought_sec": thought_sec, "calls": actions, "done": results, "audio": audio_done,
+            "total_sec": round(time.monotonic() - t0, 2)}
+    _save_ask_assistant(conv_id, _done_text(reply, results), text, meta)
     yield {"t": "end", "reply": reply, "done": results}
 
 
@@ -1301,10 +1321,11 @@ def ask_history(identifier: str = Query(min_length=1, max_length=64),
     messages = []
     if active_id is not None:
         mrows = con.execute(
-            "select role, content from ask_msgs where conv_id=? and role in ('user','assistant') "
-            "order by id desc limit 200",
+            "select role, content, turn_meta from ask_msgs where conv_id=? "
+            "and role in ('user','assistant') order by id desc limit 200",
             (active_id,)).fetchall()
-        messages = [{"role": "ai" if r["role"] == "assistant" else "user", "content": r["content"]}
+        messages = [{"role": "ai" if r["role"] == "assistant" else "user", "content": r["content"],
+                     "meta": json.loads(r["turn_meta"]) if r["turn_meta"] else None}
                     for r in reversed(mrows)]
     con.close()
     return {"conv_id": active_id, "messages": messages, "convs": convs}

@@ -120,6 +120,21 @@ def test_ask_models():
     bad({"identifier": "w1", "message": "x" * 4001}, "超长用户消息")
     bad({"identifier": "", "message": "hi"}, "空 identifier")
 
+    # 老库迁移：ask_msgs 缺 model_content / turn_meta 时补列，旧行保持 NULL
+    con = sqlite3.connect(":memory:")
+    con.execute("create table ask_convs (id integer primary key autoincrement, identifier text not null, "
+                "created_at text not null, updated_at text not null)")
+    con.execute("create table ask_msgs (id integer primary key autoincrement, conv_id integer not null, "
+                "role text not null, content text not null, created_at text not null)")
+    con.execute("insert into ask_msgs(conv_id, role, content, created_at) "
+                "values (1, 'assistant', '旧', '2026-01-01')")
+    server._ensure_ask_tables(con)
+    cols = {r[1] for r in con.execute("pragma table_info(ask_msgs)")}
+    old = con.execute("select model_content, turn_meta from ask_msgs").fetchone()
+    con.close()
+    check("ask_msgs 迁移：补 model_content / turn_meta 列，旧行 NULL",
+          {"model_content", "turn_meta"} <= cols and old == (None, None), (cols, old))
+
 
 def test_stream_events():
     orig = server.llm_client.chat_stream
@@ -314,8 +329,10 @@ def test_ask_persistence(tmp):
         hist = server.ask_history(identifier="w1", conv_id=None)
         check("会话落库：首轮事件带 conv id、消息可读回",
               cid and evs[0]["t"] == "conv" and hist["conv_id"] == cid
-              and hist["messages"] == [{"role": "user", "content": "第一问"},
-                                       {"role": "ai", "content": "第一回答"}]
+              and hist["messages"] == [{"role": "user", "content": "第一问", "meta": None},
+                                       {"role": "ai", "content": "第一回答",
+                                        "meta": hist["messages"][1]["meta"]}]
+              and isinstance(hist["messages"][1]["meta"].get("thought_sec"), (int, float))
               and len(hist["convs"]) == 1 and hist["convs"][0]["snippet"] == "第一问",
               (cid, hist))
         check("首轮上下文：静态 system + word_card + 用户消息",
@@ -329,7 +346,9 @@ def test_ask_persistence(tmp):
               [m["role"] for m in sent] == ["system", "user", "user", "assistant", "user"]
               and sent[2]["content"] == "第一问" and sent[3]["content"] == "第一回答"
               and sent[4]["content"] == "第二问" and len(hist["messages"]) == 4
-              and hist["messages"][-1] == {"role": "ai", "content": "第二回答"},
+              and hist["messages"][-1]["role"] == "ai"
+              and hist["messages"][-1]["content"] == "第二回答"
+              and isinstance(hist["messages"][-1]["meta"]["thought_sec"], (int, float)),
               (sent, hist))
         check("前缀稳定：词卡没变时不重新注入，后续请求以上一轮为严格前缀",
               sent[:len(sent1)] == sent1, (sent, sent1))
@@ -356,8 +375,8 @@ def test_ask_persistence(tmp):
         evs = [json.loads(x) for x in "".join(asyncio.run(collect2())).splitlines() if x.strip()]
         hist_err = server.ask_history(identifier="w1", conv_id=cid2)
         check("请求失败：保存失败回复、返回 err 事件",
-              evs[-1]["t"] == "err" and hist_err["messages"][-1]["content"].startswith("失敗しました："),
-              (evs, hist_err))
+              evs[-1]["t"] == "err" and hist_err["messages"][-1]["content"].startswith("失敗しました：")
+              and set(hist_err["messages"][-1]["meta"]) == {"thought_sec"}, (evs, hist_err))
 
         server.delete_ask_conv(cid2)
         hist_after = server.ask_history(identifier="w1", conv_id=None)
@@ -408,6 +427,27 @@ def test_ask_persistence(tmp):
               and any("✓ 例文" in m["content"] for m in
                       server.ask_history(identifier="w1", conv_id=cidp)["messages"]),
               s5[-4:])
+        hm = server.ask_history(identifier="w1", conv_id=cidp)["messages"]
+        act_meta = next(m["meta"] for m in hm
+                        if m["role"] == "ai" and "例文" in m["content"] and m["meta"].get("calls"))
+        check("动作轮 turn_meta：calls/done/audio/total_sec/thought_sec",
+              act_meta["calls"] == [{"do": "add_example", "ja": "畑は広い。"}]
+              and act_meta["done"][0]["ok"] is True and "sec" in act_meta["done"][0]
+              and act_meta["audio"] is True
+              and act_meta["total_sec"] >= act_meta["thought_sec"] >= 0,
+              act_meta)
+        # 旧行 turn_meta 为 NULL：history 里 meta 返回 null
+        con = sqlite3.connect(db)
+        cur = con.execute(
+            "insert into ask_convs(identifier, created_at, updated_at) values ('w1', '2026-12-29T00:00:00+00:00', '2026-12-29T00:00:00+00:00')")
+        oldcid = cur.lastrowid
+        con.execute("insert into ask_msgs(conv_id, role, content, created_at) values (?, 'assistant', '旧回复', '2026-12-29T00:00:00+00:00')",
+                    (oldcid,))
+        con.commit(); con.close()
+        oldhist = server.ask_history(identifier="w1", conv_id=oldcid)
+        check("旧消息 turn_meta 为 NULL 时 meta 返回 null",
+              oldhist["messages"] == [{"role": "ai", "content": "旧回复", "meta": None}], oldhist)
+        server.delete_ask_conv(oldcid)
     finally:
         server.DB, server.AUDIO, server.ROOT = old_db, old_audio, old_root
         overrides.PATH = old_ov
