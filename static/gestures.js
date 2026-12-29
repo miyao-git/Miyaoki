@@ -127,14 +127,24 @@ function renderPeek(data, step, kind) {
   }
 }
 /* peek 的纵向偏移必须跟随实时 scrollTop，而不是渲染时算一次：横滑跟手时手指横移不可避免带竖向漂移，
-   .subscroll 会跟着竖滚 Δ，固定 transform 的 peek 就相对屏幕多偏 Δ（顶部内容被推到筛选条下藏起来），
-   松手重渲染时再跳回来——「先隐藏再出现」的闪动。无进度页以前没有这个偏移、与当前页同滚所以不闪。 */
+   .subscroll 会跟着竖滚 Δ，固定 transform 的 peek 就相对屏幕多偏 Δ（顶部内容被推到筛选条下藏起来）。
+   同时 .pager 的 overflow:hidden 会裁掉 peek 顶出 strip 上沿的部分：目标页比当前页深时 transform 为负，
+   保存位置以上、header 区那几行（标题/读音）落在裁剪上界之外被裁掉，落地换新 DOM 才出现——
+   「列表先隐藏再出现」、下面行纹丝不动的那种闪动。把裁剪上界随偏移同步上移：pager 负 margin-top +
+   等量 padding-top，strip 的布局位置不变，只是裁剪盒往上扩（peek 顶与裁剪上界齐平，一行都不裁）。 */
+function resetPagerClip() {
+  const pager = $('.pager');
+  if (pager) { pager.style.marginTop = ''; pager.style.paddingTop = ''; }
+}
 function syncPeekY() {
   const peek = $('#pager-peek');
-  if (!peek || peek.hidden || !peek.dataset.savedKind) return;
+  if (!peek || peek.hidden || !peek.dataset.savedKind) return void resetPagerClip();
   const saved = (S.view === 'words' ? S.scrollByKind : S.pendScrollByKind)?.[peek.dataset.savedKind] ?? 0;
   const curY = $('.subscroll')?.scrollTop || 0;
   peek.style.transform = curY !== saved ? `translateY(${curY - saved}px)` : '';
+  const ext = Math.max(0, saved - curY);
+  const pager = $('.pager');
+  if (pager) { pager.style.marginTop = ext ? `-${ext}px` : ''; pager.style.paddingTop = ext ? `${ext}px` : ''; }
 }
 function startPeekPrefetch() {
   const touch = sw;
@@ -142,6 +152,7 @@ function startPeekPrefetch() {
   const target = filterTarget(step);
   touch.peekKind = target; touch.peekData = null;
   const peek = $('#pager-peek'); if (peek) { peek.hidden = true; peek.style.transform = ''; }
+  resetPagerClip();
   const strip0 = $('#pager-strip'); if (strip0) strip0.style.height = '';
   if (!target) return;
   // 目標タブがバー外なら最小限だけ入れる（中央揃えはドラッグ中にボタン列を跳ばせる）
@@ -399,7 +410,7 @@ function snapFollowBack(touch) {
       strip.style.height = '';
       document.body.classList.remove('swiping');
       const pk = $('#pager-peek');
-      if (pk && (!sw || !sw.following)) pk.hidden = true;
+      if (pk && (!sw || !sw.following)) { pk.hidden = true; resetPagerClip(); }
     }, animMs(400));
   }
   const curKind = S.view === 'words' ? S.wkind : S.pendingKind;

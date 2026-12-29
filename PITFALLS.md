@@ -87,8 +87,11 @@
   - peek 跟手阶段要按目标页签记着的位置纵向偏移（`translateY(当前y-目标y)`，无记录时目标位置按 0）：只落地时恢复的话，
     跟手看到的是当前页位置的切片、落地再跳到目标位置（先重置再跳回）。该偏移必须由 `syncPeekY()` 跟随实时
     `scrollTop` 同步（横滑 touchmove 与横滑期间的 scroll 事件都调）：横移带竖漂时 `.subscroll` 会竖滚，
-    只渲染时算一次的固定 transform 会让 peek 相对屏幕偏掉漂移量（顶部内容被推到筛选条下藏起来、松手重渲染再跳回，
-    即「滑到有进度的页时列表先隐藏再出现」）。短页/空页目标的偏移与落地 `scrollTop`
+    只渲染时算一次的固定 transform 会让 peek 相对屏幕偏掉漂移量（顶部内容被推到筛选条下藏起来、松手重渲染再跳回）。
+    目标页比当前页深时 transform 为负，`.pager{overflow:hidden}` 会把顶出 strip 上沿的 peek 裁掉——正好裁掉
+    保存位置以上、header 区那几行（标题/读音），下面行不受影响，落地新 DOM 才出现（同症状的另一半根因，
+    只改同步偏移治不好）：`syncPeekY()` 同时把裁剪上界上移等量（pager 负 `margin-top` + 等量 `padding-top`，
+    布局位置不变只扩裁剪盒），回弹收尾/重新预取时 `resetPagerClip()` 清掉。短页/空页目标的偏移与落地 `scrollTop`
     都靠浏览器对超界赋值自动 clamp 到最大滚动量，peek 高度仍由 `renderPeek` 的 strip 撑高处理。
   - 全量重绘会清掉新 DOM 的 `scrollLeft`/`scrollTop`：渲染前捕获 `prevTabScroll`/`prevSubScroll`，
     渲染后先恢复再做可见性检查；追加加载恢复纵向位置；sentinel 的 IntersectionObserver root 必须
