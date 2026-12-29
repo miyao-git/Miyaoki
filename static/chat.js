@@ -64,6 +64,32 @@ function wireAsk(el, c, onChanged) {
     drop_example: ['例文を削除', '#' + a.id],
     add_example: ['例文を追加', '「' + (a.ja || '').slice(0, 18) + ((a.ja || '').length > 18 ? '…' : '') + '」'],
   }[a.do] || [a.do, '']);
+  const fmtSec = s => (s || 0).toFixed(1) + 's';
+  // 历史恢复：有 turn_meta 时按实时版式静态渲染（正文末尾重复行由后端修数据，前端不再剥离兼容）
+  const turnHTML = m => {
+    const meta = m.meta;
+    const parts = [];
+    if (meta.thought_sec >= 1) parts.push(`<div class="turn-line"><span>考えました</span><span class="sec">${fmtSec(meta.thought_sec)}</span></div>`);
+    let content = m.content || '';
+    if (meta.calls?.length) {
+      meta.calls.forEach((a2, i) => {
+        const d = (meta.done || [])[i] || {};
+        const [name, arg] = ACTION_LABEL(a2);
+        const label = arg ? `${name} ${arg}` : name;
+        const text = d.ok ? label : (d.message || label);
+        parts.push(`<div class="turn-line${d.ok ? '' : ' ng'}"><span>${esc(text)}</span><span class="sec">${d.sec != null ? fmtSec(d.sec) : ''}</span></div>`);
+      });
+      parts.push(`<div class="msg msg-ai turn-plain">${mdHTML(content)}</div>`);
+      const anyNg = (meta.done || []).some(d => !d.ok), anyOk = (meta.done || []).some(d => d.ok);
+      const total = meta.total_sec ?? ((meta.thought_sec || 0) + (meta.done || []).reduce((acc, d) => acc + (d.sec || 0), 0));
+      parts.push(`<div class="foot-line ${anyNg ? 'ng' : 'ok'}">${ic(anyNg ? 'ngcross' : 'okcheck')}<span>${anyNg ? (anyOk ? '一部失敗しました' : '修正に失敗しました') : '修正しました'} · 合計 ${fmtSec(total)}</span></div>`);
+    } else {
+      parts.push(`<div class="msg msg-ai turn-plain">${mdHTML(content)}</div>`);
+      // 无逐条事件的失败轮（校验失败/畸形）：失败行只存在 meta.done 里，按实时样式渲染在正文后
+      (meta.done || []).forEach(d => parts.push(`<div class="turn-line${d.ok ? '' : ' ng'}"><span>${esc((d.ok ? '✓ ' : '✗ ') + d.message)}</span><span class="sec">${d.sec != null ? fmtSec(d.sec) : ''}</span></div>`));
+    }
+    return `<div class="turn">${parts.join('')}</div>`;
+  };
   // 会話履歴はサーバー（SQLite）が唯一の保存先（ローカルには保存しない）。
   let convs = [], convId = null, newDraft = true, msgs = [], sending = false, loaded = false;
   const tools = $('#ask-tools', el);
@@ -74,7 +100,7 @@ function wireAsk(el, c, onChanged) {
     return isNaN(d.getTime()) ? '' : d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
   const renderMsgs = () => {
-    log.innerHTML = msgs.map((m, i) => messageHTML(m, grpOf(i))).join('');
+    log.innerHTML = msgs.map((m, i) => (m.role === 'ai' && m.meta) ? turnHTML(m) : messageHTML(m, grpOf(i))).join('');
     log.hidden = !msgs.length;
     empty.hidden = !!msgs.length;
     if (msgs.length) scrollBottom();
