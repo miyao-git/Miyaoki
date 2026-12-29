@@ -445,7 +445,7 @@ mark { background: none; color: var(--mark); font-weight: 600; }
 .sense .pos { color: var(--dim); font-size: 13px; margin-right: 6px; }
 .sense .note { color: var(--warn); font-size: 13px; }
 details { border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent); margin-top: 14px; padding-top: 10px; }
-.done-mark { display: block; width: 72px; height: 72px; margin: 4px auto 10px; color: var(--accent); flex: none; }
+.done-mark { display: block; width: 72px; height: 72px; margin: 0 auto; color: var(--accent); flex: none; }
 .done-mark circle, .done-mark path { fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .done-mark circle, .done-mark path { stroke-dashoffset: 1; }
@@ -455,13 +455,18 @@ details { border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent)
 .done-mark.still circle, .done-mark.still path { animation: none; stroke-dashoffset: 0; }
 @keyframes doneCircle { 0% { stroke-dashoffset: 1; } 60%, 100% { stroke-dashoffset: 0; } }
 @keyframes doneCheck { 0%, 55% { stroke-dashoffset: 1; } 100% { stroke-dashoffset: 0; } }
-.done-count { font-size: 26px; font-weight: 650; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.done-summary { padding: 8px 2px 4px; text-align: center; }
-.done-rest { margin-top: 6px; }
-.done-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
-.done-again { width: 100%; height: 54px; border-radius: 14px; font-size: 15px; font-weight: 600; background: var(--card); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
-.done-home { width: 100%; height: 58px; border-radius: 14px; border-color: transparent; font-size: 17px; font-weight: 650; margin-top: 12px; }   /* 与下方小ボタンの間隔（gap10＋margin-top2）と視覚的に揃える */
-.done-back { align-self: center; display: inline-flex; align-items: center; gap: 2px; height: 46px; padding: 6px 16px; border: 0; background: transparent; color: var(--dim); font-size: 14px; font-weight: 500; border-radius: 12px; margin-top: 2px; }
+/* 完了画面：対勾＋題字＋枚数を一塊にして画面中央に（光学中心は几何中心より少し上、padding-bottom で上げる）。
+   高さは #app の padding（上下54px）と body の安全区を差し引いてちょうど一屏にする。 */
+.done-wrap { display: flex; align-items: center; justify-content: center; min-height: calc(100vh - 54px - var(--sat) - var(--sab)); min-height: calc(100dvh - 54px - var(--sat) - var(--sab)); padding-bottom: 6vh; }
+html.standalone .done-wrap { min-height: calc(100vh - 54px - var(--sat) - var(--sab)); }
+.done-main { width: 100%; text-align: center; }
+.done-title { font-size: 22px; margin: 16px 0 0; }
+.done-count { font-size: 16px; font-weight: 600; line-height: 1.4; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.done-rest { margin-top: 4px; }
+.done-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 26px; }
+.done-again { width: 100%; height: 54px; border-radius: 14px; font-size: 16px; font-weight: 600; background: var(--card); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.done-home { width: 100%; height: 54px; border-radius: 14px; font-size: 16px; font-weight: 600; background: var(--card); border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.done-back { align-self: center; display: inline-flex; align-items: center; gap: 2px; height: 46px; padding: 6px 16px; border: 0; background: transparent; color: var(--dim); font-size: 14px; font-weight: 500; border-radius: 12px; margin-top: 14px; }
 .done-back .ic { width: 19px; height: 19px; vertical-align: middle; }
 .done-back:active { background: var(--card2); transform: none; }
 summary { cursor: pointer; color: var(--dim); }

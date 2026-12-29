@@ -272,23 +272,37 @@ function openMore(c) {
   };
 }
 
-function viewDone() {
+async function viewDone() {
   localStorage.removeItem(SESSION_KEY);
   S.view = 'done';
   setMode(false);
+  S.rating = true;   // 取得中は最後のカードが残る：再評定を止める（nextLayer は S.view で止まる）
   const news = S.cards.filter(c => c.is_new).length;
+  // 当日完了かどうかで主ボタンを切り替える：未完了なら「もう1セット」、完了なら「ホーム」。
+  // 判定はホームと同じ口径（due=0 かつ new_left=0）で /api/home から取る（S.dueLeft は組開始時点の残りで新詞額度を含まない）。
+  let cleared = false, rest = S.dueLeft || 0, newLeft = 0;
+  try {
+    const h = await api('/api/home');
+    cleared = h.due === 0 && h.new_left === 0;
+    rest = h.due; newLeft = h.new_left;
+  } catch {}
+  S.rating = false;
+  if (S.view !== 'done') return;   // 取得中に離脱したら描き直さない
+  const restLine = cleared ? '' : rest > 0
+    ? `<div class="dim small done-rest">残り ${rest} 枚が復習待ち</div>`
+    : newLeft > 0 ? `<div class="dim small done-rest">新規の残り ${newLeft} 枚</div>` : '';
   app.innerHTML = `
-    <h1>セット完了</h1>
-    <div class="done-summary">
-      <div class="done-count">全 ${S.cards.length} 枚（新規 ${news} 枚）</div>
-      <div class="dim small done-rest">残り ${S.dueLeft} 枚が復習待ち</div>
-    </div>
-    <div class="done-actions">
+    <div class="done-wrap"><div class="done-main">
       ${doneMarkHTML()}
-      <button id="again" class="done-again">もう 1 セット</button>
-      <button class="primary done-home" id="home">ホーム</button>
-      ${S.done.length ? `<button id="last" class="done-back">${ic('back')}<span>直前の語に戻る</span></button>` : ''}
-    </div>`;
+      <h1 class="done-title">セット完了</h1>
+      <div class="done-count">全 ${S.cards.length} 枚（新規 ${news} 枚）</div>
+      ${restLine}
+      <div class="done-actions">
+        <button id="again" class="${cleared ? 'done-again' : 'primary done-again'}">もう 1 セット</button>
+        <button class="${cleared ? 'primary ' : ''}done-home" id="home">ホーム</button>
+        ${S.done.length ? `<button id="last" class="done-back">${ic('back')}<span>直前の語に戻る</span></button>` : ''}
+      </div>
+    </div></div>`;
   $('#home').onclick = () => { if (S.swiped) return; viewHome(true); };
   $('#again').onclick = e => act(e.currentTarget, () => startSession());
   const last = $('#last');
