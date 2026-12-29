@@ -1093,9 +1093,14 @@ AUDIO_ACTIONS = {"set_reading", "add_alt_reading", "set_tts_text", "add_example"
 
 
 def run_actions(con, ident, actions):
-    """执行已通过入口校验的动作，返回 ([{ok, message, sec}], [动了音频的动作下标])。"""
-    results, audio_idxs = [], []
+    """逐个执行已通过校验的动作，yield tool_start / tool_done 事件。
+
+    严格串行：tool_start(i) 在该动作执行前发、tool_done(i) 在其完成后发，
+    tool_done(i) 之后才发 tool_start(i+1)（后面的动作可能依赖前面改过的库）。
+    sec 只算该动作自身耗时，不含后续音频生成。
+    """
     for i, a in enumerate(actions):
+        yield {"t": "tool_start", "i": i, "call": a}
         do = a["do"]
         t0 = time.monotonic()
         try:
@@ -1111,13 +1116,10 @@ def run_actions(con, ident, actions):
                 ok, msg = overrides.drop_example(con, ident, a["id"], AUDIO)
             else:  # add_example（validate_actions 已限定白名单）
                 ok, msg = overrides.add_example(con, ident, a["ja"], AUDIO)
-            if ok and do in AUDIO_ACTIONS:
-                audio_idxs.append(i)
-            results.append({"ok": ok, "message": msg, "sec": round(time.monotonic() - t0, 2)})
+            res = {"ok": ok, "message": msg}
         except Exception as e:
-            results.append({"ok": False, "message": f"{do} 失敗：{e}",
-                            "sec": round(time.monotonic() - t0, 2)})
-    return results, audio_idxs
+            res = {"ok": False, "message": f"{do} 失敗：{e}"}
+        yield {"t": "tool_done", "i": i, **res, "sec": round(time.monotonic() - t0, 2)}
 
 
 def _nd(obj):
@@ -1161,7 +1163,7 @@ def _load_ask_history(con, conv_id):
 
 def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
     """NDJSON 事件流本体（与 HTTP 解耦，便于单测）：
-    d 增量 / tool 工具调用（动作模式，执行前）/ end 结束 / err 出错。"""
+    d 增量 / tool 动作清单（兼容）/ tool_start/tool_done 逐条 / phase 阶段 / end 结束 / err 出错。"""
     text, streamed, shown = "", False, []
     for event in _chat_events(messages, cfg):
         kind, val = event[0], event[1]
@@ -1202,15 +1204,16 @@ def _ask_events(messages, ident, cfg, headline="", message="", conv_id=None):
         # 前端靠它马上有反馈）；calls 与 end.done 按下标一一对应。
         yield {"t": "tool", "calls": actions}
         con = db()
-        results, audio_idxs = run_actions(con, ident, actions)
+        results = []
+        for ev in run_actions(con, ident, actions):
+            if ev["t"] == "tool_done":
+                results.append({"ok": ev["ok"], "message": ev["message"], "sec": ev["sec"]})
+            yield ev
         con.commit()
         con.close()
-        if audio_idxs:
-            t0 = time.monotonic()
+        if any(r["ok"] and actions[i]["do"] in AUDIO_ACTIONS for i, r in enumerate(results)):
+            yield {"t": "phase", "name": "audio"}
             ensure_audio(ident)
-            # 音频是对这一整轮动作统一生成的，等待时间归到最后一个成功且动了音频的动作上
-            results[audio_idxs[-1]]["sec"] = round(
-                results[audio_idxs[-1]]["sec"] + time.monotonic() - t0, 2)
         _log_ask_turn(ident, headline, message, reply=reply, done=results, conv_id=conv_id)
     else:
         _log_ask_turn(ident, headline, message, reply=reply, conv_id=conv_id)
@@ -1223,8 +1226,10 @@ def ask(body: AskIn):
     """流式响应（NDJSON）：conv=会话 id / d=增量 / tool=工具调用 / end=结束 / err=出错。
 
     会话记录存服务端 ask_convs/ask_msgs；动作模式（@@ACTION 开头）整段缓冲，收完校验
-    后先发一条 tool（calls=[动作参数]），执行（含音频生成）完给 end 的 reply + done
-    （[{ok, message, sec} | sec＝该动作耗时秒数（含音频生成），与 calls 按下标对应）。占位/空回复静默重试一轮，再不行发 err。
+    后先发一条 tool（calls=[动作参数]），再逐条发 tool_start/tool_done（串行执行，
+    tool_done.sec 只算该动作自身耗时），需要补音频时发 phase(audio)，最后给 end 的
+    reply + done（[{ok, message, sec}]，与 calls 按下标对应，与 tool_done 一致）。
+    占位/空回复静默重试一轮，再不行发 err。
     """
     con = db()
     if not con.execute("select 1 from words where identifier=?", (body.identifier,)).fetchone():

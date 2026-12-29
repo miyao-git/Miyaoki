@@ -201,9 +201,12 @@ def test_ask_events_actions(tmp):
         con = sqlite3.connect(db)
         alt = con.execute("select alt_readings from words where identifier='w1'").fetchone()[0]
         con.close()
-        check("@@ACTION 动作模式：tool 事件 + 执行成功",
-              [e["t"] for e in evs] == ["tool", "end"]
+        check("@@ACTION 动作模式：tool + tool_start/tool_done 逐条 + 执行成功",
+              [e["t"] for e in evs] == ["tool", "tool_start", "tool_done", "end"]
               and evs[0]["calls"] == [{"do": "remove_alt_reading", "reading": "はた"}]
+              and evs[1] == {"t": "tool_start", "i": 0,
+                             "call": {"do": "remove_alt_reading", "reading": "はた"}}
+              and evs[2]["i"] == 0 and evs[2]["ok"] is True
               and end["reply"] == "已删除"
               and end["done"] and end["done"][0]["ok"] is True and alt is None, (evs, alt))
 
@@ -241,10 +244,20 @@ def test_ask_events_actions(tmp):
               and any(e["ja"] == "畑は広い。" for e in ex) and spawned == ["w1"]
               and [c["do"] for c in evs[0]["calls"]] == ["drop_example", "add_example"],
               (evs, ex, spawned))
-        # 音频同步生成（这里用 0.05s 的桩）的等待时间记到动了音频的那个动作上
-        check("每动作带 sec，音频生成时间归到动了音频的动作",
+        # 逐条事件严格串行：tool_done(i) 之后才 tool_start(i+1)；音频另用 phase 事件
+        check("逐条事件顺序与对位：tool_start/done 串行、音频走 phase",
+              [e["t"] for e in evs]
+              == ["tool", "tool_start", "tool_done", "tool_start", "tool_done", "phase", "end"]
+              and [e["i"] for e in evs if e["t"].startswith("tool_")] == [0, 0, 1, 1]
+              and evs[1]["call"]["do"] == "drop_example" and evs[3]["call"]["do"] == "add_example"
+              and evs[5] == {"t": "phase", "name": "audio"}
+              and evs[2]["ok"] is False and evs[4]["ok"] is True, evs)
+        # tool_done.sec 只算动作本身（不含 0.05s 的音频桩），done 里的 sec 与之一致
+        check("sec 只算动作耗时、不含音频生成",
               all(isinstance(r.get("sec"), (int, float)) for r in end["done"])
-              and end["done"][0]["sec"] < 0.05 <= end["done"][1]["sec"], end["done"])
+              and all(e["sec"] < 0.05 for e in evs if e["t"] == "tool_done")
+              and [r["sec"] for r in end["done"]]
+              == [e["sec"] for e in evs if e["t"] == "tool_done"], (evs, end["done"]))
 
         # 5) 服务端对话 JSONL：每轮一行，含单词、问题、回复、结果/错误/原始畸形动作
         jpath = os.path.join(tmp, "data", "logs", "ask.jsonl")
