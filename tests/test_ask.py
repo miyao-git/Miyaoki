@@ -288,6 +288,7 @@ def test_ask_persistence(tmp):
     try:
         evs, sent = call_ask("第一问", chunks=("第一", "回答"))
         cid = evs[0]["id"] if evs and evs[0].get("t") == "conv" else None
+        sent1 = sent
         hist = server.ask_history(identifier="w1", conv_id=None)
         check("会话落库：首轮事件带 conv id、消息可读回",
               cid and evs[0]["t"] == "conv" and hist["conv_id"] == cid
@@ -295,15 +296,21 @@ def test_ask_persistence(tmp):
                                        {"role": "ai", "content": "第一回答"}]
               and len(hist["convs"]) == 1 and hist["convs"][0]["snippet"] == "第一问",
               (cid, hist))
+        check("首轮上下文：静态 system + word_card + 用户消息",
+              [m["role"] for m in sent1] == ["system", "user", "user"]
+              and sent1[1]["content"].startswith("<word_card>")
+              and sent1[2]["content"] == "第一问", sent1)
 
         evs, sent = call_ask("第二问", conv_id=cid, chunks=("第二回答",))
         hist = server.ask_history(identifier="w1", conv_id=None)
         check("会话落库：第二轮把上一轮 user+assistant 作为上下文、不重发当前问题",
-              [m["role"] for m in sent] == ["system", "user", "assistant", "user"]
-              and sent[1]["content"] == "第一问" and sent[2]["content"] == "第一回答"
-              and sent[3]["content"] == "第二问" and len(hist["messages"]) == 4
+              [m["role"] for m in sent] == ["system", "user", "user", "assistant", "user"]
+              and sent[2]["content"] == "第一问" and sent[3]["content"] == "第一回答"
+              and sent[4]["content"] == "第二问" and len(hist["messages"]) == 4
               and hist["messages"][-1] == {"role": "ai", "content": "第二回答"},
               (sent, hist))
+        check("前缀稳定：词卡没变时不重新注入，后续请求以上一轮为严格前缀",
+              sent[:len(sent1)] == sent1, (sent, sent1))
 
         evs, sent = call_ask("新会话", conv_id=None, chunks=("另一回答",))
         cid2 = evs[0]["id"]
@@ -351,9 +358,34 @@ def test_ask_persistence(tmp):
         con.close()
         evs, sent = call_ask("最后一问", conv_id=cid3)
         check("全部历史拼进上下文（不截断到 10 条）",
-              len(sent) == 1 + 12 + 1 and sent[1]["content"] == "m0"
-              and sent[-2]["content"] == "m11" and sent[-1]["content"] == "最后一问",
-              len(sent))
+              len(sent) == 1 + 12 + 2 and sent[1]["content"] == "m0"
+              and sent[-3]["content"] == "m11" and sent[-2]["content"].startswith("<word_card>")
+              and sent[-1]["content"] == "最后一问", len(sent))
+
+        evs, s1 = call_ask("前缀一", conv_id=None, chunks=("回答一",))
+        cidp = evs[0]["id"]
+        evs, s2 = call_ask("前缀二", conv_id=cidp, chunks=("回答二",))
+        check("前缀稳定：第二轮以上一轮为前缀（未改卡不注入新 word_card）",
+              s2[:len(s1)] == s1 and len(s2) == len(s1) + 2, (len(s1), len(s2)))
+        con = sqlite3.connect(db)
+        con.execute("update words set alt_readings=null where identifier='w1'")
+        con.commit()
+        con.close()
+        evs, s3 = call_ask("前缀三", conv_id=cidp, chunks=("回答三",))
+        check("词卡变化：新 word_card 追加在历史末尾，旧前缀完全保留",
+              s3[:len(s2)] == s2 and len(s3) == len(s2) + 3
+              and s3[-2]["content"].startswith("<word_card>")
+              and '"alt_readings": []' in s3[-2]["content"]
+              and s3[-1]["content"] == "前缀三", (len(s2), len(s3)))
+        raw_action = '@@ACTION\n{"actions":[{"do":"add_example","ja":"畑は広い。"}],"reply":"追加しました"}'
+        evs, s4 = call_ask("加一条", conv_id=cidp, chunks=(raw_action,))
+        evs, s5 = call_ask("下一条", conv_id=cidp, chunks=("好",))
+        check("动作轮历史用模型原始输出（模型前缀一致），UI 仍存展示文本",
+              any(m["role"] == "assistant" and m["content"] == raw_action for m in s5)
+              and not any("✓ 例文" in m["content"] for m in s5)
+              and any("✓ 例文" in m["content"] for m in
+                      server.ask_history(identifier="w1", conv_id=cidp)["messages"]),
+              s5[-4:])
     finally:
         server.DB, server.AUDIO, server.ROOT = old_db, old_audio, old_root
         overrides.PATH = old_ov
