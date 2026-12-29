@@ -745,29 +745,6 @@ class AskIn(BaseModel):
     conv_id: int | None = Field(default=None, ge=1)
 
 
-class AskImportMsg(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    role: Literal["user", "assistant", "ai"]
-    content: str = Field(min_length=1, max_length=20000)
-
-
-class AskImportConv(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    id: int | None = None
-    messages: list[AskImportMsg] = Field(min_length=1, max_length=100)
-
-
-class AskImportItem(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    identifier: str = Field(min_length=1, max_length=64)
-    convs: list[AskImportConv] = Field(min_length=1, max_length=20)
-
-
-class AskImportIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    items: list[AskImportItem] = Field(min_length=1, max_length=500)
-
-
 KANA_READING_RE = re.compile(r"^[\u3041-\u309fーゝゞ]+$")
 
 
@@ -1254,40 +1231,6 @@ def delete_ask_conv(conv_id: int):
     con.commit()
     con.close()
     return {"ok": True}
-
-
-@app.post("/api/ask/import")
-def ask_import(body: AskImportIn):
-    """一次性归档导入旧版前端 localStorage 会话（设置页临时按钮触发，用完可删）。"""
-    log_dir = os.path.join(ROOT, "data", "logs")
-    os.makedirs(log_dir, exist_ok=True)
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    archive = f"ask_legacy_{stamp}.json"
-    with open(os.path.join(log_dir, archive), "w", encoding="utf-8") as f:
-        json.dump(body.model_dump(), f, ensure_ascii=False, indent=1)
-    con = db()
-    n = 0
-    for item in body.items:
-        for cv in item.convs:
-            ts = iso(utcnow())
-            if cv.id and cv.id > 10**11:      # 旧会话 id 是 Date.now() 毫秒时间戳
-                try:
-                    ts = dt.datetime.fromtimestamp(cv.id / 1000, dt.timezone.utc).isoformat(timespec="seconds")
-                except (ValueError, OSError):
-                    pass
-            cur = con.execute(
-                "insert into ask_convs(identifier, created_at, updated_at) values (?, ?, ?)",
-                (item.identifier, ts, ts))
-            cid = cur.lastrowid
-            for m in cv.messages:
-                role = "assistant" if m.role in ("assistant", "ai") else "user"
-                con.execute(
-                    "insert into ask_msgs(conv_id, role, content, created_at) values (?, ?, ?, ?)",
-                    (cid, role, m.content, ts))
-            n += 1
-    con.commit()
-    con.close()
-    return {"ok": True, "convs": n, "archive": archive}
 
 
 @app.get("/api/pending")

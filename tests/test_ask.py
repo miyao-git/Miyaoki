@@ -333,22 +333,6 @@ def test_ask_persistence(tmp):
         hist_empty = server.ask_history(identifier="w1", conv_id=None)
         check("删除最后一个会话后为空", hist_empty["conv_id"] is None and hist_empty["convs"] == []
               and hist_empty["messages"] == [], hist_empty)
-
-        # 旧 localStorage 数据一次性导入（ai → assistant）
-        res = server.ask_import(server.AskImportIn.model_validate({
-            "items": [{"identifier": "w1", "convs": [{"id": 1700000000000, "messages": [
-                {"role": "user", "content": "旧问题"},
-                {"role": "ai", "content": "旧回答"},
-            ]}]}],
-        }))
-        hist_imp = server.ask_history(identifier="w1", conv_id=None)
-        arch_path = os.path.join(tmp, "data", "logs", res["archive"])
-        check("旧本地会话一次性归档导入服务端",
-              res["convs"] == 1 and os.path.exists(arch_path)
-              and hist_imp["conv_id"] is not None
-              and hist_imp["messages"] == [{"role": "user", "content": "旧问题"},
-                                           {"role": "ai", "content": "旧回答"}],
-              (res, hist_imp))
     finally:
         server.DB, server.AUDIO, server.ROOT = old_db, old_audio, old_root
         overrides.PATH = old_ov
