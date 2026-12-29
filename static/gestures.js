@@ -21,7 +21,6 @@ function wireSubScroll() {
   let lastY = sc.scrollTop, accum = 0, lastDir = 0;
   const onScr = () => {
     const y = sc.scrollTop;
-    app.classList.toggle('at-top', y <= 8);
     const head = $('.wl-head.has-search');
     if (!head) return;
     const dy = y - lastY; lastY = y;

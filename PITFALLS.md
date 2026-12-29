@@ -52,8 +52,9 @@
   模糊层（`::before`）必须 `pointer-events:none`，否则它探进滚动区的部分会拦截触摸、列表滚不动。
   层级：单词一览/待补充的顶栏 `::before` 在 wl-fixed 内直接 `display:none`，模糊只由 wl-head 那层
   负责且在胶囊层之下（空隙透出模糊的列表行）；不要提升 wl-head 的 z-index 把它压到顶栏之上——
-  它向上延伸的模糊层会连带盖住标题。列表在顶部（scrollTop ≤8，`#app.at-top`）与水平滑动期间
-  （`body.swiping`）关 backdrop-filter：前者是「到顶不模糊」，后者是模糊每帧对着移动的列表重算会卡。
+  它向上延伸的模糊层会连带盖住标题。水平滑动期间（`body.swiping`）关 backdrop-filter
+  （模糊每帧对着移动的列表重算会卡）。到顶不再关模糊（v245 起）：筛选分页两页滚动进度不同时
+  at-top 翻转会造成模糊跳变，且顶栏渐变终点已收在栏下沿、内容静止区不在带内，该开关无必要。
   这套统一在 `wireSubScroll()` 里处理，正文滚动监听不要各处重复写。
 - **筛选分页滑动**：
   - `.pager` 必须全宽出血（`#app.subshell .pager { margin-inline: -20px }`）+ `.pager-page` 内侧

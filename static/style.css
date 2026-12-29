@@ -346,7 +346,7 @@ a { color: var(--accent); }
 }
 
 /* 顶部：常驻置顶，不随页面滚动。与底栏同款渐变模糊、方向相反：背景与模糊画在 ::before 上，
-   内容行（8 + 36 = 44px）之下 --tfade 距离内由底色过渡到透明，模糊用 mask 同步淡出，
+   内容行（8 + 36 = 44px）之下 --tfade 距离内由底色过渡到透明（终点在顶栏下沿，不探入内容静止区；到顶不再关闭模糊，筛选分页两页进度不同会跳变），模糊用 mask 同步淡出，
    两端衔接处都不留分割线（理由同 .bottombar）。子页面是 sticky：吸顶后内容从顶栏下方
    滚过、被渐变化开；静止时渐变区只是盒子内一段留白（背后是页面底色，看起来就是标题
    行下方多一点间距）。背词页在外壳里不能用 sticky，靠负边距把顶栏叠到滚动区上
@@ -364,12 +364,12 @@ a { color: var(--accent); }
   pointer-events: none;
 }
 .topbar::before {
-  content: ''; position: absolute; left: 0; right: 0; bottom: calc(-1 * var(--tfade)); top: calc(-1 * var(--sext)); z-index: -1;
-  background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(var(--sext) + 44px), var(--bar-a93) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.18), var(--bar-a78) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.38), var(--bar-a56) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.58), var(--bar-a34) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.76), var(--bar-a15) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.9), transparent calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)));
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; top: calc(-1 * var(--sext)); z-index: -1;
+  background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(var(--sext) + 44px), var(--bar-a93) calc(var(--sext) + 44px + var(--tfade)*.18), var(--bar-a78) calc(var(--sext) + 44px + var(--tfade)*.38), var(--bar-a56) calc(var(--sext) + 44px + var(--tfade)*.58), var(--bar-a34) calc(var(--sext) + 44px + var(--tfade)*.76), var(--bar-a15) calc(var(--sext) + 44px + var(--tfade)*.9), transparent calc(var(--sext) + 44px + var(--tfade)));
   -webkit-backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate));
   backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate));
-  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), var(--barm-a93) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.18), var(--barm-a78) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.38), var(--barm-a56) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.58), var(--barm-a34) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.76), var(--barm-a15) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.9), transparent calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)));
-  mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), var(--barm-a93) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.18), var(--barm-a78) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.38), var(--barm-a56) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.58), var(--barm-a34) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.76), var(--barm-a15) calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)*.9), transparent calc(var(--sext) + 44px + (var(--tfade)*2 - 36px)));
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), var(--barm-a93) calc(var(--sext) + 44px + var(--tfade)*.18), var(--barm-a78) calc(var(--sext) + 44px + var(--tfade)*.38), var(--barm-a56) calc(var(--sext) + 44px + var(--tfade)*.58), var(--barm-a34) calc(var(--sext) + 44px + var(--tfade)*.76), var(--barm-a15) calc(var(--sext) + 44px + var(--tfade)*.9), transparent calc(var(--sext) + 44px + var(--tfade)));
+  mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), var(--barm-a93) calc(var(--sext) + 44px + var(--tfade)*.18), var(--barm-a78) calc(var(--sext) + 44px + var(--tfade)*.38), var(--barm-a56) calc(var(--sext) + 44px + var(--tfade)*.58), var(--barm-a34) calc(var(--sext) + 44px + var(--tfade)*.76), var(--barm-a15) calc(var(--sext) + 44px + var(--tfade)*.9), transparent calc(var(--sext) + 44px + var(--tfade)));
 }
 .topbar button, .topbar .btn, .topbar a { pointer-events: auto; }
 .topbar h1 { flex: 1; min-width: 0; font-size: 20px; }
@@ -544,7 +544,6 @@ html.standalone.subshellmode, body.standalone.subshellmode { height: 100vh; }   
 .pop-layer.pop-sub .wl-head::before { bottom: -52px; }   /* 一覧のぼかし帯を滚动區の上端にも被せる */
 .subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -52px; padding-top: 52px; padding-inline: 20px; padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
 #app.subshell .topbar + .subscroll { margin-top: -84px; }   /* 設定・学習記録は頂欄直下に内容が来るため帯の分だけ寄せる */
-#app.at-top .topbar::before, #app.at-top .wl-head::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 先頭ではぼかしを効かせない */
 .wl-head .search { overflow: hidden; max-height: 60px; transition: max-height .25s var(--ease-out-strong), margin .25s var(--ease-out-strong), opacity .25s var(--ease-out-strong); }
 .wl-head.search-hidden .search { max-height: 0; margin-bottom: 0; opacity: 0; }
 .wl-head { position: relative; margin-top: -36px; padding-top: 6px; }
