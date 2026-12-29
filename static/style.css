@@ -6,7 +6,7 @@
      mask 側の --barm-* は tint と同じ停靠で使う黒alpha（テーマ非依存）。 */
   --blur-radius: 18px;
   --blur-saturate: 1.5;
-  --bar-chip-bg: color-mix(in srgb, var(--card) 72%, transparent);   /* 欄上の浮層コントロール（検索欄・筛选胶囊）の面 */
+  --bar-chip-bg: color-mix(in srgb, var(--card) 90%, transparent);   /* 欄上の浮層コントロール（検索欄・筛选胶囊）の面 */
   --fade-edge: 28px;   /* メッセージ流の端の mask 淡出（聊天日志 f-top/f-bot 共用） */
   --bar-a15: color-mix(in srgb, var(--bg) 15%, transparent);
   --bar-a34: color-mix(in srgb, var(--bg) 34%, transparent);
@@ -168,7 +168,7 @@ button:disabled { opacity: .5; }
 /* #app.subshell の複製：外殻の padding-inline は 0。左右20px・設定の -84px・pager 出血は下の子要素規則で担う（層の padding と二重にすると内容が右へずれる） */
 .pop-layer.pop-sub .pop-inner { display: flex; flex-direction: column; height: 100vh; padding: calc(14px + var(--sat)) 0 0; }
 .pop-layer.pop-sub .wl-fixed { position: relative; top: auto; flex: none; }
-.pop-layer.pop-sub .topbar { position: relative; top: auto; flex: none; padding-inline: 20px; }
+.pop-layer.pop-sub .topbar { position: relative; top: auto; flex: none; padding-inline: 20px; --tfade-spread: calc(var(--tfade) - 32px); }   /* 設定・記録は内容が -84px 探入する分、静止見出しを帯の外に置くため渐变终点を32px手前に */
 .pop-layer.pop-sub .wl-head { padding-inline: 20px; }
 .pop-layer.pop-sub .topbar + .subscroll { margin-top: -84px; }
 .pop-layer.pop-sub .pager { margin-inline: -20px; }
@@ -216,7 +216,7 @@ button.busy::after {
   line-height: 1.5; white-space: nowrap;
 }
 .filter-tabs button .dim { margin-left: 6px; color: inherit; opacity: .68; font-size: 12px; font-variant-numeric: tabular-nums; }
-.filter-tabs button:active { transform: none; background: color-mix(in srgb, var(--card2) 72%, transparent); }
+.filter-tabs button:active { transform: none; background: color-mix(in srgb, var(--card2) 90%, transparent); }
 .filter-tabs button.on { background: color-mix(in srgb, var(--accent) 16%, var(--bar-chip-bg)); color: var(--accent); font-weight: 650; }
 .filter-tabs button.on .dim { opacity: .8; }
 /* 学習状態の色は識別情報として残す。形はほかのフィルタと同じで、色だけを弱い semantic tint にする。 */
@@ -364,11 +364,11 @@ a { color: var(--accent); }
 }
 .topbar::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 0; top: calc(-1 * var(--sext)); z-index: -1;
-  background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(var(--sext) + 44px), var(--bar-a93) calc(var(--sext) + 44px + var(--tfade)*.18), var(--bar-a78) calc(var(--sext) + 44px + var(--tfade)*.38), var(--bar-a56) calc(var(--sext) + 44px + var(--tfade)*.58), var(--bar-a34) calc(var(--sext) + 44px + var(--tfade)*.76), var(--bar-a15) calc(var(--sext) + 44px + var(--tfade)*.9), transparent calc(var(--sext) + 44px + var(--tfade)));
+  background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(var(--sext) + 44px), var(--bar-a93) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.18), var(--bar-a78) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.38), var(--bar-a56) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.58), var(--bar-a34) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.76), var(--bar-a15) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.9), transparent calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))));
   -webkit-backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate));
   backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate));
-  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), var(--barm-a93) calc(var(--sext) + 44px + var(--tfade)*.18), var(--barm-a78) calc(var(--sext) + 44px + var(--tfade)*.38), var(--barm-a56) calc(var(--sext) + 44px + var(--tfade)*.58), var(--barm-a34) calc(var(--sext) + 44px + var(--tfade)*.76), var(--barm-a15) calc(var(--sext) + 44px + var(--tfade)*.9), transparent calc(var(--sext) + 44px + var(--tfade)));
-  mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), var(--barm-a93) calc(var(--sext) + 44px + var(--tfade)*.18), var(--barm-a78) calc(var(--sext) + 44px + var(--tfade)*.38), var(--barm-a56) calc(var(--sext) + 44px + var(--tfade)*.58), var(--barm-a34) calc(var(--sext) + 44px + var(--tfade)*.76), var(--barm-a15) calc(var(--sext) + 44px + var(--tfade)*.9), transparent calc(var(--sext) + 44px + var(--tfade)));
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), var(--barm-a93) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.18), var(--barm-a78) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.38), var(--barm-a56) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.58), var(--barm-a34) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.76), var(--barm-a15) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.9), transparent calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))));
+  mask-image: linear-gradient(to bottom, black 0, black calc(var(--sext) + 44px), var(--barm-a93) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.18), var(--barm-a78) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.38), var(--barm-a56) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.58), var(--barm-a34) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.76), var(--barm-a15) calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))*.9), transparent calc(var(--sext) + 44px + var(--tfade-spread, var(--tfade))));
 }
 .topbar button, .topbar .btn, .topbar a { pointer-events: auto; }
 .topbar h1 { flex: 1; min-width: 0; font-size: 20px; }
@@ -528,7 +528,7 @@ label { display: block; margin-top: 12px; font-size: 14px; color: var(--dim); }
 .search input { margin-top: 0; height: 48px; border-radius: 999px; padding: 10px 18px; border-color: color-mix(in srgb, var(--line) 70%, transparent); }
 .search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 /* 一覧系の固定ヘッダー：顶栏＋検索＋筛选を一体で sticky（top は env のみ＝真機でも確実に貼り付く）。
-   ぼかし層は wl-fixed の ::before が単層で担う：画面頂から標題行下（sat+58px）まで実色、検索・筛选を抜けて首行の静止位置（層下端）で消える。 */
+   ぼかし層は wl-fixed の ::before が単層で担う：裁剪線まで実色、筛选条の52pxで首行静止位置（層下端）まで漸変する。 */
 .wl-fixed { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; }
 /* 子ページも学習頁と同じ外壳構造にする（sticky は iOS でスクロール時に数pxずれるため使わない） */
 #app.subshell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding-top: calc(14px + var(--sat)); padding-bottom: 0; padding-inline: 0; }
@@ -537,7 +537,7 @@ html.standalone.subshellmode, body.standalone.subshellmode { height: 100vh; }   
 #app.subshell .wl-fixed { position: relative; top: auto; flex: none; }
 #app.subshell .wl-fixed .topbar::before { display: none; }   /* 一覧のぼかしは wl-fixed 側の単層だけが担う */
 .pop-layer.pop-sub .wl-fixed .topbar::before { display: none; }
-#app.subshell .topbar { position: relative; top: auto; flex: none; padding-inline: 20px; }
+#app.subshell .topbar { position: relative; top: auto; flex: none; padding-inline: 20px; --tfade-spread: calc(var(--tfade) - 32px); }   /* 設定・記録は内容が -84px 探入する分、静止見出しを帯の外に置くため渐变终点を32px手前に */
 #app.subshell .wl-head { padding-inline: 20px; }
 .subscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; margin-top: -52px; padding-top: 52px; padding-inline: 20px; padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
 #app.subshell .topbar + .subscroll { margin-top: -84px; }   /* 設定・学習記録は頂欄直下に内容が来るため帯の分だけ寄せる */
@@ -545,7 +545,7 @@ html.standalone.subshellmode, body.standalone.subshellmode { height: 100vh; }   
 .wl-head.search-hidden .search { max-height: 0; margin-bottom: 0; opacity: 0; }
 .wl-head .search input { background: var(--bar-chip-bg); }   /* 検索欄も浮層の半透明面にそろえる */
 .wl-head { position: relative; margin-top: -36px; padding-top: 6px; }
-.wl-fixed::before { content: ''; position: absolute; left: 0; right: 0; top: calc(-1 * (14px + var(--sat))); bottom: 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(var(--sat) + 58px), var(--bar-a93) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.18), var(--bar-a78) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.38), var(--bar-a56) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.58), var(--bar-a34) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.76), var(--bar-a15) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.9), transparent 100%); -webkit-backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate)); backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate)); -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(var(--sat) + 58px), var(--barm-a93) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.18), var(--barm-a78) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.38), var(--barm-a56) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.58), var(--barm-a34) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.76), var(--barm-a15) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.9), transparent 100%); mask-image: linear-gradient(to bottom, black 0, black calc(var(--sat) + 58px), var(--barm-a93) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.18), var(--barm-a78) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.38), var(--barm-a56) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.58), var(--barm-a34) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.76), var(--barm-a15) calc(calc(var(--sat) + 58px) + (100% - var(--sat) - 58px)*.9), transparent 100%); }   /* 一体ヘッダーのぼかし：検索の隠れで層高が変わっても 100% 基準で追随する */
+.wl-fixed::before { content: ''; position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(100% - 52px), var(--bar-a93) calc(100% - 43px), var(--bar-a78) calc(100% - 32px), var(--bar-a56) calc(100% - 21px), var(--bar-a34) calc(100% - 12px), var(--bar-a15) calc(100% - 5px), transparent 100%); -webkit-backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate)); backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate)); -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(100% - 52px), var(--barm-a93) calc(100% - 43px), var(--barm-a78) calc(100% - 32px), var(--barm-a56) calc(100% - 21px), var(--barm-a34) calc(100% - 12px), var(--barm-a15) calc(100% - 5px), transparent 100%); mask-image: linear-gradient(to bottom, black 0, black calc(100% - 52px), var(--barm-a93) calc(100% - 43px), var(--barm-a78) calc(100% - 32px), var(--barm-a56) calc(100% - 21px), var(--barm-a34) calc(100% - 12px), var(--barm-a15) calc(100% - 5px), transparent 100%); }   /* 実色区は裁剪線（層下端-52px）まで：線より上は行が物理的に裁られるため漸変を置いても見えず、線で截断して見えるだけ。停靠は純加法 calc（百分率の乗算は iOS で漸変ごと無効化される） */
 body.swiping .topbar::before, body.swiping .wl-fixed::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 分页スライド中はぼかし再計算を止める */
 .wl { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .wl:last-child { border-bottom: none; }
@@ -610,7 +610,7 @@ body.swiping .topbar::before, body.swiping .wl-fixed::before { -webkit-backdrop-
 .ask-log {
   width: 100%; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   display: flex; flex-direction: column; gap: 10px;
-  padding: 18px max(14px, calc((100% - 780px) / 2)) 24px;
+  padding: 18px max(14px, calc(50% - 390px)) 24px;
   overscroll-behavior: contain; scrollbar-width: thin;
 }
 /* 对话内容在某侧被切断时才在那侧渐进模糊（f-top/f-bot 由 updLogFade 按滚动位置切换）。 */
@@ -728,7 +728,7 @@ body.swiping .topbar::before, body.swiping .wl-fixed::before { -webkit-backdrop-
 .ask-history-head p { margin: 1px 0 0; color: var(--dim); font-size: 12px; }
 .ask-histlist {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
-  padding: 12px max(14px, calc((100% - 780px) / 2)) 24px; overscroll-behavior: contain;
+  padding: 12px max(14px, calc(50% - 390px)) 24px; overscroll-behavior: contain;
 }
 .ask-histitem {
   display: flex; align-items: center; gap: 4px; margin-bottom: 8px;
@@ -747,7 +747,7 @@ body.swiping .topbar::before, body.swiping .wl-fixed::before { -webkit-backdrop-
 .ask-delete:active { color: var(--bad); }
 .ask-histempty { padding: 40px 0; color: var(--dim); text-align: center; }
 @media (min-width: 700px) {
-  .chat-header { padding-inline: max(18px, calc((100% - 820px) / 2)); }
+  .chat-header { padding-inline: max(18px, calc(50% - 410px)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .msg, .ask-history { animation: none; }
