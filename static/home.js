@@ -152,43 +152,7 @@ async function viewActivity() {
   }
 }
 
-/* ホームのモジュール標題を子ページのトップバー標題へ引き継ぐ浮層クローン。
-   クリック同期フレームで標題を捕まえ、遷移先の h1 が現れて整頁滑入が落着いてからそこへ FLIP する。
-   データ取得が遅い間もホームの位置に留まるので、画面が空に替わっても標題の所在が途切れない。 */
-function carryTitle(titleEl, view) {
-  if (!titleEl || matchMedia('(prefers-reduced-motion: reduce)').matches) { go(view); return; }
-  const rect = titleEl.getBoundingClientRect();
-  const cs = getComputedStyle(titleEl);
-  const clone = document.createElement('div');
-  clone.className = 'title-carry';
-  clone.textContent = titleEl.textContent;
-  clone.style.cssText = `position:fixed;z-index:60;pointer-events:none;left:${rect.left}px;top:${rect.top}px;margin:0;padding:0;white-space:nowrap;transform-origin:top left;font-size:${cs.fontSize};font-weight:${cs.fontWeight};line-height:${cs.lineHeight};color:${cs.color};letter-spacing:${cs.letterSpacing};`;
-  document.body.appendChild(clone);
-  go(view);
-  const t0 = performance.now();
-  const wait = () => {
-    if (!clone.isConnected) return;
-    const h1 = document.querySelector('.topbar h1');
-    if (!h1) {
-      if (performance.now() - t0 < 2500) requestAnimationFrame(wait);
-      else clone.remove();
-      return;
-    }
-    setTimeout(() => {
-      if (!clone.isConnected) return;
-      const tr = h1.getBoundingClientRect();
-      const s = parseFloat(getComputedStyle(h1).fontSize) / parseFloat(cs.fontSize);
-      clone.style.transition = 'transform .28s var(--ease-out-strong)';
-      clone.style.transform = `translate(${tr.left - rect.left}px,${tr.top - rect.top}px) scale(${s})`;
-      setTimeout(() => { clone.style.transition = 'opacity .1s var(--ease-out)'; clone.style.opacity = '0'; }, animMs(200));
-      setTimeout(() => clone.remove(), animMs(320));
-    }, animMs(360));
-  };
-  requestAnimationFrame(wait);
-}
-
 async function viewHome(playDoneMark) {
-  document.querySelectorAll('.title-carry').forEach(el => el.remove());   // 標題クローンの残骸をホームへ持ち越さない
   const prev = S.view;
   const back = prev !== 'home';   // 他の画面から戻る場合は左から入ってくる
   S.view = 'home';
@@ -256,13 +220,11 @@ async function viewHome(playDoneMark) {
     b.onclick = b.classList.contains('head-pending') ? () => go('pending') : e => act(e.currentTarget, () => go(b.dataset.go));
   });
   const heatCard = $('.heat-card');
-  const openHeat = () => carryTitle(heatCard.querySelector('.heat-head span'), 'activity');
-  heatCard.onclick = openHeat;
-  heatCard.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHeat(); } };
+  heatCard.onclick = () => go('activity');
+  heatCard.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go('activity'); } };
   const wordsModule = $('.words-module');
-  const openWords = () => carryTitle(wordsModule.querySelector('.words-title'), 'words');
-  wordsModule.onclick = openWords;
-  wordsModule.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openWords(); } };
+  wordsModule.onclick = () => go('words');
+  wordsModule.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go('words'); } };
   fitHeatmap();
   // 右滑返回の背景用にここで複製する（図例・曜日列の実寸調整が済んだ状態をキャッシュしないと、
   // 落地時に新ホームへ替わった瞬間だけ図例が大きくなったり曜日が動いたりする）
