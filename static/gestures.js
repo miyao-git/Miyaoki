@@ -321,7 +321,7 @@ app.addEventListener('touchend', e => {
         setTimeout(() => { S.swiped = false; }, 400);
         suppressNextClick();
         const stripW = ($('#pager-strip') || app).clientWidth || innerWidth;
-        finishFilterSwipe(next, step, swRef, Math.min(1, Math.abs(dx) / Math.max(1, stripW)));
+        finishFilterSwipe(next, step, swRef, Math.min(1, Math.abs(dx) / Math.max(1, stripW)), 405, true);   // 着色收尾同點擊跨タブの弹簧（跟手中は1:1のまま、松手後の残り区間だけ過冲して落着く）
       } else snapFollowBack(swRef);
     } else if (following) snapFollowBack(swRef);
     return;
