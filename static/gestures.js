@@ -93,11 +93,11 @@ function updateTabPaint() {
   const p = Math.min(1, Math.abs(sw.dx) / Math.max(1, strip ? strip.clientWidth : innerWidth));
   paintTabFills(p, cur, sw.peekKind, sw.dx < 0 ? 1 : -1);
 }
-function tweenTabPaint(curKind, tgtKind, fromP, toP, step) {
+function tweenTabPaint(curKind, tgtKind, fromP, toP, step, durMs = 380) {
   return new Promise(res => {
     const t0 = performance.now();
     const stepFn = now => {
-      const t = Math.min(1, (now - t0) / animMs(380));
+      const t = Math.min(1, (now - t0) / animMs(durMs));
       const e = 1 - Math.pow(1 - t, 3);
       paintTabFills(fromP + (toP - fromP) * e, curKind, tgtKind, step);
       if (t < 1) requestAnimationFrame(stepFn); else res();
@@ -175,15 +175,17 @@ function startPeekPrefetch(kindOverride) {
     } catch {}
   })();
 }
-async function finishFilterSwipe(next, step, touch, p0) {
+async function finishFilterSwipe(next, step, touch, p0, durMs = 405) {
   // 松手即开始收尾：着色 tween 与纸片滑出立刻启动，邻页数据并行等待（不等数据再动，避免中途冻结后又播一次）
+  // durMs 只在點擊跨タブ連鎖时縮める：strip .38s／tween 380／待ち 405 の相对関係（差25ms）は保ったまま三点同率で縮める
   if (S.view !== 'words' && S.view !== 'pending') return;
   const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
   const t0 = performance.now();
-  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1, step);
+  const tweenMs = Math.max(120, durMs - 25);
+  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1, step, tweenMs);
   const strip = $('#pager-strip');
   if (strip) {
-    strip.style.transition = 'transform .38s var(--ease-out-strong)';   // 只換曲線：双時計（.38s+rAF380+405ms）と着地タイミングは不変
+    strip.style.transition = `transform ${tweenMs}ms var(--ease-out-strong)`;   // 只換曲線：双時計（.38s+rAF380+405ms）と着地タイミングは不変
     strip.style.transform = `translate3d(${step > 0 ? -100 : 100}%,0,0)`;
   }
   const peekDone = (async () => {
@@ -193,7 +195,7 @@ async function finishFilterSwipe(next, step, touch, p0) {
     return data;
   })();
   const [data] = await Promise.all([peekDone, paintDone]);
-  const remain = animMs(405) - (Date.now() - t0);
+  const remain = animMs(durMs) - (Date.now() - t0);
   if (remain > 0) await new Promise(res => setTimeout(res, remain));
   // 不先清着色再渲染：旧 DOM 的完成态直接由新 DOM 的选中态接替（清了会闪一下再重着色）
   S.switchSnap = touch && touch.startKind ? { fromKind: touch.startKind, fromY: touch.startY || 0, fromHidden: !!touch.startHidden } : pagerSwitchSnap();   // 落地用横滑开始时的快照记账与显隐基准
@@ -203,25 +205,36 @@ async function finishFilterSwipe(next, step, touch, p0) {
 }
 /* タブ點擊切替：横滑りと同じ finishFilterSwipe に載せる（strip 滑入＋着色 tween＋双時計を共用、
    曲線や「着色後に再描画」の順序を第二の実装にしない）。合成 touch を差し込み起手スナップショットと
-   peek 先行取得まで横滑り経路に揃え、p0=0 から仕上げる。連打は filterSwitching で受ける。 */
+   peek 先行取得まで横滑り経路に揃え、p0=0 から仕上げる。連打は filterSwitching で受ける。
+   跨タブ移動は一歩で飛ばさず順序に沿って一格ずつ連鎖させる（1→3 なら、着色もページも 2 を経る）。
+   連鎖時は総量 ~760ms に収まるよう一歩の durMs を等比縮小する（下限 180ms、1歩なら従来通り 405ms）。 */
 let filterSwitching = false;
-function clickFilterSwitch(next) {
+async function clickFilterSwitch(next) {
   const cur = S.view === 'words' ? S.wkind : S.pendingKind;
-  if (!next || next === cur || filterSwitching) return Promise.resolve();
+  if (!next || next === cur || filterSwitching) return;
   const order = filterOrder();
-  const step = order.indexOf(next) > order.indexOf(cur) ? 1 : -1;
-  const snap = pagerSwitchSnap();
+  const from = order.indexOf(cur), to = order.indexOf(next);
+  if (from < 0 || to < 0) return;
+  const step = to > from ? 1 : -1;
+  const path = [];
+  for (let i = from + step; step > 0 ? i <= to : i >= to; i += step) path.push(order[i]);
+  const perStep = Math.min(405, Math.max(180, Math.round(760 / path.length)));
   filterSwitching = true;
+  try {
+    for (const t of path) await clickFilterStep(t, step, perStep);
+  } finally {
+    filterSwitching = false;
+    document.body.classList.remove('swiping');
+  }
+}
+function clickFilterStep(next, step, durMs) {
+  const snap = pagerSwitchSnap();
   sw = { dx: step > 0 ? -1 : 1, dy: 0, following: true, peekKind: null, peekData: null,
          startKind: snap.fromKind, startY: snap.fromY, startHidden: snap.fromHidden };
   document.body.classList.add('swiping');   // 着色 tween 中は背景ぼかしを止める（横滑りと同条件）
   startPeekPrefetch(next);
   const touch = sw;
-  return finishFilterSwipe(next, step, touch, 0).finally(() => {
-    filterSwitching = false;
-    if (sw === touch) sw = null;
-    document.body.classList.remove('swiping');
-  });
+  return finishFilterSwipe(next, step, touch, 0, durMs).finally(() => { if (sw === touch) sw = null; });
 }
 
 const SUB_VIEWS = ['pending', 'words', 'settings', 'activity'];
