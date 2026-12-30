@@ -75,7 +75,7 @@ function paintTabFills(p, curKind, tgtKind, step) {
   const ci = order.indexOf(curKind), ti = order.indexOf(tgtKind);
   const hasTgt = ti >= 0;
   const dist = hasTgt ? Math.abs(ti - ci) : 1;
-  const q = Math.min(dist, Math.max(0, p * dist));
+  const q = Math.max(0, p * dist);   // 上限で切らない：跨タブ點擊の弹簧过冲では q が dist を超えて目標钮を抜け、戻って落着く
   for (const { b, k, f } of tabFillCache) {
     const ki = order.indexOf(k);
     const i = ki >= 0 && ci >= 0 ? (ki - ci) * step : -1;   // 行く方向を正としたボタン位置（現在地0・目標dist）
@@ -105,12 +105,13 @@ function updateTabPaint() {
   const p = Math.min(1, Math.abs(sw.dx) / Math.max(1, strip ? strip.clientWidth : innerWidth));
   paintTabFills(p, cur, sw.peekKind, sw.dx < 0 ? 1 : -1);
 }
-function tweenTabPaint(curKind, tgtKind, fromP, toP, step, durMs = 380) {
+function tweenTabPaint(curKind, tgtKind, fromP, toP, step, durMs = 380, spring = false) {
   return new Promise(res => {
     const t0 = performance.now();
     const stepFn = now => {
       const t = Math.min(1, (now - t0) / animMs(durMs));
-      const e = 1 - Math.pow(1 - t, 3);
+      // 跨タブ點擊の着色だけ弹簧にする：easeOutBack（係数1.4≈8%過冲）で速く抜けて目標で行き過ぎ、戻って止まる
+      const e = spring ? 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2) : 1 - Math.pow(1 - t, 3);
       paintTabFills(fromP + (toP - fromP) * e, curKind, tgtKind, step);
       if (t < 1) requestAnimationFrame(stepFn); else res();
     };
@@ -187,14 +188,14 @@ function startPeekPrefetch(kindOverride) {
     } catch {}
   })();
 }
-async function finishFilterSwipe(next, step, touch, p0, durMs = 405) {
+async function finishFilterSwipe(next, step, touch, p0, durMs = 405, spring = false) {
   // 松手即开始收尾：着色 tween 与纸片滑出立刻启动，邻页数据并行等待（不等数据再动，避免中途冻结后又播一次）
   // durMs は将来の調整点として残置（既定 405：strip .38s／tween 380／待ち 405 の相对関係）
   if (S.view !== 'words' && S.view !== 'pending') return;
   const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
   const t0 = performance.now();
   const tweenMs = Math.max(120, durMs - 25);
-  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1, step, tweenMs);
+  const paintDone = tweenTabPaint(curKind, next, p0 || 0, 1, step, tweenMs, spring);
   const strip = $('#pager-strip');
   if (strip) {
     strip.style.transition = `transform ${tweenMs}ms var(--ease-out-strong)`;   // 只換曲線：双時計（.38s+rAF380+405ms）と着地タイミングは不変
@@ -234,7 +235,7 @@ function clickFilterSwitch(next) {
   document.body.classList.add('swiping');   // 着色 tween 中は背景ぼかしを止める（横滑りと同条件）
   startPeekPrefetch(next);
   const touch = sw;
-  return finishFilterSwipe(next, step, touch, 0, durMs).finally(() => {
+  return finishFilterSwipe(next, step, touch, 0, durMs, dist > 1).finally(() => {
     filterSwitching = false;
     if (sw === touch) sw = null;
     document.body.classList.remove('swiping');
