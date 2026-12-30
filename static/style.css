@@ -521,6 +521,15 @@ html.standalone .sheet { position: absolute; left: 0; right: 0; top: 0; bottom: 
 .sheet .card.layer { background: transparent; border: 0; padding: 12px 2px; margin-bottom: 0; border-radius: 0; animation: none; }   /* 弹层内层不做 fade：数据回填时遮罩已全黑，内层淡入=亮内容在黑底上闪（学习页页内层才需要淡入） */
 .sheet .card.layer + .card.layer { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .sheet-title { font-size: 20px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+/* 迷你标题栏：sticky 覆盖层，负外边距不占布局高（内容从其下穿过）；--mini-p 由 JS 按滚动进度驱动（0初期→1固定） */
+.mini-bar { position: sticky; z-index: 6; --mini-p: 0; pointer-events: none; }
+.mini-bar::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: calc(100% + 44px); z-index: -1; opacity: var(--mini-p); pointer-events: none;
+  background: linear-gradient(to bottom, var(--mini-bg, var(--bg)) 0, color-mix(in srgb, var(--mini-bg, var(--bg)) 88%, transparent) 58%, transparent 100%);
+  -webkit-backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate)); backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate));
+  -webkit-mask-image: linear-gradient(to bottom, black 0, black 58%, transparent 100%); mask-image: linear-gradient(to bottom, black 0, black 58%, transparent 100%); }
+.mini-bar.mini-sheet { --mini-bg: var(--card); top: -16px; height: 52px; margin: -16px -14px -36px; padding: 16px 14px 6px; }
+.mini-bar.mini-study { --mini-bg: var(--bg); top: 54px; height: 44px; margin: -16px -16px -32px; padding: 8px 16px 4px; }
+.mini-title { font-size: 17px; font-weight: 650; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 textarea, input, select {
   width: 100%; font: inherit; color: var(--fg); background: var(--card2);
   border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 6px;

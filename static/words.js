@@ -131,7 +131,7 @@ async function openWord(identifier) {
       (k === 'jpn' && c.jpn_defs.length) ||
       (k === 'zh' && c.senses.length));
     el.firstElementChild.innerHTML = `
-      <div class="row" style="margin-bottom:8px">
+      <div class="row mini-bar mini-sheet">
         <div class="grow sheet-title">${esc(c.headline)}</div>
         <button class="chat-icon" id="w-ask" aria-label="AIに質問" title="AIに質問">${ic('chat')}</button>
       </div>
@@ -148,6 +148,7 @@ async function openWord(identifier) {
       requestAnimationFrame(() => { card.style.height = targetH + 'px'; card.style.opacity = '1'; });
       setTimeout(() => { card.style.transition = ''; card.style.opacity = ''; card.style.height = ''; card.style.overflow = ''; }, animMs(380));
     }
+    bindMiniBar(card, el.querySelector('.card.layer'), el.querySelector('.mini-bar'), 0);   // 詳細弹层も同じ迷你标题栏（初期は隠れ、滑ると表記層から引き継ぐ）
     $('#w-ask', el).onclick = () => openAsk(c, null, refresh);
     $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {
       try {

@@ -81,6 +81,56 @@ function topbarHTML(c, idx, total, pct, modeLabel) {
     </div>`;
 }
 
+function makeStudyMiniBar(c) {
+  const bar = document.createElement('div');
+  bar.className = 'mini-bar mini-study';
+  bar.innerHTML = `<span class="mini-title">${esc(c.headline || c.primary_form || '')}</span>`;
+  return bar;
+}
+
+/* 迷你标题栏的滚动联动：表記层 .wordline 随滚动进度缩放/位移/淡出，落点由迷你标题接管（扁平一行、现行展示格式）。
+   位置一律用 offset 链算出的内容坐标（当前 transform 不污染量测）；只改 transform/opacity，无浮层克隆。 */
+function bindMiniBar(scroller, layerEl, barEl, line) {
+  const wordline = layerEl.querySelector('.wordline');
+  const titleEl = barEl.querySelector('.mini-title') || barEl.querySelector('.sheet-title');
+  if (!wordline || !titleEl) return;
+  const chatBtn = barEl.querySelector('#w-ask') || barEl.querySelector('.chat-icon');
+  if (scroller._miniUpdate) scroller.removeEventListener('scroll', scroller._miniUpdate);
+  const sr = scroller.getBoundingClientRect();
+  const wr = wordline.getBoundingClientRect();
+  const cTop = wr.top - sr.top + scroller.scrollTop;
+  const cLeft = wr.left - sr.left + scroller.scrollLeft;
+  const wW = wordline.offsetWidth, wH = wordline.offsetHeight;
+  const scaleTo = parseFloat(getComputedStyle(titleEl).fontSize) / parseFloat(getComputedStyle(wordline).fontSize);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  wordline.style.transformOrigin = 'center center';
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const sRect = scroller.getBoundingClientRect();
+    const natTop = sRect.top + cTop - scroller.scrollTop;
+    let p = (sRect.top + line - natTop) / 90;
+    p = Math.min(1, Math.max(0, p));
+    barEl.style.setProperty('--mini-p', p.toFixed(3));
+    titleEl.style.opacity = Math.min(1, Math.max(0, (p - .55) / .45)).toFixed(3);
+    if (chatBtn) { chatBtn.style.opacity = p.toFixed(3); chatBtn.style.pointerEvents = p > 0.5 ? 'auto' : 'none'; }
+    if (p <= 0) { wordline.style.transform = ''; wordline.style.opacity = ''; wordline.style.visibility = ''; wordline.style.willChange = ''; return; }
+    wordline.style.willChange = 'transform,opacity';
+    wordline.style.opacity = String(1 - p);
+    wordline.style.visibility = p >= 1 ? 'hidden' : '';
+    if (reduced) return;   // レデュース時は移動と縮小を省き、交叉淡入だけ残す
+    const tRect = titleEl.getBoundingClientRect();
+    const natCx = sRect.left + cLeft + wW / 2, natCy = natTop + wH / 2;
+    const dx = (tRect.left + tRect.width / 2 - natCx) * p;
+    const dy = (tRect.top + tRect.height / 2 - natCy) * p;
+    wordline.style.transform = `translate(${dx}px,${dy}px) scale(${1 - (1 - scaleTo) * p})`;
+  };
+  const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } };
+  scroller._miniUpdate = onScroll;
+  scroller.addEventListener('scroll', onScroll, { passive: true });
+  update();
+}
+
 function bindCard(c) {
   $('#quit').onclick = () => { if (S.swiped) return; viewHome(); };
   $('#more').onclick = e => { e.stopPropagation(); openMore(c); };
@@ -136,6 +186,8 @@ function renderCard(resume, refresh, enterDir = 0) {
       if (c.mode === 'audio' && c.audio) play('/' + c.audio, sc.querySelector('.big.audio'));
     }
   }
+  const wl0 = app.querySelector('#scroller .card.layer');   // 续学/AI刷新で最初から表記層が出ている場合も迷你栏を結ぶ
+  if (wl0 && S.layer >= 1) { const bar = makeStudyMiniBar(c); wl0.prepend(bar); bindMiniBar(sc, wl0, bar, 54); }
   /* 入場アニメーションは問題カードと進捗バーだけ（底欄・揭示層には掛けない）。
      enterDir: 1=次のカードへ（右から）/ -1=前の語へ戻る（左から）/ 2=ホームから新規セット（page は viewFwd、カードは遅れて落着く）。
      resume/refresh は 0 で無アニメ。旧カードの退場は呼び出し側の exitQuestion が先に済ませる。 */
@@ -183,6 +235,7 @@ function nextLayer() {
       e.stopPropagation(); play(b.dataset.play, b);
     });
     el.scrollIntoView({ block: 'nearest' });
+    if (key === 'word') { const bar = makeStudyMiniBar(c); el.prepend(bar); bindMiniBar(sc, el, bar, 54); }   // 背詞頁の迷你标题栏（學習頁顶栏の下に固定）
   }
   if (key === 'word') playSequence(wordAudioSeq(c), [...el.querySelectorAll('[data-play]')]);
   if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio), [...el.querySelectorAll('[data-play]')]);
