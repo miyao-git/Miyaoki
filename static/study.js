@@ -167,47 +167,6 @@ async function refreshCard() {
   renderCard(false, true);
 }
 
-function textRectOf(el, excludeRt) {
-  if (!el) return null;
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-    acceptNode: n => excludeRt && n.parentElement.closest('rt') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
-  });
-  const tn = walker.nextNode();
-  if (!tn) return null;
-  const r = document.createRange();
-  r.selectNode(tn);
-  const rect = r.getBoundingClientRect();
-  return rect.width ? rect : null;
-}
-
-/* 揭示 morph：問題の大字を複製し、表記層 .wordline の実字位置（振仮名を除く）へ縮小して引き継ぐ。
-   克隆は fixed 浮層で真 DOM には触れない（append-only の原則を守る）。聴解（字が無い）・多行・
-   reduced-motion では従来の fade のまま。成功したら true（wordline は落着くまで隠し、層の fade は止める）。 */
-function morphWordReveal(fromEl, layerEl) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
-  const wordline = layerEl.querySelector('.wordline');
-  const start = textRectOf(fromEl, false);
-  const target = textRectOf(wordline, true);
-  if (!start || !target) return false;
-  const csFrom = getComputedStyle(fromEl), csTo = getComputedStyle(wordline);
-  const fsFrom = parseFloat(csFrom.fontSize), fsTo = parseFloat(csTo.fontSize);
-  const lhFrom = parseFloat(csFrom.lineHeight);
-  if (!fsFrom || !fsTo || (lhFrom && start.height > lhFrom * 1.6)) return false;
-  const s = fsTo / fsFrom;
-  layerEl.style.animation = 'none';
-  wordline.style.visibility = 'hidden';
-  const clone = document.createElement('div');
-  clone.textContent = fromEl.textContent;
-  clone.style.cssText = `position:fixed;z-index:60;pointer-events:none;left:${start.left}px;top:${start.top}px;width:${start.width}px;margin:0;padding:0;white-space:nowrap;text-align:left;transform-origin:top left;font-size:${fsFrom}px;font-weight:${csFrom.fontWeight};line-height:${csFrom.lineHeight};color:${csFrom.color};`;
-  document.body.appendChild(clone);
-  void clone.offsetWidth;
-  clone.style.transition = 'transform .3s var(--ease-out-strong)';
-  clone.style.transform = `translate(${target.left - start.left}px,${target.top - start.top}px) scale(${s})`;
-  setTimeout(() => { clone.style.transition = 'opacity .12s var(--ease-out)'; clone.style.opacity = '0'; }, animMs(190));
-  setTimeout(() => { clone.remove(); wordline.style.visibility = ''; }, animMs(330));
-  return true;
-}
-
 /* 層は足すだけ。全部描き直すと、既に出た層まで fade が再生されてチラつく。 */
 function nextLayer() {
   if (S.view !== 'study' || S.cardAnim) return;   // カード退場中は揭示も受けない
@@ -224,7 +183,6 @@ function nextLayer() {
       e.stopPropagation(); play(b.dataset.play, b);
     });
     el.scrollIntoView({ block: 'nearest' });
-    if (key === 'word') morphWordReveal(sc.querySelector('.question .big'), el);   // scrollIntoView 後（実位置）で測って morph する
   }
   if (key === 'word') playSequence(wordAudioSeq(c), [...el.querySelectorAll('[data-play]')]);
   if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio), [...el.querySelectorAll('[data-play]')]);
