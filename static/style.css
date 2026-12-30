@@ -151,10 +151,10 @@ button:disabled { opacity: .5; }
   .home-main > * + * { margin-top: 26px; }
 }
 /* 前進（ホーム→子ページ）は右から、戻る（子ページ→ホーム）は左から入ってくる。260ms 前後で収まる。 */
-#app.view-fwd { animation: viewFwd .26s var(--ease-out-strong); }
-#app.view-back { animation: viewBack .26s var(--ease-out-strong); }
-@keyframes viewFwd { from { transform: translateX(36px); } }
-@keyframes viewBack { from { transform: translateX(-36px); } }
+#app.view-fwd { animation: viewFwd .34s var(--ease-out-strong); }
+#app.view-back { animation: viewBack .34s var(--ease-out-strong); }
+@keyframes viewFwd { from { transform: translateX(48px); } }
+@keyframes viewBack { from { transform: translateX(-48px); } }
 /* 子ページ→ホーム：旧ページの層。ホームを下に敷き、層を右へ滑らせて退場させる */
 .pop-layer {
   position: fixed; inset: 0; z-index: 15; overflow: hidden; pointer-events: none;
@@ -175,8 +175,11 @@ button:disabled { opacity: .5; }
 .pop-layer .topbar::before, .pop-layer .wl-fixed::before { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* 快照層内のぼかし再計算がアニメを重くする */
 /* 右滑返回时垫在下层的主页：固定全屏、不可交互，露出部分就是主页本身 */
 .pop-bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: var(--bg); will-change: transform; }
+.content-in .subscroll { animation: contentIn .26s var(--ease-out); }   /* 骨架屏→実内容の落着き淡入（opacity のみ：跟手拖拽の transform と競合させない） */
+@keyframes contentIn { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   #app.view-fwd, #app.view-back { animation: none; }
+  .done-main, .content-in .subscroll { animation: none; }
   .sheet, .sheet > div { animation: none; }
   button, .btn { transition: none; }
 }
@@ -430,12 +433,12 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
    （层内没有输入框，弹层里的 textarea/select 单独恢复可选与长按菜单，否则粘贴唤不出来）。 */
 .layer, .layer *, .sheet > div, .sheet > div * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .sheet input, .sheet textarea, .sheet select { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
-.layer { animation: fade .22s var(--ease-out); }
+.layer { animation: fade .3s var(--ease-out); }
 /* もっと見る 里可点的关联词：点击查词（长按查询的跳转入口） */
 .lk { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 /* 回看页一次把全部层画出来，不用逐层淡入（否则看起来像闪了一下） */
 #app.study.review .layer { animation: none; }
-@keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 /* 層の見出しは小さく弱く。本文との距離で層を分ける */
 .layer h2 { font-size: 13px; font-weight: 600; letter-spacing: .08em; color: var(--dim); margin: 0 0 10px; }
 .layer button[data-play] { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); vertical-align: middle; margin-left: 2px; }
@@ -472,7 +475,8 @@ details { border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent)
    高さは #app の padding（上下54px）と body の安全区を差し引いてちょうど一屏にする。 */
 .done-wrap { display: flex; align-items: center; justify-content: center; min-height: calc(100vh - 54px - var(--sat) - var(--sab)); min-height: calc(100dvh - 54px - var(--sat) - var(--sab)); padding-bottom: 6vh; }
 html.standalone .done-wrap { min-height: calc(100vh - 54px - var(--sat) - var(--sab)); }
-.done-main { width: 100%; text-align: center; }
+.done-main { width: 100%; text-align: center; animation: doneIn .34s var(--ease-out-strong); }
+@keyframes doneIn { from { opacity: 0; transform: translateY(14px) scale(.97); } }
 .done-title { font-size: 22px; margin: 16px 0 0; }
 .done-count { font-size: 16px; font-weight: 600; line-height: 1.4; margin-top: 12px; font-variant-numeric: tabular-nums; }
 .done-rest { margin-top: 4px; }
@@ -489,11 +493,11 @@ summary { cursor: pointer; color: var(--dim); }
 /* 弹层 */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; z-index: 20; }
 /* 弹层入场：遮罩淡入 + 卡片上滑（下拉关闭的内联 transform 在动画结束后接管） */
-.sheet { animation: sheetIn .26s var(--ease-out); }   /* 与卡片 sheetUp 同时长，遮罩与卡片同时落定（差40ms时黑底先到位、亮卡在黑底上滑动更闪） */
+.sheet { animation: sheetIn .34s var(--ease-out); }   /* 与卡片 sheetUp 同时长，遮罩与卡片同时落定（差40ms时黑底先到位、亮卡在黑底上滑动更闪） */
 .sheet-underlay { position: absolute; left: 0; right: 0; top: 100%; height: 0; background: var(--bg); pointer-events: none; }   /* 层底边以下补满到屏底（高度由 positionSheets 按键盘状态设），挡住键盘透出的下层内容 */
-.sheet > div { animation: sheetUp .26s var(--ease-out-strong); }
+.sheet > div { animation: sheetUp .34s var(--ease-out-strong); }
 @keyframes sheetIn { from { opacity: 0; } }
-@keyframes sheetUp { from { transform: translateY(28px); } }
+@keyframes sheetUp { from { transform: translateY(40px); } }
 /* iOS standalone 下 fixed 走布局视口：只有 100dvh（屏幕 956 时 894）、原点在屏幕顶端，
    而绘制/光标/可视视口以状态栏下沿为原点，两套坐标差一个 --sat（62pt）。
    实测症状同源：①bottom:0 锚在布局视口底边，卡片底边距屏底 62pt、漏一条背景白边

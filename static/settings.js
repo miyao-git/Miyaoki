@@ -73,6 +73,7 @@ async function viewSettings() {
     <div class="s-status" id="s-status" aria-live="polite"></div>
     <div class="dim small" style="text-align:center;margin-top:20px;line-height:1.7">Miyaoki<br>build ${APP_VERSION.slice(1)}</div>
     <div class="s-savebar" id="s-savebar"><button type="button" id="s-save-cancel" class="set-textbtn cancel">キャンセル</button><span class="s-save-count" id="s-save-count"></span><button type="button" id="s-save-btn" class="s-savebtn">保存する</button></div></div>`;
+  app.classList.add('content-in');   // 骨架屏からの落着き（批1: 容器のみ淡入）
   wireSubScroll();
   // マスク（text-security）非対応環境では平文表示になってしまうため、その環境でのみ password 欄へ戻す
   if (!CSS.supports('-webkit-text-security', 'disc') && !CSS.supports('text-security', 'disc')) $('#s-llm-key').type = 'password';

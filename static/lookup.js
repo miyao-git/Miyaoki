@@ -63,7 +63,7 @@ async function openLookup(run, cands, mention, segCtx) {
       ${items.length ? '' : '<button class="small grow primary" id="lk-add">単語帳に追加</button>'}
     </div>
     ${items.length ? '' : '<div class="dim small" style="margin-top:8px">追加すると、次回の取り込みで読み・意味・例文が補われます。</div>'}`;
-  el.querySelectorAll('.wl').forEach(row => row.onclick = () => { el.remove(); openWord(row.dataset.id); });
+  el.querySelectorAll('.wl').forEach(row => row.onclick = () => { el.remove(true); openWord(row.dataset.id); });
   const addBtn = $('#lk-add', el);
   if (addBtn) addBtn.onclick = e => act(e.currentTarget, async () => {
     try {

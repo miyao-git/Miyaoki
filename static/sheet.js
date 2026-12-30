@@ -156,9 +156,37 @@ function sheet(html) {
   positionSheets();
   document.body.classList.add('sheet-open');
   const origRemove = el.remove.bind(el);
-  el.remove = () => {
+  let exiting = false;
+  const finishRemove = () => {
+    if (el._exitTimer) { clearTimeout(el._exitTimer); el._exitTimer = null; }
     origRemove();
     if (!document.querySelector('.sheet')) document.body.classList.remove('sheet-open');
+  };
+  /* 退場も入場と対になる：下滑＋遮罩淡出。.22s ease-in は下拉关闭的同一退場曲線。
+     真正に直ちに消したい呼び出し（退場済みの層の二重 remove、別弹层へ链式に開く場合）は remove(true)。 */
+  el.remove = immediate => {
+    if (!el.isConnected) return;
+    if (immediate || matchMedia('(prefers-reduced-motion: reduce)').matches) { exiting = true; finishRemove(); return; }
+    if (exiting) return;
+    exiting = true;
+    const card = el.firstElementChild;
+    card.style.animation = 'none';
+    el.style.animation = 'none';
+    card.style.transition = 'transform .22s var(--ease-in)';
+    el.style.transition = 'opacity .22s var(--ease-in)';
+    void card.offsetWidth;
+    card.style.transform = `translateY(${card.clientHeight || el.clientHeight}px)`;
+    el.style.opacity = '0';
+    el._exitTimer = setTimeout(finishRemove, animMs(260));
+  };
+  el._cancelExit = () => {
+    if (!exiting) return;
+    exiting = false;
+    if (el._exitTimer) { clearTimeout(el._exitTimer); el._exitTimer = null; }
+    const card = el.firstElementChild;
+    if (card) { card.style.transition = ''; card.style.transform = ''; }
+    el.style.transition = '';
+    el.style.opacity = '';
   };
   el.onclick = e => { if (e.target === el) el.remove(); };
   return el;
@@ -180,6 +208,7 @@ document.addEventListener('touchstart', e => {
   const sc = card && e.target.closest && e.target.closest('.ask-log, .ask-histlist');
   if (!card || (sc ? sc.scrollTop > 0 : card.scrollTop > 0)) return;
   if (e.target.closest('input, textarea, select')) return;   // 入力中はカードを動かさない（タップでのカーソル位置決めがずれるため。入力欄内のスクロールもブラウザに任せる）
+  card.parentElement._cancelExit?.();   // 退場中の引っ張り直しは即座に引き継ぐ（removal timer は cancel 側で止める）
   sheetDrag = { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY, dy: 0, axis: null, card, sheet: card.parentElement };
 }, { passive: true });
 document.addEventListener('touchmove', e => {
@@ -206,7 +235,7 @@ function sheetDragEnd(commit) {
     void card.offsetWidth;
     card.style.transform = `translateY(${card.clientHeight}px)`;
     sheet.style.opacity = '0';
-    setTimeout(() => sheet.remove(), animMs(230));
+    setTimeout(() => sheet.remove(true), animMs(230));
   } else if (dy > 0) {
     card.style.transition = 'transform .38s var(--ease-spring)';   // 松手回弹：Q弾一回（过冲20%だけ超えて落定），清除定时器须覆盖时长
     void card.offsetWidth;

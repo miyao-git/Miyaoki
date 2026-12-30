@@ -144,9 +144,9 @@ async function openWord(identifier) {
     if (fadeIn) {
       const maxH = parseFloat(getComputedStyle(card).maxHeight) || Infinity;
       const targetH = Math.min(card.scrollHeight, maxH);
-      card.style.transition = 'height .26s var(--ease-out), opacity .18s var(--ease-out)';
+      card.style.transition = 'height .34s var(--ease-out), opacity .24s var(--ease-out)';
       requestAnimationFrame(() => { card.style.height = targetH + 'px'; card.style.opacity = '1'; });
-      setTimeout(() => { card.style.transition = ''; card.style.opacity = ''; card.style.height = ''; card.style.overflow = ''; }, animMs(300));
+      setTimeout(() => { card.style.transition = ''; card.style.opacity = ''; card.style.height = ''; card.style.overflow = ''; }, animMs(380));
     }
     $('#w-ask', el).onclick = () => openAsk(c, null, refresh);
     $('#w-arch', el).onclick = e => act(e.currentTarget, async () => {

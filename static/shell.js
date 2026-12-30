@@ -19,7 +19,7 @@ function playEnter(dir) {
   app.classList.remove('view-fwd', 'view-back');
   void app.offsetWidth;   // 前回のクラスが残っていてもアニメーションを再起動させる
   app.classList.add(cls);
-  setTimeout(() => app.classList.remove(cls), animMs(300));
+  setTimeout(() => app.classList.remove(cls), animMs(370));
 }
 
 /* 子ページ→ホームの戻る遷移：現在のページをそのまま一枚の層にして上に残し、

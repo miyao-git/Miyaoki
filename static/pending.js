@@ -82,6 +82,7 @@ async function viewPending(kind, append, preset) {
     }, { root: sentinel.closest('.subscroll'), rootMargin: '800px' });
     pendObserver.observe(sentinel);
   }
+  if (!append && !preset) app.classList.add('content-in');   // 骨架屏/切替からの落着き（追い読み込み・横滑り落地では再生しない）
   const ptabs = $('.filter-tabs.has-ind');
   if (ptabs) ptabs.scrollLeft = prevTabScroll;
   if (restoreY) { const sc = $('.subscroll'); if (sc) sc.scrollTop = restoreY; }

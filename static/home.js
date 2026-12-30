@@ -128,6 +128,7 @@ async function viewActivity() {
     ${subTopbar('学習記録')}
     <div class="subscroll"><div class="dim small tl-summary">記録のある日 ${r.total} 日</div>
     ${r.days.length ? `<div class="tl" id="tl-list">${r.days.map(itemHTML).join('')}</div>${nextOffset < r.total ? '<div id="tl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}` : '<div class="empty-state">まだ記録がありません</div>'}</div>`;
+  app.classList.add('content-in');   // 骨架屏からの落着き（容器のみ淡入）
   app.querySelector('[data-go]').onclick = () => viewHome();
   wireSubScroll();
   // 下滑渐进式加载：sentinel 接近视口时拉下一批追加（同単語一覧的节奏）
