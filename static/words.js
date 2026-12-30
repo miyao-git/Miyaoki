@@ -30,35 +30,51 @@ const wordPageHTML = (items, total) => `
    transform で戻す。新規行は淡入＋短い上浮を順に遅延。筛选落地（preset）・追い読み込み・reduced-motion では行わない。 */
 function flipRowsIn(fromMap) {
   const rows = [...document.querySelectorAll('#pager-cur .wl')];
+  const rects = rows.map(row => row.getBoundingClientRect());   // 量測は読みだけ先に一括（行ごとに書いて回流させない）
+  const vh = innerHeight;
+  const starters = [];
   let fresh = 0;
-  rows.forEach(row => {
-    const rect = row.getBoundingClientRect();
+  rows.forEach((row, i) => {
+    const rect = rects[i];
+    if (rect.bottom < 0 || rect.top > vh) return;   // 画面外の行は動かさない（合成層の数を視野分だけに絞る）
     const oldTop = fromMap.get(row.dataset.id);
     const dy = oldTop != null ? oldTop - rect.top : 0;
-    if (oldTop != null && Math.abs(dy) > 4 && Math.abs(dy) < innerHeight * 1.6) {
+    if (oldTop != null && Math.abs(dy) > 4 && Math.abs(dy) < vh * 1.6) {
+      row.style.willChange = 'transform';
       row.style.transform = `translateY(${dy}px)`;
       row.style.transition = 'none';
-      void row.offsetWidth;
-      requestAnimationFrame(() => {
-        row.style.transition = 'transform .3s var(--ease-in-out)';
+      starters.push(() => { row.style.transition = 'transform .3s var(--ease-in-out)'; row.style.transform = ''; });
+      setTimeout(() => { row.style.transition = ''; row.style.willChange = ''; }, animMs(340));
+    } else if (oldTop == null) {
+      const delay = Math.min(fresh * 25, 300);
+      fresh++;
+      row.style.willChange = 'transform,opacity';
+      row.style.opacity = '0';
+      row.style.transform = 'translateY(8px)';
+      row.style.transition = 'none';
+      starters.push(() => {
+        row.style.transition = `opacity .25s var(--ease-out) ${delay}ms, transform .25s var(--ease-out) ${delay}ms`;
+        row.style.opacity = '';
         row.style.transform = '';
       });
-      setTimeout(() => { row.style.transition = ''; }, animMs(340));
-      return;
+      setTimeout(() => { row.style.transition = ''; row.style.willChange = ''; }, animMs(600 + delay));
     }
-    row.style.opacity = '0';
-    row.style.transform = 'translateY(8px)';
-    row.style.transition = 'none';
-    void row.offsetWidth;
-    const delay = Math.min(fresh * 25, 300);
-    fresh++;
-    requestAnimationFrame(() => {
-      row.style.transition = `opacity .25s var(--ease-out) ${delay}ms, transform .25s var(--ease-out) ${delay}ms`;
-      row.style.opacity = '';
-      row.style.transform = '';
-    });
-    setTimeout(() => { row.style.transition = ''; }, animMs(600 + delay));
   });
+  void document.body.offsetWidth;   // 書き込みは一括後、回流は一回だけ
+  requestAnimationFrame(() => starters.forEach(fn => fn()));
+}
+
+function wireWordsSentinel() {
+  if (wlObserver) wlObserver.disconnect();
+  const sentinel = $('#wl-sentinel');
+  if (!sentinel) return;
+  wlObserver = new IntersectionObserver(entries => {
+    if (entries[0].isIntersecting && !wlLoading && !(sw && sw.following)) {
+      wlLoading = true;
+      viewWords(true).catch(() => {}).finally(() => { wlLoading = false; });
+    }
+  }, { root: sentinel.closest('.subscroll'), rootMargin: '800px' });
+  wlObserver.observe(sentinel);
 }
 
 async function viewWords(append, preset) {
@@ -78,7 +94,29 @@ async function viewWords(append, preset) {
   const flipFrom = (!append && !preset && keepFocus && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     ? new Map([...app.querySelectorAll('#pager-cur .wl')].map(row => [row.dataset.id, row.getBoundingClientRect().top]))
     : null;   // 検索再描画の直前位置（筛选落地・追加読込では撮らない＝二重アニメにしない）
+  const searchPartial = !append && !preset && keepFocus;
   setMode(false, true);
+  if (searchPartial) {
+    // 検索中は入力欄 DOM を換えない：付け替えると再フォーカスでキーボード/視口が揺れて FLIP がカクつく。
+    // 计数と一覧だけ差し替え、入力系の結線（composition/防抖）は既存ノードのまま、行だけ結線し直す。
+    app.querySelectorAll('[data-kind]').forEach(b => { const c = b.querySelector('.dim'); if (c) c.textContent = r.counts[b.dataset.kind]; });
+    const cur = $('#pager-cur');
+    if (cur) cur.innerHTML = wordPageHTML(S.witems, r.total);
+    const pk = $('#pager-peek');
+    if (pk) { pk.hidden = true; pk.innerHTML = ''; }
+    const strip0 = $('#pager-strip');
+    if (strip0) { strip0.style.height = ''; strip0.style.transform = ''; }
+    const oldSent = $('#wl-sentinel');
+    if (oldSent) oldSent.remove();
+    if (S.witems.length < r.total) $('.subscroll')?.insertAdjacentHTML('beforeend', '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>');
+    app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play, b); });
+    app.querySelectorAll('.wl').forEach(row => row.onclick = () => { if (S.swiped) return; openWord(row.dataset.id); });
+    wireWordsSentinel();
+    const sc0 = $('.subscroll');
+    if (sc0) sc0.scrollTop = restoreY || 0;
+    if (flipFrom && flipFrom.size) flipRowsIn(flipFrom);
+    return;
+  }
   app.innerHTML = `
     <div class="wl-fixed">${subTopbar('単語一覧')}
     <div class="wl-head has-search${prevSearchHidden ? ' search-hidden' : ''}">
@@ -97,18 +135,7 @@ async function viewWords(append, preset) {
   app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => clickFilterSwitch(b.dataset.kind));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play, b); });
   app.querySelectorAll('.wl').forEach(row => row.onclick = () => { if (S.swiped) return; openWord(row.dataset.id); });
-  // 渐进式加载：sentinel 接近视口时自动拉下一页（rootMargin 提前量让加载在滚到前完成，不出按钮）
-  if (wlObserver) wlObserver.disconnect();
-  const sentinel = $('#wl-sentinel');
-  if (sentinel) {
-    wlObserver = new IntersectionObserver(entries => {
-      if (entries[0].isIntersecting && !wlLoading && !(sw && sw.following)) {
-        wlLoading = true;
-        viewWords(true).catch(() => {}).finally(() => { wlLoading = false; });
-      }
-    }, { root: sentinel.closest('.subscroll'), rootMargin: '800px' });
-    wlObserver.observe(sentinel);
-  }
+  wireWordsSentinel();   // 渐进式加载の結線は共通化（検索中の部分差し替えと共用）
   const input = $('#wq');
   let timer;
   // 组字期间（IME 还在选词）不能触发搜索重渲染：重渲染会换掉输入框 DOM，
