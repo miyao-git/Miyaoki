@@ -113,7 +113,7 @@ function bindMiniBar(scroller, layerEl, barEl, line) {
     p = Math.min(1, Math.max(0, p));
     barEl.style.setProperty('--mini-p', p.toFixed(3));
     titleEl.style.opacity = Math.min(1, Math.max(0, (p - .55) / .45)).toFixed(3);
-    if (chatBtn) { chatBtn.style.opacity = p.toFixed(3); chatBtn.style.pointerEvents = p > 0.5 ? 'auto' : 'none'; }
+    if (chatBtn) { chatBtn.style.opacity = ''; chatBtn.style.pointerEvents = 'auto'; }   // 対話ボタンは常時表示（進捗で消さない）
     if (p <= 0) { wordline.style.transform = ''; wordline.style.opacity = ''; wordline.style.visibility = ''; wordline.style.willChange = ''; return; }
     wordline.style.willChange = 'transform,opacity';
     wordline.style.opacity = String(1 - p);

@@ -527,8 +527,9 @@ html.standalone .sheet { position: absolute; left: 0; right: 0; top: 0; bottom: 
   background: linear-gradient(to bottom, var(--mini-bg, var(--bg)) 0, color-mix(in srgb, var(--mini-bg, var(--bg)) 88%, transparent) 58%, transparent 100%);
   -webkit-backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate)); backdrop-filter: blur(var(--blur-radius)) saturate(var(--blur-saturate));
   -webkit-mask-image: linear-gradient(to bottom, black 0, black 58%, transparent 100%); mask-image: linear-gradient(to bottom, black 0, black 58%, transparent 100%); }
-.mini-bar.mini-sheet { --mini-bg: var(--card); top: -16px; height: 52px; margin: -16px -14px -36px; padding: 16px 14px 6px; }
-.mini-bar.mini-study { --mini-bg: var(--bg); top: 54px; height: 44px; margin: -16px -16px -32px; padding: 8px 16px 4px; }
+.mini-bar.mini-sheet { --mini-bg: var(--card); top: -16px; height: 52px; margin: -16px -14px 10px; padding: 16px 14px 6px; }   /* 净占位与旧标题行一致（高52+下距10-上移16=46），隠れても内容の既定位置を変えない */
+.mini-bar.mini-study { --mini-bg: var(--bg); top: 54px; height: 44px; margin: -16px -16px -28px; padding: 8px 16px 4px; }   /* 净占位0：表記行位置を従来通り */
+.mini-bar .chat-icon { pointer-events: auto; }   /* 対話ボタンは進捗によらず常時表示・常時押せる */
 .mini-title { font-size: 17px; font-weight: 650; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 textarea, input, select {
   width: 100%; font: inherit; color: var(--fg); background: var(--card2);
