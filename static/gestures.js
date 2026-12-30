@@ -225,6 +225,8 @@ function clickFilterSwitch(next) {
   if (!next || next === cur || filterSwitching) return Promise.resolve();
   const order = filterOrder();
   const step = order.indexOf(next) > order.indexOf(cur) ? 1 : -1;
+  const dist = Math.abs(order.indexOf(next) - order.indexOf(cur));
+  const durMs = Math.min(685, 405 + Math.max(0, dist - 1) * 80);   // 跨タブほど着色の走行に間を与える（1→3 で485ms、長跳は685止まり）
   const snap = pagerSwitchSnap();
   filterSwitching = true;
   sw = { dx: step > 0 ? -1 : 1, dy: 0, following: true, peekKind: null, peekData: null,
@@ -232,7 +234,7 @@ function clickFilterSwitch(next) {
   document.body.classList.add('swiping');   // 着色 tween 中は背景ぼかしを止める（横滑りと同条件）
   startPeekPrefetch(next);
   const touch = sw;
-  return finishFilterSwipe(next, step, touch, 0).finally(() => {
+  return finishFilterSwipe(next, step, touch, 0, durMs).finally(() => {
     filterSwitching = false;
     if (sw === touch) sw = null;
     document.body.classList.remove('swiping');
