@@ -102,6 +102,12 @@ function bindMiniBar(scroller, layerEl, barEl, line) {
   const cLeft = wr.left - sr.left + scroller.scrollLeft;
   const wW = wordline.offsetWidth, wH = wordline.offsetHeight;
   const scaleTo = parseFloat(getComputedStyle(titleEl).fontSize) / parseFloat(getComputedStyle(wordline).fontSize);
+  // 落点按标题文字本身的字形盒（标题容器可能 flex-grow 占满整行，取容器中心会落到画面中央——轨迹幅度不够）
+  const tr0 = document.createRange();
+  tr0.selectNodeContents(titleEl);
+  const tNat = tr0.getBoundingClientRect();
+  const tBox0 = titleEl.getBoundingClientRect();
+  const gOffX = tNat.left - tBox0.left, gOffY = tNat.top - tBox0.top, gW = tNat.width, gH = tNat.height;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   wordline.style.transformOrigin = 'center center';
   let ticking = false;
@@ -119,10 +125,11 @@ function bindMiniBar(scroller, layerEl, barEl, line) {
     wordline.style.opacity = String(1 - p);
     wordline.style.visibility = p >= 1 ? 'hidden' : '';
     if (reduced) return;   // レデュース時は移動と縮小を省き、交叉淡入だけ残す
-    const tRect = titleEl.getBoundingClientRect();
+    const tBox = titleEl.getBoundingClientRect();
     const natCx = sRect.left + cLeft + wW / 2, natCy = natTop + wH / 2;
-    const dx = (tRect.left + tRect.width / 2 - natCx) * p;
-    const dy = (tRect.top + tRect.height / 2 - natCy) * p;
+    const gcX = tBox.left + gOffX + gW / 2, gcY = tBox.top + gOffY + gH / 2;
+    const dx = (gcX - natCx) * (p * p * (3 - 2 * p));   // 横移后段加速：先随滚动上移、临落点再扫向左角（弧线轨迹）
+    const dy = (gcY - natCy) * p;
     wordline.style.transform = `translate(${dx}px,${dy}px) scale(${1 - (1 - scaleTo) * p})`;
   };
   const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } };
