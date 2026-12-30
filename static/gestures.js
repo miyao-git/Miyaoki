@@ -257,6 +257,24 @@ app.addEventListener('touchmove', e => {
   const t = e.changedTouches[0];
   sw.dx = t.clientX - sw.x;
   sw.dy = t.clientY - sw.y;
+  // 学習中/完了画面の「前の語に戻る」右滑りは指に 1:1 追従（左縁の下層ホームと違い、戻る対象がある時だけ・右方向のみ）
+  if ((S.view === 'study' || S.view === 'done') && sw.allowDrag && !swipingBack && !sw.edge) {
+    if (!sw.dir && Math.hypot(sw.dx, sw.dy) > 18) sw.dir = Math.abs(sw.dx) >= Math.abs(sw.dy) * 1.4 ? 'h' : 'v';
+    if (sw.dir === 'h' && sw.dx > 0 && S.done && S.done.length) {
+      const el = $('#scroller') || $('.done-main');
+      if (el) {
+        if (!sw.followEl) { sw.followEl = el; el.style.transition = 'none'; }
+        el.style.transform = `translate3d(${sw.dx}px,0,0)`;
+        sw.following = true;
+      }
+    } else if (sw.followEl) {
+      sw.followEl.style.transform = '';
+      sw.followEl.style.transition = '';
+      sw.followEl = null;
+      sw.following = false;
+    }
+    return;
+  }
   if (!SUB_VIEWS.includes(S.view) || !sw.allowDrag || swipingBack) return;
   if (!sw.dir && Math.hypot(sw.dx, sw.dy) > 18) {
     sw.dir = (Math.abs(sw.dx) >= Math.abs(sw.dy) * 1.4) ? 'h' : 'v';   // 方向判定は両方向（筛选の左滑りも横として拾う。戻るは dx>0 側だけ別途絞る）
@@ -287,6 +305,7 @@ app.addEventListener('touchmove', e => {
 app.addEventListener('touchcancel', () => {
   if (swipingBack) { sw = null; return; }   // 返回途中の cancel は回弹しない（収起→弾回の競態防止）
   if (sw && sw.dragging) resetAppDrag();
+  else if (sw && sw.followEl) snapStudyFollowBack(sw);
   else if (sw && sw.following) snapFollowBack(sw);
   sw = null;
 });
@@ -337,6 +356,11 @@ app.addEventListener('touchend', e => {
       return;
     }
   }
+  // 追従中だったら、戻る確定でない限りここで弾回（確定時は back() が現在位置から引き継ぐ）
+  const backCommit = dx > 0 && S.done && S.done.length && Date.now() - t <= 700
+    && Math.abs(dx) >= 60 && Math.abs(dx) >= Math.abs(dy) * 1.5
+    && !e.target.closest('button, a, summary, details, input, textarea, select');
+  if (swRef.followEl && !backCommit) snapStudyFollowBack(swRef);
   if (Date.now() - t > 700) return;
   if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
   if (e.target.closest('button, a, summary, details, input, textarea, select')) return;
@@ -438,6 +462,16 @@ function resetAppDrag() {
   clearDragStyles();
   app.style.background = bg;   // 回弹动画期间保持上层不透明（动画结束再清），否则下层主页会从上层透出来
   setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; undragSubScroll(); hideHomeBehind(); clearDragCover(); } }, animMs(300));
+}
+/* 学習カード追従の弾回：松手で未満なら元の位置へ弹簧で戻す（確定時は back() が transform を引き継いで続行） */
+function snapStudyFollowBack(touch) {
+  const el = touch && touch.followEl;
+  if (!el) return;
+  el.style.transition = 'transform .28s var(--ease-overshoot), opacity .28s var(--ease-out)';
+  void el.offsetWidth;
+  el.style.transform = '';
+  el.style.opacity = '';
+  setTimeout(() => { if (!sw || sw.followEl !== el) el.style.transition = ''; }, animMs(310));
 }
 function snapFollowBack(touch) {
   // 分页条回弹（过冲）＋着色退回原ボタン；端では目標が無くても着色だけ戻す

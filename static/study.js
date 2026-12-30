@@ -236,15 +236,40 @@ async function rate(rating) {
 /* 前の語に戻る＝進度を巻き戻す。サーバで直前の評定を取り消してから、その語を当前カードとして出し直す。
    取り消しに失敗したら本地の進度は変えない。 */
 async function back() {
-  if (S.rating || S.undoing || S.cardAnim) return;
+  /* 右滑りはドラッグ中から指に追従している（gestures.js）：松手/タップ直後からその位置で退場を並行開始し、
+     api 待ちの間に滑り切らせる。失敗時は弹簧で元の位置へ戻す。 */
+  const el = $('#scroller') || $('.done-main');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const restore = () => {
+    if (!el) return;
+    el.style.transition = 'transform .3s var(--ease-overshoot), opacity .3s var(--ease-out)';
+    void el.offsetWidth;
+    el.style.transform = '';
+    el.style.opacity = '';
+    setTimeout(() => { el.style.transition = ''; }, animMs(330));
+  };
+  if (S.rating || S.undoing || S.cardAnim) { restore(); return; }
   if (!['study', 'done'].includes(S.view)) return;
   const entry = S.done[S.done.length - 1];
-  if (!entry) return;
+  if (!entry) { restore(); return; }
+  let fromX = 0;
+  const tSlide = performance.now();
+  if (el && !reduced) {
+    const m = /translate3d\((-?\d+)px/.exec(el.style.transform || '');
+    fromX = m ? Math.max(0, +m[1]) : 0;
+    S.cardAnim = true;
+    el.style.transition = 'transform .2s var(--ease-in), opacity .2s var(--ease-in)';
+    void el.offsetWidth;
+    el.style.transform = `translate3d(${fromX + 180}px,0,0)`;
+    el.style.opacity = '0.4';
+  }
   S.undoing = true;
   try {
     await api('/api/undo-review', {method: 'POST', body: {identifier: entry.card.identifier}});
   } catch (e) {
     S.undoing = false;
+    S.cardAnim = false;
+    restore();
     return toast('巻き戻しに失敗：' + e.message);
   }
   S.undoing = false;
@@ -253,7 +278,10 @@ async function back() {
   if (S.i < 0) S.i = S.done.length;
   S.revIdx = S.done.length;
   S.savedLayer = 0;
-  await exitQuestion(-1);
+  if (el && !reduced) {
+    const remain = animMs(210) - (performance.now() - tSlide);
+    if (remain > 0) await new Promise(res => setTimeout(res, remain));
+  } else await exitQuestion(-1);
   if (!['study', 'done'].includes(S.view)) { S.cardAnim = false; return; }   // 退場中に離脱したら描き戻さない
   renderCard(false, false, -1);
 }
