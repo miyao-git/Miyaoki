@@ -26,6 +26,41 @@ const wordRowHTML = it => `
 const wordPageHTML = (items, total) => `
     <div class="list">${items.map(wordRowHTML).join('') || '<div class="empty-state">該当なし</div>'}</div>`;
 
+/* 検索結果の FLIP：前の一覧での行位置（data-id→画面top）を覚え、新一覧で同idの行を旧位置から
+   transform で戻す。新規行は淡入＋短い上浮を順に遅延。筛选落地（preset）・追い読み込み・reduced-motion では行わない。 */
+function flipRowsIn(fromMap) {
+  const rows = [...document.querySelectorAll('#pager-cur .wl')];
+  let fresh = 0;
+  rows.forEach(row => {
+    const rect = row.getBoundingClientRect();
+    const oldTop = fromMap.get(row.dataset.id);
+    const dy = oldTop != null ? oldTop - rect.top : 0;
+    if (oldTop != null && Math.abs(dy) > 4 && Math.abs(dy) < innerHeight * 1.6) {
+      row.style.transform = `translateY(${dy}px)`;
+      row.style.transition = 'none';
+      void row.offsetWidth;
+      requestAnimationFrame(() => {
+        row.style.transition = 'transform .3s var(--ease-in-out)';
+        row.style.transform = '';
+      });
+      setTimeout(() => { row.style.transition = ''; }, animMs(340));
+      return;
+    }
+    row.style.opacity = '0';
+    row.style.transform = 'translateY(8px)';
+    row.style.transition = 'none';
+    void row.offsetWidth;
+    const delay = Math.min(fresh * 25, 300);
+    fresh++;
+    requestAnimationFrame(() => {
+      row.style.transition = `opacity .25s var(--ease-out) ${delay}ms, transform .25s var(--ease-out) ${delay}ms`;
+      row.style.opacity = '';
+      row.style.transform = '';
+    });
+    setTimeout(() => { row.style.transition = ''; }, animMs(600 + delay));
+  });
+}
+
 async function viewWords(append, preset) {
   const prevTabScroll = $('.filter-tabs.has-ind')?.scrollLeft || 0;   // 重绘で新 DOM の scrollLeft が 0 に戻るのを防ぐ
   const prevSubScroll = $('.subscroll')?.scrollTop || 0;
@@ -40,6 +75,9 @@ async function viewWords(append, preset) {
   if (!append && S.view !== 'words') return;   // 初回加载中に戻った場合は描き直さない（追加読み込みは現ビュー前提）
   S.witems = append ? S.witems.concat(r.items) : r.items;
   S.wRenderedKind = S.wkind;
+  const flipFrom = (!append && !preset && keepFocus && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    ? new Map([...app.querySelectorAll('#pager-cur .wl')].map(row => [row.dataset.id, row.getBoundingClientRect().top]))
+    : null;   // 検索再描画の直前位置（筛选落地・追加読込では撮らない＝二重アニメにしない）
   setMode(false, true);
   app.innerHTML = `
     <div class="wl-fixed">${subTopbar('単語一覧')}
@@ -103,6 +141,7 @@ async function viewWords(append, preset) {
     if (br.right > tr.right - 14) tabs.scrollLeft += br.right - tr.right + 14;
     else if (br.left < tr.left + 14) tabs.scrollLeft -= tr.left + 14 - br.left;
   }
+  if (flipFrom && flipFrom.size) flipRowsIn(flipFrom);   // 位置復元後に実測して補間する
   playEnter('fwd');
 }
 
