@@ -64,7 +64,7 @@ async function viewPending(kind, append, preset) {
     </div></div>
     ${S.pendItems.length < r.total ? '<div id="pend-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}</div>`;
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
-  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => { S.switchSnap = pagerSwitchSnap(); return viewPending(b.dataset.kind); }));
+  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = e => act(e.currentTarget, () => clickFilterSwitch(b.dataset.kind)));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => play(b.dataset.play, b));
   app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { if (S.swiped) return; openWord(b.dataset.open); });
   app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {

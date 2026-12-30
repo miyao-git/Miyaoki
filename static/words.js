@@ -56,7 +56,7 @@ async function viewWords(append, preset) {
     ${S.witems.length < r.total ? '<div id="wl-sentinel" class="pageload" style="padding:16px 0"><i class="spin"></i></div>' : ''}</div>`;
 
   app.querySelector('[data-go]').onclick = () => { if (S.swiped) return; viewHome(); };
-  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.switchSnap = pagerSwitchSnap(); S.wkind = b.dataset.kind; viewWords(); });
+  app.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => clickFilterSwitch(b.dataset.kind));
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.play, b); });
   app.querySelectorAll('.wl').forEach(row => row.onclick = () => { if (S.swiped) return; openWord(row.dataset.id); });
   // 渐进式加载：sentinel 接近视口时自动拉下一页（rootMargin 提前量让加载在滚到前完成，不出按钮）

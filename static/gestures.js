@@ -146,10 +146,10 @@ function syncPeekY() {
   const pager = $('.pager');
   if (pager) { pager.style.marginTop = ext ? `-${ext}px` : ''; pager.style.paddingTop = ext ? `${ext}px` : ''; }
 }
-function startPeekPrefetch() {
+function startPeekPrefetch(kindOverride) {
   const touch = sw;
   const step = touch.dx < 0 ? 1 : -1;
-  const target = filterTarget(step);
+  const target = kindOverride || filterTarget(step);   // 点击切换可跨多タブ：隣接でなく指定 kind を直接取る
   touch.peekKind = target; touch.peekData = null;
   const peek = $('#pager-peek'); if (peek) { peek.hidden = true; peek.style.transform = ''; }
   resetPagerClip();
@@ -200,6 +200,28 @@ async function finishFilterSwipe(next, step, touch, p0) {
   if (S.view === 'words') { S.wkind = next; await viewWords(false, data); }
   else await viewPending(next, false, data);
   document.body.classList.remove('swiping');
+}
+/* タブ點擊切替：横滑りと同じ finishFilterSwipe に載せる（strip 滑入＋着色 tween＋双時計を共用、
+   曲線や「着色後に再描画」の順序を第二の実装にしない）。合成 touch を差し込み起手スナップショットと
+   peek 先行取得まで横滑り経路に揃え、p0=0 から仕上げる。連打は filterSwitching で受ける。 */
+let filterSwitching = false;
+function clickFilterSwitch(next) {
+  const cur = S.view === 'words' ? S.wkind : S.pendingKind;
+  if (!next || next === cur || filterSwitching) return Promise.resolve();
+  const order = filterOrder();
+  const step = order.indexOf(next) > order.indexOf(cur) ? 1 : -1;
+  const snap = pagerSwitchSnap();
+  filterSwitching = true;
+  sw = { dx: step > 0 ? -1 : 1, dy: 0, following: true, peekKind: null, peekData: null,
+         startKind: snap.fromKind, startY: snap.fromY, startHidden: snap.fromHidden };
+  document.body.classList.add('swiping');   // 着色 tween 中は背景ぼかしを止める（横滑りと同条件）
+  startPeekPrefetch(next);
+  const touch = sw;
+  return finishFilterSwipe(next, step, touch, 0).finally(() => {
+    filterSwitching = false;
+    if (sw === touch) sw = null;
+    document.body.classList.remove('swiping');
+  });
 }
 
 const SUB_VIEWS = ['pending', 'words', 'settings', 'activity'];
