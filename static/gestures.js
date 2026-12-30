@@ -68,21 +68,33 @@ function paintTabFills(p, curKind, tgtKind, step) {
   if (!tabFillCache || !tabFillCache.length || !document.contains(tabFillCache[0].b)) {
     tabFillCache = [...document.querySelectorAll('.filter-tabs.has-ind button[data-kind]')].map(b => ({ b, k: b.dataset.kind, f: b.querySelector('.ht-fill') }));
   }
+  /* 跨タブ點擊（1→3）では中間ボタンも塗りが通過する：総進捗 p を「何マス進んだか」q=p×距離 に写像し、
+     各ボタンは自分の窗口（入場→退出の2区間）でのみ fill を動かす。距離1では従来の二ボタン画法に一致する。
+     コンテンツ側は一步で目標ページへ滑るため、着色だけが中間を走る（落地はしない）。 */
+  const order = filterOrder();
+  const ci = order.indexOf(curKind), ti = order.indexOf(tgtKind);
+  const hasTgt = ti >= 0;
+  const dist = hasTgt ? Math.abs(ti - ci) : 1;
+  const q = Math.min(dist, Math.max(0, p * dist));
   for (const { b, k, f } of tabFillCache) {
-    if (k === curKind) {
+    const ki = order.indexOf(k);
+    const i = ki >= 0 && ci >= 0 ? (ki - ci) * step : -1;   // 行く方向を正としたボタン位置（現在地0・目標dist）
+    if (i === 0) {
       b.style.background = baseBg;   // 浅い底色に戻し、その上に強い色の fill を残す（退色が見える）
       if (f) {
         f.style.background = fillBg;
-        f.style.transform = `translateX(${-dir * p * 100}%)`;
+        f.style.transform = `translateX(${-dir * q * 100}%)`;
       }
-      b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 78%, var(--fg))';
-    } else if (k === tgtKind) {
+      b.style.color = q < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 78%, var(--fg))';
+    } else if (hasTgt && i > 0 && i <= dist) {
+      const s = q - (i - 1);   // このボタンの窗口：0→1 入場、1→2 退出
+      if (s <= 0 || s >= 2) { if (f) { f.style.transform = ''; f.style.background = ''; } b.style.color = ''; continue; }
       b.style.background = baseBg;
       if (f) {
         f.style.background = fillBg;
-        f.style.transform = `translateX(${dir * (1 - p) * 100}%)`;
+        f.style.transform = `translateX(${s < 1 ? dir * (1 - s) * 100 : -dir * (s - 1) * 100}%)`;
       }
-      b.style.color = p < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
+      b.style.color = (s < 1 ? s : 2 - s) < 0.5 ? '' : 'color-mix(in srgb, var(--wc, var(--accent)) 90%, var(--fg))';
     } else if (f) { f.style.transform = ''; f.style.background = ''; b.style.color = ''; }
   }
 }
@@ -177,7 +189,7 @@ function startPeekPrefetch(kindOverride) {
 }
 async function finishFilterSwipe(next, step, touch, p0, durMs = 405) {
   // 松手即开始收尾：着色 tween 与纸片滑出立刻启动，邻页数据并行等待（不等数据再动，避免中途冻结后又播一次）
-  // durMs 只在點擊跨タブ連鎖时縮める：strip .38s／tween 380／待ち 405 の相对関係（差25ms）は保ったまま三点同率で縮める
+  // durMs は将来の調整点として残置（既定 405：strip .38s／tween 380／待ち 405 の相对関係）
   if (S.view !== 'words' && S.view !== 'pending') return;
   const curKind = S.view === 'words' ? S.wkind : S.pendingKind;
   const t0 = performance.now();
@@ -206,35 +218,25 @@ async function finishFilterSwipe(next, step, touch, p0, durMs = 405) {
 /* タブ點擊切替：横滑りと同じ finishFilterSwipe に載せる（strip 滑入＋着色 tween＋双時計を共用、
    曲線や「着色後に再描画」の順序を第二の実装にしない）。合成 touch を差し込み起手スナップショットと
    peek 先行取得まで横滑り経路に揃え、p0=0 から仕上げる。連打は filterSwitching で受ける。
-   跨タブ移動は一歩で飛ばさず順序に沿って一格ずつ連鎖させる（1→3 なら、着色もページも 2 を経る）。
-   連鎖時は総量 ~760ms に収まるよう一歩の durMs を等比縮小する（下限 180ms、1歩なら従来通り 405ms）。 */
+   コンテンツは一步で目標ページへ滑り、跨タブ時の着色だけ paintTabFills の仮想進捗で中間ボタンを走る。 */
 let filterSwitching = false;
-async function clickFilterSwitch(next) {
+function clickFilterSwitch(next) {
   const cur = S.view === 'words' ? S.wkind : S.pendingKind;
-  if (!next || next === cur || filterSwitching) return;
+  if (!next || next === cur || filterSwitching) return Promise.resolve();
   const order = filterOrder();
-  const from = order.indexOf(cur), to = order.indexOf(next);
-  if (from < 0 || to < 0) return;
-  const step = to > from ? 1 : -1;
-  const path = [];
-  for (let i = from + step; step > 0 ? i <= to : i >= to; i += step) path.push(order[i]);
-  const perStep = Math.min(405, Math.max(180, Math.round(760 / path.length)));
-  filterSwitching = true;
-  try {
-    for (const t of path) await clickFilterStep(t, step, perStep);
-  } finally {
-    filterSwitching = false;
-    document.body.classList.remove('swiping');
-  }
-}
-function clickFilterStep(next, step, durMs) {
+  const step = order.indexOf(next) > order.indexOf(cur) ? 1 : -1;
   const snap = pagerSwitchSnap();
+  filterSwitching = true;
   sw = { dx: step > 0 ? -1 : 1, dy: 0, following: true, peekKind: null, peekData: null,
          startKind: snap.fromKind, startY: snap.fromY, startHidden: snap.fromHidden };
   document.body.classList.add('swiping');   // 着色 tween 中は背景ぼかしを止める（横滑りと同条件）
   startPeekPrefetch(next);
   const touch = sw;
-  return finishFilterSwipe(next, step, touch, 0, durMs).finally(() => { if (sw === touch) sw = null; });
+  return finishFilterSwipe(next, step, touch, 0).finally(() => {
+    filterSwitching = false;
+    if (sw === touch) sw = null;
+    document.body.classList.remove('swiping');
+  });
 }
 
 const SUB_VIEWS = ['pending', 'words', 'settings', 'activity'];
