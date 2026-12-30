@@ -98,16 +98,17 @@ function bindCard(c) {
   };
 }
 
-function renderCard(resume, refresh) {
+function renderCard(resume, refresh, enterDir = 0) {
   S.view = 'study';
   setMode(true);
   const c = S.cards[S.i];
+  const pct = Math.round((S.i / S.cards.length) * 100);
   const layers = layersOf(c);
   const keepTop = refresh && $('#scroller') ? $('#scroller').scrollTop : 0;
   S.layer = refresh ? Math.min(S.layer, layers.length) : (resume ? (S.savedLayer || 0) : 0);
   if (!resume && !refresh) S.t0 = Date.now();
   app.innerHTML = `
-    ${topbarHTML(c, S.i, S.cards.length, Math.round((S.i / S.cards.length) * 100), MODE_LABEL[c.mode] || c.mode)}
+    ${topbarHTML(c, S.i, S.cards.length, pct, MODE_LABEL[c.mode] || c.mode)}
     <div class="scroller" id="scroller">
       <div class="question card">${questionHTML(c)}</div>
       ${layers.slice(0, S.layer).map(l => layerHTML(c, l.key)).join('')}
@@ -135,6 +136,23 @@ function renderCard(resume, refresh) {
       if (c.mode === 'audio' && c.audio) play('/' + c.audio, sc.querySelector('.big.audio'));
     }
   }
+  /* 入場アニメーションは問題カードと進捗バーだけ（底欄・揭示層には掛けない）。
+     enterDir: 1=次のカードへ（右から）/ -1=前の語へ戻る（左から）/ 2=ホームから新規セット（page は viewFwd、カードは遅れて落着く）。
+     resume/refresh は 0 で無アニメ。旧カードの退場は呼び出し側の exitQuestion が先に済ませる。 */
+  if (enterDir && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const q = $('.question');
+    if (q) q.classList.add(enterDir === 2 ? 'card-in-first' : enterDir < 0 ? 'card-in-back' : 'card-in-fwd');
+    const bar = $('.progress i');
+    if (bar && pct > 0 && S._lastPct != null) {
+      bar.style.transformOrigin = 'left center';
+      bar.style.transform = `scaleX(${S._lastPct / pct})`;
+      bar.style.transition = 'transform .3s var(--ease-in-out)';
+      requestAnimationFrame(() => { bar.style.transform = 'scaleX(1)'; });
+      setTimeout(() => { bar.style.transition = ''; bar.style.transform = ''; }, animMs(330));
+    }
+  }
+  S._lastPct = pct;
+  S.cardAnim = false;   // 退場ロックはここで解く（描画完了＝入力再開）
   saveSession();
 }
 
@@ -151,7 +169,7 @@ async function refreshCard() {
 
 /* 層は足すだけ。全部描き直すと、既に出た層まで fade が再生されてチラつく。 */
 function nextLayer() {
-  if (S.view !== 'study') return;
+  if (S.view !== 'study' || S.cardAnim) return;   // カード退場中は揭示も受けない
   const c = S.cards[S.i];
   const layers = layersOf(c);
   if (S.layer >= layers.length) return;
@@ -172,16 +190,31 @@ function nextLayer() {
   saveSession();
 }
 
+/* カード内容の退場（問題＋揭示層を一括）: .15s ease-in で行く方向へ滑って消える。
+   完了画面へ進むときは使わない（最後のカードが残る既存挙動を変えない）。退場中は cardAnim で入力を受ける。 */
+async function exitQuestion(dir) {
+  const el = $('#scroller') || $('.question');
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  S.cardAnim = true;
+  el.style.transition = 'opacity .15s var(--ease-in), transform .15s var(--ease-in)';
+  void el.offsetWidth;
+  el.style.opacity = '0';
+  el.style.transform = `translateX(${-dir * 28}px)`;
+  await new Promise(res => setTimeout(res, animMs(160)));
+}
+
 /* 次のカードへ進む。操作中にアーカイブして飛ばしたカードは除く */
-function nextCard() {
+async function nextCard() {
   while (S.i < S.cards.length && S.skipped.has(S.i)) S.i++;
   if (S.i >= S.cards.length) { viewDone(); return false; }
-  renderCard();
+  await exitQuestion(1);
+  if (S.view !== 'study') { S.cardAnim = false; return false; }   // 退場中にホームへ戻られたら描き戻さない
+  renderCard(false, false, 1);
   return true;
 }
 
 async function rate(rating) {
-  if (S.rating) return;   // 请求还没回来就不再记第二次
+  if (S.rating || S.cardAnim) return;   // 请求还没回来就不再记第二次（退場中も受けない）
   const c = S.cards[S.i];
   S.rating = true;
   try {
@@ -197,13 +230,13 @@ async function rate(rating) {
   S.done.push({ card: c, rating });
   S.revIdx = S.done.length;
   S.i++;
-  if (nextCard() && S.done.length === 1) toast('右スワイプで前の語に戻れます');
+  if (await nextCard() && S.done.length === 1) toast('右スワイプで前の語に戻れます');
 }
 
 /* 前の語に戻る＝進度を巻き戻す。サーバで直前の評定を取り消してから、その語を当前カードとして出し直す。
    取り消しに失敗したら本地の進度は変えない。 */
 async function back() {
-  if (S.rating || S.undoing) return;
+  if (S.rating || S.undoing || S.cardAnim) return;
   if (!['study', 'done'].includes(S.view)) return;
   const entry = S.done[S.done.length - 1];
   if (!entry) return;
@@ -220,7 +253,9 @@ async function back() {
   if (S.i < 0) S.i = S.done.length;
   S.revIdx = S.done.length;
   S.savedLayer = 0;
-  renderCard();
+  await exitQuestion(-1);
+  if (!['study', 'done'].includes(S.view)) { S.cardAnim = false; return; }   // 退場中に離脱したら描き戻さない
+  renderCard(false, false, -1);
 }
 
 function chatHeaderHTML(c, withArchive) {
@@ -266,7 +301,7 @@ function openMore(c) {
       if (S.view === 'study') {   // 復習には数えずに次の語へ（巻き戻しでもこのカードは飛ばす）
         S.skipped.add(S.i);
         S.i++;
-        nextCard();
+        await nextCard();
       }
     });
   };

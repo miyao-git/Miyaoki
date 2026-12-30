@@ -180,6 +180,7 @@ button:disabled { opacity: .5; }
 @media (prefers-reduced-motion: reduce) {
   #app.view-fwd, #app.view-back { animation: none; }
   .done-main, .content-in .subscroll { animation: none; }
+  .question.card-in-fwd, .question.card-in-back, .question.card-in-first { animation: none; }
   .sheet, .sheet > div { animation: none; }
   button, .btn { transition: none; }
 }
@@ -422,6 +423,13 @@ a { color: var(--accent); }
 
 /* 卡片内容 */
 .question { text-align: center; padding: 24px 8px 20px; }
+/* カード推進の入場（次は右から・戻るは左から・初回は落着きのみ）。揭示層・底欄には掛けない */
+.question.card-in-fwd { animation: cardInFwd .28s var(--ease-out-strong); }
+.question.card-in-back { animation: cardInBack .28s var(--ease-out-strong); }
+.question.card-in-first { animation: cardInFirst .3s var(--ease-out-strong) .06s backwards; }
+@keyframes cardInFwd { from { opacity: 0; transform: translateX(36px) scale(.985); } }
+@keyframes cardInBack { from { opacity: 0; transform: translateX(-36px) scale(.985); } }
+@keyframes cardInFirst { from { opacity: 0; transform: translateY(10px) scale(.96); } }
 .question .big { font-size: 44px; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; }
 .question .big.audio { line-height: 1; }
 button.big.audio { font: inherit; color: inherit; background: none; border: 0; padding: 16px; margin: -16px; cursor: pointer; }   /* 听解题大图标本身即重播按钮：负边距扩命中区到约76px不移位，防误点到下层卡片推进 */

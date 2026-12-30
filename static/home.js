@@ -310,7 +310,10 @@ async function startSession() {
   S.revIdx = 0;
   S.savedLayer = 0;
   S.dueLeft = r.due_left;
-  renderCard();
+  S._lastPct = null;   // 進捗バーは旧組の残量を持ち越さない
+  enterFwd = true;
+  renderCard(false, false, 2);
+  playEnter('fwd');   // ホーム→学習の入場（カード側は card-in-first が遅れて落着く）
 }
 
 function go(view) {
