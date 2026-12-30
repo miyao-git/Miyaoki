@@ -109,7 +109,7 @@ function bindMiniBar(scroller, layerEl, barEl, line) {
     ticking = false;
     const sRect = scroller.getBoundingClientRect();
     const natTop = sRect.top + cTop - scroller.scrollTop;
-    let p = (sRect.top + line - natTop) / 90;
+    let p = (sRect.top + line + 56 - natTop) / 90;   // 窗口整体上移56px：大标题到顶前就開始收起、到顶前に落着く（静止時はまだ範囲外で p=0）
     p = Math.min(1, Math.max(0, p));
     barEl.style.setProperty('--mini-p', p.toFixed(3));
     titleEl.style.opacity = Math.min(1, Math.max(0, (p - .55) / .45)).toFixed(3);
