@@ -106,18 +106,20 @@ async function viewWords(append, preset) {
   playEnter('fwd');
 }
 
-async function openWord(identifier) {
-  // 先把弹层打开转圈，请求回来再填内容（公网 500ms 延迟下不用干等）
-  const el = sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
+async function openWord(identifier, existingSheet) {
+  // 先把弹层打开转圈，请求回来再填内容（公网 500ms 延迟下不用干等）。
+  // existingSheet: 查词结果弹层就地换内容（关掉再开一个会闪底、行与标题断裂）；失败时保留原结果不关层。
+  const el = existingSheet || sheet('<div class="pageload" style="padding:30px 0"><i class="spin"></i></div>');
   let c;
   try {
     c = await api('/api/word/' + encodeURIComponent(identifier));
   } catch (e) {
-    el.remove();
+    if (!existingSheet) el.remove();
     return toast('読み込みに失敗：' + e.message);
   }
   const paint = fadeIn => {
     const card = el.firstElementChild;
+    if (existingSheet) card.scrollTop = 0;   // 就地换内容时回到详情顶部（结果列表的滚动位置不带过来）
     if (fadeIn) {   // 首填淡入＋长高：先瞬时隐藏整卡并锁住转圈卡高度，换内容后以 .26s 长到实际高度并淡入，顶边平滑上移而非瞬间跳变（同任务内设0再恢复会被合并，必须重排隔开）
       card.style.transition = 'none';
       card.style.opacity = '0';

@@ -41,6 +41,15 @@ async function openLookup(run, cands, mention, segCtx) {
     el.remove();
     return toast('検索に失敗：' + err.message);
   }
+  // 結果も単語詳細と同じ「高さ锁定＋淡入」で着地させる（spinner 卡との境目をなくす）
+  const cardL = el.firstElementChild;
+  if (cardL.style) {   // テストの假DOMには style が無いものがあるため存在チェックしてから触る
+    cardL.style.transition = 'none';
+    cardL.style.opacity = '0';
+    cardL.style.height = cardL.offsetHeight + 'px';
+    cardL.style.overflow = 'hidden';
+    void cardL.offsetWidth;
+  }
   el.firstElementChild.innerHTML = `
     <div class="row" style="margin-bottom:8px">
       <h2 class="grow sheet-title" style="margin:0">「${esc(run)}」</h2>
@@ -63,7 +72,7 @@ async function openLookup(run, cands, mention, segCtx) {
       ${items.length ? '' : '<button class="small grow primary" id="lk-add">単語帳に追加</button>'}
     </div>
     ${items.length ? '' : '<div class="dim small" style="margin-top:8px">追加すると、次回の取り込みで読み・意味・例文が補われます。</div>'}`;
-  el.querySelectorAll('.wl').forEach(row => row.onclick = () => { el.remove(true); openWord(row.dataset.id); });
+  el.querySelectorAll('.wl').forEach(row => row.onclick = () => openWord(row.dataset.id, el));   // 同じ弹层の中で詳細に差し替える（閉じて開き直さない）
   const addBtn = $('#lk-add', el);
   if (addBtn) addBtn.onclick = e => act(e.currentTarget, async () => {
     try {
@@ -74,6 +83,13 @@ async function openLookup(run, cands, mention, segCtx) {
       toast('追加に失敗：' + err.message);
     }
   });
+  if (cardL.style) {
+    const maxHL = parseFloat(getComputedStyle(cardL).maxHeight) || Infinity;
+    const targetHL = Math.min(cardL.scrollHeight, maxHL);
+    cardL.style.transition = 'height .34s var(--ease-out), opacity .24s var(--ease-out)';
+    requestAnimationFrame(() => { cardL.style.height = targetHL + 'px'; cardL.style.opacity = '1'; });
+    setTimeout(() => { cardL.style.transition = ''; cardL.style.opacity = ''; cardL.style.height = ''; cardL.style.overflow = ''; }, animMs(380));
+  }
 }
 
 function segmentAt(text, offset) {
