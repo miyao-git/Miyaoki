@@ -81,18 +81,11 @@ function topbarHTML(c, idx, total, pct, modeLabel) {
     </div>`;
 }
 
-function makeStudyMiniBar(c) {
-  const bar = document.createElement('div');
-  bar.className = 'mini-bar mini-study';
-  bar.innerHTML = `<span class="mini-title">${esc(c.headline || c.primary_form || '')}</span>`;
-  return bar;
-}
-
 /* 迷你标题栏的滚动联动：表記层 .wordline 随滚动进度缩放/位移/淡出，落点由迷你标题接管（扁平一行、现行展示格式）。
    位置一律用 offset 链算出的内容坐标（当前 transform 不污染量测）；只改 transform/opacity，无浮层克隆。 */
 function bindMiniBar(scroller, layerEl, barEl, line) {
   const wordline = layerEl.querySelector('.wordline');
-  const titleEl = barEl.querySelector('.mini-title') || barEl.querySelector('.sheet-title');
+  const titleEl = barEl.querySelector('.sheet-title');   // 迷你栏只在详情弹层用（背词页表記层不挂，见 nextLayer）
   if (!wordline || !titleEl) return;
   const chatBtn = barEl.querySelector('#w-ask') || barEl.querySelector('.chat-icon');
   if (scroller._miniUpdate) scroller.removeEventListener('scroll', scroller._miniUpdate);
@@ -193,8 +186,6 @@ function renderCard(resume, refresh, enterDir = 0) {
       if (c.mode === 'audio' && c.audio) play('/' + c.audio, sc.querySelector('.big.audio'));
     }
   }
-  const wl0 = app.querySelector('#scroller .card.layer');   // 续学/AI刷新で最初から表記層が出ている場合も迷你栏を結ぶ
-  if (wl0 && S.layer >= 1) { const bar = makeStudyMiniBar(c); wl0.prepend(bar); bindMiniBar(sc, wl0, bar, 54); }
   /* 入場アニメーションは問題カードと進捗バーだけ（底欄・揭示層には掛けない）。
      enterDir: 1=次のカードへ（右から）/ -1=前の語へ戻る（左から）/ 2=ホームから新規セット（page は viewFwd、カードは遅れて落着く）。
      resume/refresh は 0 で無アニメ。旧カードの退場は呼び出し側の exitQuestion が先に済ませる。 */
@@ -242,7 +233,6 @@ function nextLayer() {
       e.stopPropagation(); play(b.dataset.play, b);
     });
     el.scrollIntoView({ block: 'nearest' });
-    if (key === 'word') { const bar = makeStudyMiniBar(c); el.prepend(bar); bindMiniBar(sc, el, bar, 54); }   // 背詞頁の迷你标题栏（學習頁顶栏の下に固定）
   }
   if (key === 'word') playSequence(wordAudioSeq(c), [...el.querySelectorAll('[data-play]')]);
   if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio), [...el.querySelectorAll('[data-play]')]);
@@ -370,7 +360,6 @@ function openMore(c) {
 async function viewDone() {
   localStorage.removeItem(SESSION_KEY);
   S.view = 'done';
-  setMode(false);
   S.rating = true;   // 取得中は最後のカードが残る：再評定を止める（nextLayer は S.view で止まる）
   const news = S.cards.filter(c => c.is_new).length;
   // 当日完了かどうかで主ボタンを切り替える：未完了なら「もう1セット」、完了なら「ホーム」。
@@ -383,6 +372,7 @@ async function viewDone() {
   } catch {}
   S.rating = false;
   if (S.view !== 'done') return;   // 取得中に離脱したら描き直さない
+  setMode(false);   // 外殻は描画の瞬間に拆く：先に拆くと接口の間学习页塌成半屏闪一下（与 viewHome 同款）
   const restLine = cleared ? '' : rest > 0
     ? `<div class="dim small done-rest">残り ${rest} 枚が復習待ち</div>`
     : newLeft > 0 ? `<div class="dim small done-rest">新規の残り ${newLeft} 枚</div>` : '';
