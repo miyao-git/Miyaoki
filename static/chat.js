@@ -10,8 +10,8 @@ function askChatHTML() {
         <p>意味の違い、使い方、覚え方はもちろん、<br>内容の修正もここから指示できます。</p>
         <div class="ask-suggestions">
           <button type="button" data-prompt="この単語の意味のニュアンスを教えてください。">意味のニュアンス</button>
-          <button type="button" data-prompt="この単語を使った自然な例文をいくつか作ってください。">例文を作って</button>
           <button type="button" data-prompt="この単語の覚え方を教えてください。">覚え方を教えて</button>
+          <button type="button" data-prompt="この単語の例文を解説してください。">例文を解説して</button>
         </div>
       </div>
       <div class="ask-log" id="ask-log" hidden></div>
@@ -387,11 +387,8 @@ function wireAsk(el, c, onChanged) {
   };
   askIn.addEventListener('input', () => { syncSend(); fitAskIn(); });
   fitAskIn();
-  empty.querySelectorAll('[data-prompt]').forEach(btn => btn.onclick = () => {
-    askIn.value = btn.dataset.prompt;
-    syncSend(); fitAskIn();
-    focusInput();
-  });
+  // ショートカットは入力欄を経由せずその場で送信（下書きがあっても上書きしない。忙碌態は付けない：空状態は送信後に隠れる）
+  empty.querySelectorAll('[data-prompt]').forEach(btn => btn.onclick = () => send(btn.dataset.prompt));
   $('#ask-send', el).onclick = e => act(e.currentTarget, async () => {
     const t = askIn.value.trim();
     if (!t || sending) return;
