@@ -235,6 +235,11 @@ button.busy::after {
 /* 上色胶囊：与按钮同尺寸的胶囊，按进度 translateX 平移被按钮 overflow:hidden 裁剪，裁剩即两胶囊交集（着色区域） */
 .ht-fill { position: absolute; inset: 0; border-radius: 999px; z-index: 0; }
 .ht-label { position: relative; z-index: 1; }
+/* busy の行内转圈でチップが広がると後続チップと fill 胶囊（ボタン寸法が前提）の位置がずれるため、
+   评分ボタンと同じく文字を transparent で残し转圈を絶対配置で置き換える（z-index は label の上） */
+.filter-tabs.has-ind button.busy { color: transparent; }
+.filter-tabs.has-ind button.busy::after { position: absolute; inset: 0; margin: auto; z-index: 2; color: var(--dim); }
+.filter-tabs.has-ind button.busy.on::after { color: var(--accent); }
 /* 一覧の分页：当前页と邻页を横に並べて跟手させる外枠 */
 .pager { position: relative; overflow: hidden; }
 #app.subshell .pager { margin-inline: -20px; }   /* 分页の裁剪を画面縁まで広げる（内側の余白はページ側へ） */
@@ -865,6 +870,12 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 @keyframes savebarIn { from { opacity: 0; transform: translateY(8px); } }
 .s-save-count { flex: 1; text-align: center; color: var(--dim); font-size: 12.5px; }
 .s-savebtn { height: 38px; min-height: 38px; padding: 0 18px; border-radius: 999px; border: 0; background: var(--accent); color: var(--bg); font-size: 15px; font-weight: 600; flex: none; }
+/* hug 幅のボタンは busy の行内转圈で広がり隣の要素（select・件数表示）が挤むため、
+   评分ボタン・筛选チップと同じく文字を transparent で残し转圈を絶対配置で置き換える */
+#s-llm-refresh.busy, .s-savebtn.busy, #s-notify-test.busy { position: relative; color: transparent; }
+#s-llm-refresh.busy::after { position: absolute; inset: 0; margin: auto; color: var(--accent); }
+.s-savebtn.busy::after { position: absolute; inset: 0; margin: auto; color: var(--bg); }
+#s-notify-test.busy::after { position: absolute; inset: 0; margin: auto; color: var(--fg); }
 .set-textbtn.cancel { color: var(--dim); font-weight: 400; padding: 0 8px 0 0; }
 .s-savebar .set-textbtn { height: 38px; min-height: 38px; }   /* 保存バー内の取消はボタンと同高（ctlwrap 内の stretch とは別扱い） */
 @media (prefers-reduced-motion: reduce) { .s-savebar.on { animation: none; } }
