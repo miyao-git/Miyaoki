@@ -413,7 +413,12 @@ a { color: var(--accent); }
 .bottombar button, .bottombar .btn, .bottombar a { pointer-events: auto; }
 .hint { text-align: center; color: var(--dim); font-size: 13px; padding: 2px 0 8px; min-height: 20px; }
 .rates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.rates button { padding: 14px 2px; font-size: 15px; font-weight: 600; border-radius: 14px; }
+.rates button { position: relative; padding: 14px 2px; font-size: 15px; font-weight: 600; border-radius: 14px; }
+/* busy 時は转圈を文字の行内に足さず絶対配置で置き換える（画面上は转圈だけ、文字は transparent）：
+   インラインのままだと转圈が次行に回ってボタンが高くなる。文字を行ボックスに残すので高さも幅も不変、
+   转圈の色は元の文字色（currentColor が transparent になるため戻す） */
+.rates button.busy { color: transparent; }
+.rates button.busy::after { position: absolute; inset: 0; margin: auto; color: var(--fg); }
 /* 評価色は枠と薄い面で表す（完全な色枠より静かに、同色同士は判別できる濃さで） */
 .rates .r1 { border-color: color-mix(in srgb, var(--bad) 60%, var(--line)); background: color-mix(in srgb, var(--bad) 9%, var(--card)); }
 .rates .r2 { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); background: color-mix(in srgb, var(--warn) 9%, var(--card)); }
