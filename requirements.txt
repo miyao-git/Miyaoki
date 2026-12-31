@@ -10,3 +10,5 @@ fsrs==6.3.4
 pydantic==2.14.4
 sudachipy==0.7.0
 sudachidict-core==20261015
+# edge-tts：单词/例句音频（tools/build_audio_edge.py，构建链在 VPS 跑；AI 改读音后 ensure_audio 也靠它）
+edge-tts==7.4.2

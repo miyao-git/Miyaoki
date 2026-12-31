@@ -48,14 +48,17 @@ def collect(db, what, out_dir=AUDIO, only=None):
         ):
             # open_jtalk 读不对的词（只能喂假名 / fallback）直接用假名读音，避免换引擎后读错
             text = r["reading"] if r["tts_source"] in ("kana", "fallback") else (r["tts_text"] or r["primary_form"])
-            jobs.append(("words_edge", r["identifier"], text))
+            # 裸词不带句读时 edge-tts 会套疑问式升降调（峰在词中、词尾下坠），词的音调型被整个
+            # 抹掉（「ぬの」裸读听感就是错的）；带句号才按引用调收尾。实测 F0：傘①/雨①頭高、
+            # さくら/水/ぬの（平板）全部正确。edge-tts 对同文本输出确定，build 一次即缓存。
+            jobs.append(("words_edge", r["identifier"], text + "。"))
             # 异读音频（overrides.py 的约定路径 <id>.alt<N>.mp3）。merge_variants 并进来
             # 的异读带自己的文件路径且文件在——那种跳过，缺的才生成。文本就是异读假名。
             for i, a in enumerate(json.loads(r["alt_readings"] or "[]")):
                 p = a.get("audio")
                 if p and os.path.exists(os.path.join(out_dir, p[6:] if p.startswith("audio/") else p)):
                     continue
-                jobs.append(("words_edge", f"{r['identifier']}.alt{i}", a["r"]))
+                jobs.append(("words_edge", f"{r['identifier']}.alt{i}", a["r"] + "。"))
     if what in ("examples", "all"):
         seen = set()
         for ex, man in con.execute(
@@ -78,16 +81,23 @@ def collect(db, what, out_dir=AUDIO, only=None):
 
 
 async def synth(text, out, sem, delay, retries=3):
+    # 先写临时文件再原子替换：--force 原地重生成时，线上服务可能正在读同一路径，
+    # 直接覆写会让某次播放拿到写了一半的 mp3（无 Cache-Control，坏文件还会被浏览器缓存住）
+    tmp = out + ".tmp"
+    err = "生成结果过小或为空"
     async with sem:
         for attempt in range(retries):
             try:
-                await edge_tts.Communicate(text, VOICE).save(out)
-                if os.path.exists(out) and os.path.getsize(out) > 500:
+                await edge_tts.Communicate(text, VOICE).save(tmp)
+                if os.path.exists(tmp) and os.path.getsize(tmp) > 500:
+                    os.replace(tmp, out)
                     await asyncio.sleep(delay)
                     return True
             except Exception as e:  # 网络抖动 / 限流：退避后重试
                 err = repr(e)
             await asyncio.sleep(delay + 3 * (attempt + 1) ** 2)
+        if os.path.exists(tmp):
+            os.remove(tmp)
         print(f"  失败: {text[:24]!r} ({err})", flush=True)
         return False
 
@@ -101,6 +111,8 @@ async def main():
     ap.add_argument("--delay", type=float, default=0.25, help="每次请求后的间隔（秒）")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--only", default="", help="只处理这些 identifier（逗号分隔）")
+    ap.add_argument("--force", action="store_true",
+                    help="已存在的也重新生成（改合成文本规则后的一次性全量刷新，配 --what words 用）")
     args = ap.parse_args()
 
     only = [x for x in args.only.split(",") if x]
@@ -108,7 +120,7 @@ async def main():
     missing = []
     for sub, key, text in jobs:
         path = os.path.join(args.out_dir, sub, key + ".mp3")
-        if not os.path.exists(path):
+        if args.force or not os.path.exists(path):
             missing.append((path, text))
     todo = missing[: args.limit] if args.limit else missing
     for sub in ("words_edge", "examples_edge"):

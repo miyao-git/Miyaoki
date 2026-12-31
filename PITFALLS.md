@@ -200,3 +200,8 @@
   自身的 cmdline 就含子串，构建跑完也永远 `RUNNING`。模式加中括号防自匹配：
   `'[t]ools/(merge_pending|build_dict|build_examples|build_audio|build_db|merge_variants|build_audio_edge)\.py'`。
   判断完成看三样：修正版 pgrep、`/tmp/mk-build.log` 的 mtime 与链尾输出、进程表为空。
+- **edge-tts 单词必须带句号合成**：裸词会套疑问式升降调（峰在词中、词尾下坠），词的音调型被整个抹掉
+  （「ぬの」听感音调不对就是这个）；文本补「。」才按引用调收尾。同文本输出确定，实测 F0：
+  傘①/雨①頭高、さくら/水/ぬの平板均正确；中高型（如先生③）微软神经声库仍不保证。
+  改合成文本规则后原地全量刷新：`build_audio_edge.py --what words --force`（临时文件原子替换，
+  刷新期间旧音频照常播）；AI 改读音走 ensure_audio 同一脚本，无需另动。
