@@ -974,7 +974,8 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
   .sheet > div { border-radius: 28px 28px 0 0; corner-shape: squircle; }
   /* 圆形ボタンは squircle で方圓になるため明示的に round へ戻す（送信・設定・チャット系アイコン円） */
   .gear-btn, .chat-icon, .theme-sw, .wordplay-btn,
-  .layer button[data-play], .wl button[data-play], .item button[data-play] { corner-shape: round; }
+  .layer button[data-play], .wl button[data-play], .item button[data-play],
+  .filter-tabs button, .ask-suggestions button, .s-savebtn { corner-shape: round; }   /* pill ボタンも両端が方圓になるため round に戻す */
   .ask-send, .ai-launch-send { corner-shape: squircle; }   /* 送信ボタンは方圓連続曲率で統一（容器の角と同心に保つ） */
   .s-savebar { border-radius: 38px; corner-shape: squircle; }
 }
