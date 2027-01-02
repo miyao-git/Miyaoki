@@ -1,13 +1,13 @@
 ---
 name: monokakido-ui-design
-description: monokakido（Miyaoki）PWA 的页面视觉改版与评审工作流。用户要改首页或子页面布局、觉得页面不好看、调整间距/层级/卡片、评审截图、做改版对比稿时使用；涉及动画曲线时先按 ANIMATIONS.md。本 skill 只管流程与判据，具体数值以仓库 DESIGN.md / PITFALLS.md 为准，不在此复写。
+description: monokakido（Miyaoki）PWA 的页面设计、排版、控件与文案评审工作流。用户要改首页或子页面布局、觉得页面不好看、调整间距/层级/卡片、处理日文排版、表单/弹层/触控/焦点、按钮或错误文案、评审截图、做改版对比稿时使用；涉及动画曲线时先按 ANIMATIONS.md。本 skill 只管流程与判据，具体数值以仓库 DESIGN.md / PITFALLS.md 为准，不在此复写。
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   display_name: "Miyaoki 页面设计"
   display_name_en: "Monokakido UI Design"
-  description_zh: "先截图批判、静态稿对比、用户选定后才落代码；守住无框架、standalone 外壳与动效令牌约束。"
-  description_en: "Screenshot critique, static variants for comparison, implement only after the user picks a direction; respects the no-framework standalone shell and motion-token constraints."
+  description_zh: "先结构与真实交互评审、静态稿对比、用户选定后才落代码；整合日文排版、控件和文案检查，守住无框架、standalone 外壳与动效令牌约束。"
+  description_en: "Structure and interaction critique, static variants for comparison, implement only after the user picks a direction; includes Japanese typography, controls, and wording checks while respecting the no-framework standalone shell and motion tokens."
 ---
 
 # Miyaoki 页面设计
@@ -17,14 +17,21 @@ metadata:
 - `AGENTS.md`（工程规则与关键设计决定）、`DESIGN.md`（视觉与组件规范，数值源头）、`PITFALLS.md` 相关分类（iOS 视口/外壳、滚动模糊动效几何、缓存发布）。
 - 改动画时加读 `ANIMATIONS.md`：曲线与时长只用 `static/style.css` `:root` 的 `--ease-*` / `--duration-*` 令牌，按角色选（入场/退场/滞留移动/松手回弹），不要新造 `cubic-bezier`、不要留下默认 `ease`。
 
+## 按需参考
+
+- 改排版、日文/中文混排、控件、表单、弹层、键盘焦点、按钮/错误/确认文案时，读 `references/ui-craft.md` 对应一节。它是项目适配后的检查清单，不覆盖上面的仓库文档。
+- 通用规则与现状冲突时查 `references/conflict-review.md`，区分「已有明确产品决策」「外部规则更适合」「必须实测后才能决定」；不要静默改掉已验收行为，也不要把待决项当成新规范。解决后更新或删除对应条目。
+
 ## 流程（不要跳步）
 
-1. **截图批判**：ego 截当前页面（390×844，浅色必截，深色和其他主题色至少各一次）。批判只列可验证的问题：视觉焦点是谁、数字/标题权重是否倒置、版块间距有没有节奏、内容占屏比例与底部空洞、各状态（常态/完成态/空态/加载态）之间版块位置是否跳位、不同版块是否重复同一份数据。结构问题（堆叠方式、重心、分组）优先于颜色/边框类微调——别用调色解决结构问题。
-2. **静态变体**：在 `.scratch/demo-<page>.html` 做 2–3 个自包含静态稿（内联样式、只用现有 CSS 变量和系统字体、不引新库/字体/渐变/阴影堆叠、不改功能与信息顺序），ego 截图对比。数据要用真实口径（接口返回或本地库真实计数），不要编造分布。
+1. **结构与交互批判**：ego 截当前页面（390×844，浅色必截，深色和其他主题色至少各一次），并实际操作本次涉及的控件。只列可验证的问题：视觉焦点是谁、数字/标题权重是否倒置、版块间距有没有节奏、内容占屏比例与底部空洞、各状态（常态/完成态/空态/加载态/错误态）之间版块位置是否跳位、不同版块是否重复同一份数据；控件再查有效命中区、键盘焦点、重复提交、错误清除和焦点/位置是否移动。结构问题（堆叠方式、重心、分组）优先于颜色/边框类微调——别用调色解决结构问题，截图也不能证明交互正确。
+2. **静态变体**：在 `.scratch/demo-<page>.html` 做 2–3 个自包含静态稿（内联样式、只用现有 CSS 变量和系统字体、不引新库/字体/渐变/阴影堆叠、不改功能与信息顺序），ego 截图对比。数据要用真实口径（接口返回或本地库真实计数），不要编造分布；文案用真实日文长度，并补最长词、换行、空态或错误态等本次相关边界，不只用短占位文本。
 3. **用户选方向**：把变体截图和各自代价讲清，等用户选定或指出感觉不对的层级（位置/分组/权重），再进下一步。不要在没选定时直接改生产代码。
-4. **落代码**：只在被选方向上做最小改动（`static/*.js` 模板 + `style.css`），守住：安全区只承担一次、触控目标 ≥44px（主操作 ≥48px）、不动画布局属性、动效用令牌、`prefers-reduced-motion` 有回退。改版同时更新 `DESIGN.md` 对应章节（只记决策与理由，不复写 CSS 数值）。
-5. **验证**：截图覆盖常态 + 完成态/空态（本地数据造不出来时用测试库副本改状态，或页面注入探针），浅色/深色 + 两种主题色；有垫底克隆/快照层时量改动前后关键元素位置一致性。桌面通过不能替代 iPhone standalone 真机验收，交付时提示用户真机确认。
-6. **发布**：纯前端改动走 `tools/sync.py push --code-only`，版本号同步四处（`core.js` APP_VERSION、`sw.js` VERSION、`index.html` 全部 `?v=`），提交前扫敏感信息。ES 模块新文件（如图标运行时）同样要带版本号。
+4. **落代码**：只在被选方向上做最小改动（`static/*.js` 模板 + `style.css`），守住：安全区只承担一次、主操作 ≥48px，其他控件遵循 `DESIGN.md` 的触控规格（紧凑外观不等于可以缩小有效命中区，扩区不得重叠或被裁剪）、不动画布局属性、动效用令牌、`prefers-reduced-motion` 有回退。改版同时更新 `DESIGN.md` 对应章节（只记决策与理由，不复写 CSS 数值）。
+5. **验证**：截图覆盖常态 + 完成态/空态/本次相关错误态（本地数据造不出来时用测试库副本改状态，或页面注入探针），浅色/深色 + 两种主题色；有垫底克隆/快照层时量改动前后关键元素位置一致性。实际走过改动的控件：触控边缘、Tab/Enter、空提交、快速重复提交、失败请求、错误出现与清除；不能执行的项明确报告。桌面通过不能替代 iPhone standalone 真机验收，交付时提示用户真机确认。
+6. **发布**：纯前端改动走 `tools/sync.py push --code-only --detach`（agent/手动执行必须 detach），版本号同步四处（`core.js` APP_VERSION、`sw.js` VERSION、`index.html` 全部 `?v=`），提交前扫敏感信息。ES 模块新文件（如图标运行时）同样要带版本号。
+
+评审先于修改输出一张表：`位置/现状｜问题证据｜建议｜理由与代价`。排版、控件和文案可合并在一张表，但每项都要指向实际页面、选择器、处理器或操作结果；没有证据的通用审美偏好不列为 finding。
 
 ## 经验检查项（首页改版踩过的）
 
