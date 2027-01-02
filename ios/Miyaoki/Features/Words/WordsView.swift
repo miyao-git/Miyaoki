@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 単語一覧の1種別分の状態とロード（web の S.witems 相当を種別ごとに保持し、
 /// 横滑りで戻ってきても続きから見られるようにする）。
@@ -84,6 +85,16 @@ struct WordsView: View {
 
     private var theme: AppTheme { themeStore.theme }
 
+    private var statusBarHeight: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.statusBarManager?.statusBarFrame.height }
+            .first ?? 0
+    }
+
+    /// 自前顶栏の下端（ステータスバー高＋60pt、実機実測：戻るピル中心84pt）。
+    /// タイトルと膠囊条は自前で描く。戻るは系统ピル（栏内）。reader は全画面に広げる。
+    private var navBottom: CGFloat { statusBarHeight + 60 }
+
     static let kindDefs: [(String, String)] = [
         ("all", "すべて"), ("new", "未学習"), ("r1", "忘れた"), ("r2", "難しい"),
         ("r3", "できた"), ("r4", "かんたん"), ("archived", "アーカイブ"),
@@ -105,90 +116,108 @@ struct WordsView: View {
     var body: some View {
         GeometryReader { geo in
             let pageWidth = geo.size.width
-            // 横ページングはシステムの ScrollView。ページ内は各々縦スクロールするが、
+            // 膠囊条は叠层の最上層、导航栏直下に置く（流レイアウトだと滚动区が条に被さる）。
+            // 横ページングはシステムの ScrollView。
+            // ページ内は各々縦スクロールするが、
             // 方向はシステムが切り分ける（旧 TabView と同じ担当）。contentOffset から連続進捗を取りチップ着色に回す。
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(displayOrder, id: \.self) { idx in
-                        let def = Self.kindDefs[idx]
-                        WordsPage(model: models[def.0]!, kind: def.0, query: query,
-                                  onSelect: { selectedItem = $0 },
-                                  onCounts: { counts = $0 })
-                            .frame(width: pageWidth, height: geo.size.height)
-                            .id(idx)
+            ZStack(alignment: .topLeading) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(displayOrder, id: \.self) { idx in
+                            let def = Self.kindDefs[idx]
+                            WordsPage(model: models[def.0]!, kind: def.0, query: query,
+                                  topPadding: navBottom + 50,
+                                      onSelect: { selectedItem = $0 },
+                                      onCounts: { counts = $0 })
+                                .frame(width: pageWidth, height: geo.size.height)
+                                .id(idx)
+                        }
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition($pagePosition, anchor: .leading)
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { newWidth in
-                let oldWidth = pageWidthState
-                pageWidthState = newWidth
-                // 点位は旧幅基準の数値のまま残るため、幅が変わったら落地頁のスロットへ付け直す
-                if oldWidth > 0, abs(newWidth - oldWidth) > 0.5, !clickSwitching {
-                    var tx = Transaction(); tx.animation = nil
-                    withTransaction(tx) { pagePosition.scrollTo(x: CGFloat(settledIndex) * newWidth, y: 0) }
-                }
-            }
-            .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, newX in
-                scrollX = newX
-                guard pageWidthState > 0, !clickSwitching else { return }
-                let landed = max(0, min(Int(round(newX / pageWidthState)), Self.kindDefs.count - 1))
-                if scrollPhase == .idle {
-                    if landed != pageIndex { pageID = landed }
-                } else if (scrollPhase == .animating || scrollPhase == .decelerating), landed != pageIndex {
-                    // 減速中の着地予測：半分を越えた頁を先に確定し、着色の弹簧もそこへ向ける（web は離手直後に仕上げる）
-                    pageID = landed
-                    if paintProgress == nil {
-                        let follow = Double(max(0, min(newX / pageWidthState, CGFloat(Self.kindDefs.count - 1))))
-                        startSettlePaint(to: landed, from: follow)
-                    }
-                }
-            }
-            .onScrollPhaseChange { oldPhase, newPhase in
-                scrollPhase = newPhase
-                switch newPhase {
-                case .tracking:
-                    // 新しい手勢が着色 tween を奪う：旧トークンを無効化し、並び替え中の點擊は復元する。
-                    paintToken = UUID()
-                    if clickSwitching {
+                .scrollTargetBehavior(.paging)
+                .scrollPosition($pagePosition, anchor: .leading)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { newWidth in
+                    let oldWidth = pageWidthState
+                    pageWidthState = newWidth
+                    // 点位は旧幅基準の数値のまま残るため、幅が変わったら落地頁のスロットへ付け直す
+                    if oldWidth > 0, abs(newWidth - oldWidth) > 0.5, !clickSwitching {
                         var tx = Transaction(); tx.animation = nil
-                        withTransaction(tx) {
-                            displayOrder = Self.kindDefs.indices.map { $0 }
-                            pagePosition.scrollTo(x: CGFloat(pageIndex) * pageWidthState, y: 0)
-                            clickSwitching = false
-                        }
+                        withTransaction(tx) { pagePosition.scrollTo(x: CGFloat(settledIndex) * newWidth, y: 0) }
                     }
-                    paintProgress = nil
-                case .animating, .decelerating:
-                    // 離手直後：現在の進捗から最も近い頁を予測して着色だけ先行仕上げする（速度込みで外れた場合は減速中の確定で引き直す）
-                    if oldPhase == .tracking || oldPhase == .interacting, !clickSwitching, paintProgress == nil, pageWidthState > 0 {
-                        let follow = displayedPage(pageWidth: pageWidthState)
-                        let predicted = max(0, min(Int(round(follow)), Self.kindDefs.count - 1))
-                        if predicted != settledIndex {
-                            pageID = predicted
-                            startSettlePaint(to: predicted, from: follow)
-                        }
-                    }
-                case .idle:
-                    if paintProgress == nil, pageWidthState > 0 {
-                        let landed = max(0, min(Int(round(scrollX / pageWidthState)), Self.kindDefs.count - 1))
-                        pageID = landed
-                        settledIndex = landed
-                    }
-                case .interacting:
-                    break
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaBar(edge: .top, alignment: .leading, spacing: 0) {
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, newX in
+                    scrollX = newX
+                    guard pageWidthState > 0, !clickSwitching else { return }
+                    let landed = max(0, min(Int(round(newX / pageWidthState)), Self.kindDefs.count - 1))
+                    if scrollPhase == .idle {
+                        if landed != pageIndex { pageID = landed }
+                    } else if (scrollPhase == .animating || scrollPhase == .decelerating), landed != pageIndex {
+                        // 減速中の着地予測：半分を越えた頁を先に確定し、着色の弹簧もそこへ向ける（web は離手直後に仕上げる）
+                        pageID = landed
+                        if paintProgress == nil {
+                            let follow = Double(max(0, min(newX / pageWidthState, CGFloat(Self.kindDefs.count - 1))))
+                            startSettlePaint(to: landed, from: follow)
+                        }
+                    }
+                }
+                .onScrollPhaseChange { oldPhase, newPhase in
+                    scrollPhase = newPhase
+                    switch newPhase {
+                    case .tracking:
+                        // 新しい手勢が着色 tween を奪う：旧トークンを無効化し、並び替え中の點擊は復元する。
+                        paintToken = UUID()
+                        if clickSwitching {
+                            var tx = Transaction(); tx.animation = nil
+                            withTransaction(tx) {
+                                displayOrder = Self.kindDefs.indices.map { $0 }
+                                pagePosition.scrollTo(x: CGFloat(pageIndex) * pageWidthState, y: 0)
+                                clickSwitching = false
+                            }
+                        }
+                        paintProgress = nil
+                    case .animating, .decelerating:
+                        // 離手直後：現在の進捗から最も近い頁を予測して着色だけ先行仕上げする（速度込みで外れた場合は減速中の確定で引き直す）
+                        if oldPhase == .tracking || oldPhase == .interacting, !clickSwitching, paintProgress == nil, pageWidthState > 0 {
+                            let follow = displayedPage(pageWidth: pageWidthState)
+                            let predicted = max(0, min(Int(round(follow)), Self.kindDefs.count - 1))
+                            if predicted != settledIndex {
+                                pageID = predicted
+                                startSettlePaint(to: predicted, from: follow)
+                            }
+                        }
+                    case .idle:
+                        if paintProgress == nil, pageWidthState > 0 {
+                            let landed = max(0, min(Int(round(scrollX / pageWidthState)), Self.kindDefs.count - 1))
+                            pageID = landed
+                            settledIndex = landed
+                        }
+                    case .interacting:
+                        break
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 顶栏渐进模糊：行が标题・膠囊条の下を潜る間をグラデーション材質でぼかす
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .mask(
+                        LinearGradient(
+                            colors: [.black, .black.opacity(0.85), .clear],
+                            startPoint: .top, endPoint: .bottom)
+                    )
+                    .frame(height: navBottom + 76)
+                    .allowsHitTesting(false)
+                customTopBar
                 chipStrip(pageWidth: pageWidth)
+                    .padding(.top, navBottom)
             }
         }
+        .ignoresSafeArea(.container)
         .background(theme.bg(scheme).ignoresSafeArea())
-        .subTopBar(title: "単語一覧")
+        // 导航栏は表示したまま透明にする（隠すと左縁スワイプ戻るが無効になりページングに奪われる）。
+        // principal 等の項目は置かない：置くと栏の枠が下へ伸び膠囊条を吞うため、
+        // タイトルは自前描画、戻るは系统ピルに任せる。
+        .toolbarBackground(.hidden, for: .navigationBar)
         .searchable(text: $query, prompt: "検索（表記・読み）")
         .autocorrectionDisabled(true)
         .task { await preloadAll() }
@@ -204,6 +233,17 @@ struct WordsView: View {
             .presentationDragIndicator(.hidden)
             .presentationBackground(theme.bg(scheme))
         }
+    }
+
+    /// タイトルだけ自前で描く。戻るは系统のピル（栏内に置くためタップ・左縁スワイプとも効く）。
+    private var customTopBar: some View {
+        Text("単語一覧")
+            .font(.system(size: 17, weight: .semibold))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, navBottom - 40)
+            .frame(height: navBottom, alignment: .top)
+            .allowsHitTesting(false)
     }
 
     /// 全種別を先読みしておく：切替時にスピナーが挟まるとシステムの滑りアニメが死ぬため。
@@ -461,6 +501,7 @@ private struct WordsPage: View {
     var model: WordListModel
     var kind: String
     var query: String
+    var topPadding: CGFloat = 6
     var onSelect: (WordListItem) -> Void
     var onCounts: ([String: Int]) -> Void
 
@@ -508,10 +549,9 @@ private struct WordsPage: View {
                         .onAppear { Task { await loadMoreIfNeeded() } }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 6)
+                .padding(.top, topPadding)
                 .padding(.bottom, 110)
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollDismissesKeyboard(.interactively)
         }
     }
