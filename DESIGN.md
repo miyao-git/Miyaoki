@@ -153,6 +153,11 @@
   - 内容层不用玻璃：单词行、筛选胶囊、输入框、例句发音小图标、提示/辨析块保持连续曲率圆角（`Squircle`）自绘。
   - 不叠玻璃（玻璃面里再嵌玻璃钮）、不在静态图片/内容上放玻璃、不同时给一组按钮全部上 prominent+tint
     （评分为语义色才例外，四个评分钮按语义色 tint 成组）。
+- 単語一覧のフィルタは `safeAreaBar(edge: .top)` で原生导航栏に続く safe-area bar とし、
+  `.soft` scroll edge effect が顶栏から筛选带までを一体的にぼかす。自前の material＋mask 帯や、
+  列表の手動 top padding を重ねると境界が割れるため併用しない。
+- フィルタ膠囊は web と同じく浅い底色＋平移する選中色だけ。HDR 高光、白色漸変、
+  縁取りを加えない。
 - 注音：SwiftUI `Text` 没有 ruby 属性，`CTRubyAnnotation` 在 TextKit2 与手组 TextKit1 的
   `UITextView` 里都只占位置不绘制（真机实测），现行解是自前行流排版（见 `Features/Study/WordParts.swift`）；
   以后若系统支持注音渲染再切回。
