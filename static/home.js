@@ -108,7 +108,7 @@ async function viewActivity() {
     const dur = d.duration_n ? (mins >= 1 ? `学習時間 約 ${mins} 分` : '学習時間 1 分未満') : null;
     const modeText = [...modeOrder.filter(k => d.by_mode[k]), ...Object.keys(d.by_mode).filter(k => !modeOrder.includes(k))]
       .map(k => `${modeLabels[k] || k} ${d.by_mode[k]}`).join('・');
-    const rates = [[1, '忘れた', 'r1'], [2, 'むずかしい', 'r2'], [3, 'できた', 'r3'], [4, 'かんたん', 'r4']]
+    const rates = [[1, '忘れた', 'r1'], [2, '難しい', 'r2'], [3, 'できた', 'r3'], [4, 'かんたん', 'r4']]
       .map(([k, label, cls]) => `<span><i class="rate-dot ${cls}"></i>${label} ${d.by_rating[k] || 0}</span>`).join('');
     return `<section class="tl-day">
       <div class="tl-rail"><i class="tl-dot"></i></div>
@@ -171,7 +171,7 @@ async function viewHome(playDoneMark) {
   // 单词模块数据条：分母只取学習済み，用最后评分 1-4 分段（色は --heat1-4 の主题色階調）
   const rc = h.rating_counts || {};
   const learnedN = h.learned ?? [1,2,3,4].reduce((a, r) => a + (rc[r] || 0), 0);
-  const ratingSegs = [[1, '忘れた'], [2, 'むずかしい'], [3, 'できた'], [4, 'かんたん']].filter(([r]) => rc[r] > 0);
+  const ratingSegs = [[1, '忘れた'], [2, '難しい'], [3, 'できた'], [4, 'かんたん']].filter(([r]) => rc[r] > 0);
   // 子ページから戻るときは旧ページを層として残し、ホームを下に敷いてから層を右へ滑らせる。
   // 右滑帰りは既に旧ページが滑り出た後なので層は作らず、ホーム側の入場で足りる。
   if (hadBg) hideHomeBehind();   // 新ホームを描く前に外す（下層の複製とIDが重なり #start を取り違えるため）

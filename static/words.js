@@ -1,8 +1,8 @@
 /* 単語一覧・詳細（viewWords / openWord）。フィルタの並び順 W_TABS の定義を含む。 */
 /* ---------- 単語一覧 ---------- */
-const W_TABS = [['all', 'すべて'], ['new', '未学習'], ['r1', '忘れた'], ['r2', 'むずかしい'],
+const W_TABS = [['all', 'すべて'], ['new', '未学習'], ['r1', '忘れた'], ['r2', '難しい'],
                 ['r3', 'できた'], ['r4', 'かんたん'], ['archived', 'アーカイブ']];
-const RATING_LABEL = { 1: '忘れた', 2: 'むずかしい', 3: 'できた', 4: 'かんたん' };
+const RATING_LABEL = { 1: '忘れた', 2: '難しい', 3: 'できた', 4: 'かんたん' };
 
 let wlObserver = null, wlLoading = false;
 const wordRowHTML = it => `

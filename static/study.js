@@ -97,16 +97,45 @@ function subTopbar(title) {
   return `<div class="topbar"><button class="nav-back" data-go="home">${ic('back')}<span>ホーム</span></button><h1 style="margin:0">${title}</h1></div>`;
 }
 
-/* 顶栏：学習中と見直し中で表示する位置だけ違う */
-function topbarHTML(c, idx, total, pct, modeLabel) {
+/* 顶栏：帰る＋進捗＋枚数＋アーカイブ。題型チップは作答中に不要な元情報のため置かない（進捗バーがその幅を使う）。
+   アーカイブを右上に常駐させ、AI は底栏の常駐バーから入る（誤操作列は出題状態でも両方使える）。 */
+function topbarHTML(c, idx, total, pct) {
   return `
     <div class="topbar">
       <button class="nav-back" id="quit">${ic('back')}<span>ホーム</span></button>
       <div class="progress"><i style="width:${pct}%"></i></div>
       <span class="dim small">${idx + 1}/${total}</span>
-      <span class="chip mode">${modeLabel}</span>
-      <button class="small ghost" id="more">⋯</button>
+      <button id="arch-top" type="button" aria-label="アーカイブ" title="アーカイブ">${ic('archive')}</button>
     </div>`;
+}
+
+/* 答え見出し（B案）：注音は単語の下の行に置き、注音と単語を同じボタンにして押すと発音が鳴る。
+   設問カードをこの見出しに変形させる（nextLayer の第1タップ）ので、元の設問は残らない。純仮名語は読み行が重複するので省く。 */
+function wordHeadHTML(c) {
+  const variants = (c.forms || []).filter(f => f && f !== c.primary_form);
+  const readingLine = (!c.has_kanji || c.primary_form === c.reading)
+    ? '' : `<span class="readingline">${esc(c.reading)}</span>`;
+  const inner = `<span class="wordline">${esc(c.primary_form)}</span>${readingLine}`
+    + (variants.length ? `<span class="wordline-variants">${variants.map(esc).join('・')}</span>` : '');
+  return c.audio
+    ? `<button type="button" class="wordplay" data-play="/${c.audio}" aria-label="もう一度再生">${inner}</button>`
+    : `<div class="wordplay is-div">${inner}</div>`;
+}
+function typedDiffHTML() {
+  return S.typed && !S.typed.ok ? `<div class="typed-diff">✗ 入力：${esc(S.typed.raw)}</div>` : '';
+}
+/* 見出し直下の meta 区：異読・chips・衝突ヒント（設問の qhint は変形で消えるためここへ移す）・苦手辨析 */
+function wordMetaHTML(c) {
+  const alts = (c.alt_readings || []).map(a =>
+    `<div class="reading">${esc(a.r)} ${a.audio ? `<button class="small ghost" data-play="/${a.audio}">${ic('speaker')}</button>` : ''}</div>`).join('');
+  const hint = c.hint ? `<div class="qhint">${ic('hint')} ${esc(c.hint)}</div>` : '';
+  return `${alts}<div class="row wrap" style="justify-content:center;margin-top:10px">`
+    + `${c.jlpt ? `<span class="chip">${esc(c.jlpt)}</span>` : ''}`
+    + `${c.freq_rank ? `<span class="chip">頻度 ${c.freq_rank}</span>` : ''}`
+    + `${c.is_new ? '<span class="chip">新規</span>' : `<span class="chip">学習 ${c.reps} 回</span>`}`
+    + `${c.weak ? '<span class="chip weak">苦手</span>' : ''}`
+    + `${c.weak && c.weak.dir ? `<span class="chip">${esc(c.weak.dir)}</span>` : ''}`
+    + `</div>${hint}${weakBox(c.weak)}`;
 }
 
 /* 迷你标题栏的滚动联动：表記层 .wordline 随滚动进度缩放/位移/淡出，落点由迷你标题接管（扁平一行、现行展示格式）。
@@ -161,7 +190,8 @@ function bindMiniBar(scroller, layerEl, barEl, line) {
 
 function bindCard(c) {
   $('#quit').onclick = () => { if (S.swiped) return; viewHome(); };
-  $('#more').onclick = e => { e.stopPropagation(); openMore(c); };
+  $('#arch-top').onclick = e => { e.stopPropagation(); confirmArchive(c); };
+  $('#ai-launch').onclick = e => { e.stopPropagation(); openMore(c); };
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
     e.stopPropagation(); play(b.dataset.play, b);
   });
@@ -204,17 +234,26 @@ function renderCard(resume, refresh, enterDir = 0) {
   S.layer = refresh ? Math.min(S.layer, layers.length) : (resume ? (S.savedLayer || 0) : 0);
   if (!resume && !refresh) { S.t0 = Date.now(); S.typed = null; }
   app.innerHTML = `
-    ${topbarHTML(c, S.i, S.cards.length, pct, MODE_LABEL[c.mode] || c.mode)}
+    ${topbarHTML(c, S.i, S.cards.length, pct)}
     <div class="scroller" id="scroller">
-      <div class="question card">${questionHTML(c)}</div>
-      ${layers.slice(0, S.layer).map(l => layerHTML(c, l.key)).join('')}
+      <div class="study-surface">
+        <div class="question qhead${S.layer > 0 ? ' is-head' : ''}" id="qhead">${S.layer > 0 ? wordHeadHTML(c) + typedDiffHTML() : questionHTML(c)}</div>
+        ${layers.slice(0, S.layer).map(l =>
+          l.key === 'word'
+            ? `<div class="card layer word-meta">${wordMetaHTML(c)}</div>`
+            : layerHTML(c, l.key)).join('')}
+      </div>
     </div>
     <div class="bottombar">
+      <button type="button" id="ai-launch" class="ai-launch" aria-label="AIに質問">
+        <span class="ai-launch-text">この単語についてAIに聞く</span>
+        <span class="ai-launch-send" aria-hidden="true">${ic('send')}</span>
+      </button>
       <div class="rates">
-        <button class="r1" data-rate="1">忘れた</button>
-        <button class="r2" data-rate="2">むずかしい</button>
-        <button class="r3" data-rate="3">できた</button>
-        <button class="r4" data-rate="4">かんたん</button>
+        <button class="r1" data-rate="1"><span class="rate-label">忘れた</span></button>
+        <button class="r2" data-rate="2"><span class="rate-label">難しい</span></button>
+        <button class="r3" data-rate="3"><span class="rate-label">できた</span></button>
+        <button class="r4" data-rate="4"><span class="rate-label">かんたん</span></button>
       </div>
     </div>`;
   const sc = $('#scroller');
@@ -272,15 +311,34 @@ function nextLayer() {
   const key = layers[S.layer].key;
   S.layer++;
   const sc = $('#scroller');
-  sc.insertAdjacentHTML('beforeend', layerHTML(c, key));
-  const el = sc.lastElementChild;
+  const surface = sc.querySelector('.study-surface');
+  if (key === 'word') {
+    // 第1タップ：設問を答え見出しに変形し、meta 区を直下に足す（設問カードは残さない）
+    const qhead = $('#qhead');
+    qhead.classList.add('is-head', 'head-in');
+    qhead.innerHTML = wordHeadHTML(c) + typedDiffHTML();
+    qhead.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
+      e.stopPropagation(); play(b.dataset.play, b);
+    });
+    surface.insertAdjacentHTML('beforeend', `<div class="card layer word-meta">${wordMetaHTML(c)}</div>`);
+    const el = surface.lastElementChild;
+    el.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
+      e.stopPropagation(); play(b.dataset.play, b);
+    });
+    playSequence(wordAudioSeq(c),
+      [...qhead.querySelectorAll('[data-play]'), ...el.querySelectorAll('[data-play]')]);
+    el.scrollIntoView({ block: 'nearest' });
+    saveSession();
+    return;
+  }
+  surface.insertAdjacentHTML('beforeend', layerHTML(c, key));
+  const el = surface.lastElementChild;
   if (el) {
     el.querySelectorAll('[data-play]').forEach(b => b.onclick = e => {
       e.stopPropagation(); play(b.dataset.play, b);
     });
     el.scrollIntoView({ block: 'nearest' });
   }
-  if (key === 'word') playSequence(wordAudioSeq(c), [...el.querySelectorAll('[data-play]')]);
   if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio), [...el.querySelectorAll('[data-play]')]);
   if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();
   saveSession();
@@ -369,39 +427,42 @@ function chatHeaderHTML(c, withArchive) {
   </header>`;
 }
 
-/* ⋯ ボタン：全画面 AI チャット（ヘッダーにアーカイブ） */
+/* アーカイブ確認（頂栏ボタンとチャットヘッダーから共用）。closeEl が 있으면 성공後その弹层も閉じる */
+function confirmArchive(c, closeEl) {
+  const dlg = sheet(`
+    <h2 class="sheet-title">アーカイブしますか？</h2>
+    <p class="dim small" style="margin:8px 0 0">${esc(c.headline || c.identifier)} を学習セットから外します。単語一覧から復元できます。</p>
+    <div class="row" style="margin-top:14px">
+      <button class="grow ghost" id="arch-cancel">キャンセル</button>
+      <button class="grow primary" id="arch-ok">アーカイブ</button>
+    </div>`);
+  $('#arch-cancel', dlg).onclick = () => dlg.remove();
+  $('#arch-ok', dlg).onclick = e => act(e.currentTarget, async () => {
+    try {
+      await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
+        { method: 'POST', body: { archived: true } });
+    } catch (err) {
+      return toast('失敗：' + err.message);
+    }
+    dlg.remove();
+    if (closeEl) closeEl.remove(true);
+    toast('アーカイブしました');
+    if (S.view === 'study') {   // 復習には数えずに次の語へ（巻き戻しでもこのカードは飛ばす）
+      S.skipped.add(S.i);
+      S.i++;
+      await nextCard();
+    }
+  });
+}
+
+/* 底栏の AI バー：全画面 AI チャット（ヘッダーにアーカイブ） */
 function openMore(c) {
   const el = sheet(`${chatHeaderHTML(c, true)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   wireAsk(el, c, () => refreshCard());
   positionSheets(kbPredictedHeight());
-  $('#ask-in', el).focus();   // 背词页 ⋯ 点开即问，键盘直接弹出来（同步在点击手势里调，iOS 才放行）
-  $('#m-arch', el).onclick = () => {
-    const dlg = sheet(`
-      <h2 class="sheet-title">アーカイブしますか？</h2>
-      <p class="dim small" style="margin:8px 0 0">${esc(c.headline || c.identifier)} を学習セットから外します。単語一覧から復元できます。</p>
-      <div class="row" style="margin-top:14px">
-        <button class="grow ghost" id="arch-cancel">キャンセル</button>
-        <button class="grow primary" id="arch-ok">アーカイブ</button>
-      </div>`);
-    $('#arch-cancel', dlg).onclick = () => dlg.remove();
-    $('#arch-ok', dlg).onclick = e => act(e.currentTarget, async () => {
-      try {
-        await api(`/api/word/${encodeURIComponent(c.identifier)}/archive`,
-          { method: 'POST', body: { archived: true } });
-      } catch (err) {
-        return toast('失敗：' + err.message);
-      }
-      dlg.remove();
-      el.remove();
-      toast('アーカイブしました');
-      if (S.view === 'study') {   // 復習には数えずに次の語へ（巻き戻しでもこのカードは飛ばす）
-        S.skipped.add(S.i);
-        S.i++;
-        await nextCard();
-      }
-    });
-  };
+  $('#ask-in', el).focus();   // 点开即问，键盘直接弹出来（同步在点击手势里调，iOS 才放行）
+  $('#m-arch', el).onclick = () => confirmArchive(c, el);
 }
 
 async function viewDone() {

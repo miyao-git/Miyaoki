@@ -33,7 +33,13 @@
   --good: #6fcf97;
   --bad: #ff6b6b;
   --mark: #ffd866;
-  --radius: 16px;
+  /* 圆角阶梯：组件只用这四档（pill は 999px 直写）。squircle 対応環境では下部 @supports で半径を再校准する */
+  --radius-sm: 12px; --radius-md: 16px; --radius-lg: 20px; --radius-xl: 26px;
+  --radius: var(--radius-md);
+  /* squircle 形状（clip-path: shape() 用）：superellipse(n=4) の角を cubic 2本で近似した矩形一周。
+     --sq-r は :root で確定させる（要素側で変えても :root で計算済みの --sq には届かないため、试点4要素は半径26で統一） */
+  --sq-r: 26px;
+  --sq: shape(from var(--sq-r) 0px, hline to calc(100% - var(--sq-r)), curve to calc(100% - 0.1591 * var(--sq-r)) calc(0.1591 * var(--sq-r)) with calc(100% - 0.3876 * var(--sq-r)) calc(0.0501 * var(--sq-r)) / calc(100% - 0.1843 * var(--sq-r)) 0px, curve to 100% var(--sq-r) with calc(100% - 0.0501 * var(--sq-r)) calc(0.3876 * var(--sq-r)) / 100% calc(0.1843 * var(--sq-r)), vline to calc(100% - var(--sq-r)), curve to calc(100% - 0.1591 * var(--sq-r)) calc(100% - 0.1591 * var(--sq-r)) with 100% calc(100% - 0.1843 * var(--sq-r)) / calc(100% - 0.0501 * var(--sq-r)) calc(100% - 0.3876 * var(--sq-r)), curve to calc(100% - var(--sq-r)) 100% with calc(100% - 0.1843 * var(--sq-r)) 100% / calc(100% - 0.3876 * var(--sq-r)) calc(100% - 0.0501 * var(--sq-r)), hline to var(--sq-r), curve to calc(0.1591 * var(--sq-r)) calc(100% - 0.1591 * var(--sq-r)) with calc(0.3876 * var(--sq-r)) calc(100% - 0.0501 * var(--sq-r)) / calc(0.1843 * var(--sq-r)) 100%, curve to 0px calc(100% - var(--sq-r)) with calc(0.0501 * var(--sq-r)) calc(100% - 0.3876 * var(--sq-r)) / 0px calc(100% - 0.1843 * var(--sq-r)), vline to var(--sq-r), curve to calc(0.1591 * var(--sq-r)) calc(0.1591 * var(--sq-r)) with 0px calc(0.1843 * var(--sq-r)) / calc(0.0501 * var(--sq-r)) calc(0.3876 * var(--sq-r)), curve to var(--sq-r) 0px with calc(0.1843 * var(--sq-r)) 0px / calc(0.3876 * var(--sq-r)) calc(0.0501 * var(--sq-r)));
   /* モーショントークン：役割で曲線を選ぶ（入場 ease-out、退場 ease-in、滞留中の移動 ease-in-out、手放しは spring）。未使用分も体系として先に定義 */
   --ease-out: cubic-bezier(0, 0, .58, 1);
   --ease-out-strong: cubic-bezier(.22, 1, .36, 1);
@@ -123,7 +129,7 @@ button:focus-visible, .btn:focus-visible, a:focus-visible { outline: 2px solid v
 h2 { font-size: 15px; margin: 0 0 8px; color: var(--dim); font-weight: 600; }
 button, .btn {
   font: inherit; color: var(--fg); background: var(--card2); border: 1px solid var(--line);
-  border-radius: 12px; padding: 12px 16px; min-height: 48px; cursor: pointer;
+  border-radius: var(--radius-sm); padding: 12px 16px; min-height: 48px; cursor: pointer;
   transition: transform .12s var(--ease-out);   /* 按压 scale(.98) 从瞬时跳变改为短过渡；自带 transition 的按钮（发送键等）以各自规则覆盖 */
 }
 /* <a class="btn"> 要和 <button> 长得一样：自己也是 flex 容器，文字垂直居中 */
@@ -201,7 +207,7 @@ button.busy::after {
 .row.wrap { flex-wrap: wrap; }
 .grow { flex: 1; }
 /* カードは背景色の差で分かる程度にし、境界線は薄くする（面は連続させ、区切りは間隔で表す） */
-.card { background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
+.card { background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); border-radius: var(--radius-lg); padding: 16px; margin-bottom: 12px; }
 .startcard .today { display: flex; gap: 10px; margin-bottom: 20px; }
 .startcard .today > div { flex: 1; text-align: center; }
 .startcard .today b { display: block; font-size: 25px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
@@ -418,18 +424,28 @@ a { color: var(--accent); }
 .bottombar button, .bottombar .btn, .bottombar a { pointer-events: auto; }
 .hint { text-align: center; color: var(--dim); font-size: 13px; padding: 2px 0 8px; min-height: 20px; }
 .rates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.rates button { position: relative; padding: 14px 2px; font-size: 15px; font-weight: 600; border-radius: 14px; }
+.rates button { position: relative; padding: 14px 2px; font-size: 15px; font-weight: 600; border-radius: var(--radius-md); }
+/* 底栏常駐 AI バー：見た目は入力栏だがボタン（タップで会話頁＋キーボード。送信アイコンは装飾で操作対象ではない） */
+.ai-launch { display: flex; align-items: center; gap: 10px; width: 100%; height: 52px; min-height: 52px;
+  margin-bottom: 10px; padding: 6px 6px 6px 20px; border-radius: var(--radius-xl);
+  background: var(--card); border: 1px solid var(--line); color: var(--dim); font-size: 15px; text-align: left; }
+.ai-launch-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-launch-send { flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); pointer-events: none; }
 /* busy 時は转圈を文字の行内に足さず絶対配置で置き換える（画面上は转圈だけ、文字は transparent）：
    インラインのままだと转圈が次行に回ってボタンが高くなる。文字を行ボックスに残すので高さも幅も不変、
    转圈の色は元の文字色（currentColor が transparent になるため戻す） */
 .rates button.busy { color: transparent; }
-.rates button.busy::after { position: absolute; inset: 0; margin: auto; color: var(--fg); }
+/* 转圈挂在文字 span 上（::after 留给 squircle 双层法的内层背景） */
+.rate-label { position: relative; z-index: 1; display: inline-block; }
+.rates button.busy .rate-label::after { content: ''; position: absolute; inset: 0; margin: auto; width: 15px; height: 15px;
+  border: 2px solid var(--fg); border-top-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 /* 評価色は枠と薄い面で表す（完全な色枠より静かに、同色同士は判別できる濃さで） */
 .rates .r1 { border-color: color-mix(in srgb, var(--bad) 60%, var(--line)); background: color-mix(in srgb, var(--bad) 9%, var(--card)); }
 .rates .r2 { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); background: color-mix(in srgb, var(--warn) 9%, var(--card)); }
 .rates .r3 { border-color: color-mix(in srgb, var(--good) 60%, var(--line)); background: color-mix(in srgb, var(--good) 9%, var(--card)); }
 .rates .r4 { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--card)); }
-#more { width: 38px; height: 38px; min-height: 38px; padding: 0; border: 0; border-radius: 50%; font-size: 18px; line-height: 1; flex: none; }
+#arch-top { width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--dim); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 
 /* 卡片内容 */
 .question { text-align: center; padding: 24px 8px 20px; }
@@ -446,6 +462,23 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 .question .big.sentence { font-size: 24px; line-height: 1.8; }
 .question .sub { color: var(--dim); margin-top: 10px; }
 .question .sub + button { margin-top: 16px; }
+/* 学習面：一面の表面が設問から答えへ育つ。設問は表面内で光学的に中央へ寄り、揭示後は見出し（.is-head）になって各区区切りで伸びる */
+.study-surface { margin: 14px 16px 16px; background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border-radius: var(--radius-xl); padding: 24px 18px 20px; display: flex; flex-direction: column; }
+/* 表面随内容高さ（全高に撑ると揭示後下半分が空洞になる）。設問区だけ最小高を持たせ単語を呼吸させる */
+.study-surface .qhead { min-height: 270px; display: flex; flex-direction: column; justify-content: center; padding: 10px 2px 4px; }
+.study-surface .qhead.is-head { min-height: 0; display: block; padding-top: 10px; }
+.study-surface .qhead.head-in { animation: fade .3s var(--ease-out); }
+.study-surface .card.layer { background: transparent; border: 0; border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+  border-radius: 0; padding: 18px 2px 2px; margin: 18px 0 0; }
+/* 見出し（B案）：大単語＋直下の読み行を一つのボタンにし、押すと発音。単語と読みの間は詰める */
+.wordplay { display: flex; flex-direction: column; align-items: center; width: 100%; min-height: 0;
+  background: transparent; border: 0; border-radius: var(--radius-lg); padding: 8px 12px; color: inherit; }
+.wordplay.is-div { cursor: default; }
+.wordplay:active { background: var(--card2); }
+.wordplay .wordline { font-size: 36px; line-height: 1.4; }
+.readingline { margin-top: 8px; font-size: 17px; line-height: 1.5; color: var(--dim); }
+.wordline-variants { margin-top: 6px; font-size: 19px; line-height: 1.5; font-weight: 600; color: var(--dim); }
 /* 层文本不可选：touch-callout 只压放大镜，压不住 iOS 长按发起的选区+系统菜单，
    查词弹层盖上来后蓝手柄还会留在底下那句例句上。用 user-select:none 让选区根本起不来
    （层内没有输入框，弹层里的 textarea/select 单独恢复可选与长按菜单，否则粘贴唤不出来）。 */
@@ -465,17 +498,17 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 .wordline { font-size: 34px; line-height: 1.5; text-align: center; font-weight: 650; }
 .wordline rt { font-size: 15px; color: var(--dim); font-weight: 400; }
 .reading { display: flex; align-items: center; justify-content: center; gap: 2px; text-align: center; font-size: 18px; color: var(--dim); margin-top: 2px; line-height: 1.5; }
-.qhint { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent);
+.qhint { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, transparent);
          font-size: 14px; line-height: 1.65; color: var(--fg); text-align: left; }
 /* 苦手語の漢字問題の読み入力（16px＝iOS 聚焦不缩放；--bad は採点ミスの语义色） */
 .typebox { margin-top: 14px; display: flex; gap: 8px; justify-content: center; align-items: center; }
-.typebox input { width: 190px; max-width: 46vw; font-size: 16px; padding: 10px 12px; border-radius: 12px;
+.typebox input { width: 190px; max-width: 46vw; font-size: 16px; padding: 10px 12px; border-radius: var(--radius-sm);
                  border: 1px solid var(--line); background: var(--card2); color: var(--fg); text-align: center; }
 .typebox input:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); outline: none; }
 .typebox input, .typebox input * { -webkit-user-select: text; user-select: text; }
 .typed-diff { margin-top: 4px; color: var(--bad); font-size: 15px; }
 /* 苦手語の辨析塊（表記層、答案揭示後）。本文は中国語の診断コメント、--warn は学習状態の语义色 */
-.weak-box { margin-top: 10px; padding: 9px 12px; border-radius: 12px; display: grid; gap: 5px;
+.weak-box { margin-top: 10px; padding: 9px 12px; border-radius: var(--radius-sm); display: grid; gap: 5px;
             background: color-mix(in srgb, var(--warn) 9%, transparent); font-size: 13.5px; line-height: 1.6;
             text-align: left; color: var(--fg); }
 .weak-line b { font-weight: 600; }
@@ -539,7 +572,7 @@ summary { cursor: pointer; color: var(--dim); }
    具体落位由 positionSheets()（app.js）按 scrollY+visualViewport 近邻精确设定，
    键盘开/关都贴可视视口。这里只是无 JS 时的兜底（页面未滚动时正确）。 */
 html.standalone .sheet { position: absolute; left: 0; right: 0; top: 0; bottom: auto; height: 100vh; }
-.sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 18px 18px 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto;
+.sheet > div { background: var(--card); width: 100%; max-width: 720px; margin: 0 auto; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow: auto;
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 /* 弹层内层：外框已是面，内层卡片只用留白分组，不再套一层边框（学习页的层不在弹层里，不受影响） */
 .sheet .card.layer { background: transparent; border: 0; padding: 12px 2px; margin-bottom: 0; border-radius: 0; animation: none; }   /* 弹层内层不做 fade：数据回填时遮罩已全黑，内层淡入=亮内容在黑底上闪（学习页页内层才需要淡入） */
@@ -697,7 +730,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 }
 .msg {
   position: relative;
-  max-width: 100%; padding: 10px 14px; border: 1px solid transparent; border-radius: 20px;
+  max-width: 100%; padding: 10px 14px; border: 1px solid transparent; border-radius: var(--radius-lg);
   font-size: 15px; line-height: 1.7; letter-spacing: -.01em; white-space: pre-wrap; word-break: break-word;
 }
 /* 实时新气泡入场（发送 rise+scale）：只挂在 bubble() 实时追加的气泡上，历史恢复/renderMsgs 不挂所以不重播 */
@@ -785,7 +818,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
   display: flex; align-items: flex-end; gap: 8px; flex: none;
   width: calc(100% - 28px); max-width: 752px; min-height: 52px;
   margin: 10px auto 0; padding: 6px 6px 6px 16px;
-  border: 1px solid var(--line); border-radius: 26px; background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--card);
   box-shadow: 0 6px 24px rgba(0,0,0,.12);
   transition: transform .15s var(--ease-out);
 }
@@ -857,7 +890,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .set-group:first-of-type .set-title { margin-top: 6px; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 4px 0; }
 .set-lab { font-size: 15px; color: var(--fg); }
-.set-input { width: 120px; height: 48px; margin: 0; padding: 0 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); background: var(--card2); font-size: 16px; text-align: right; flex: none; }
+.set-input { width: 120px; height: 48px; margin: 0; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); background: var(--card2); font-size: 16px; text-align: right; flex: none; }
 .set-input:focus { outline: none; border-color: var(--accent); }
 .set-input.wfull { width: 100%; text-align: left; display: block; }
 .set-keymask { -webkit-text-security: disc; text-security: disc; }   /* APIキー欄：パスワード欄ではなく密钥として扱い表示だけマスク（自動入力・新規パスワード生成の対象外にする） */
@@ -921,3 +954,47 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .ic { width: 20px; height: 20px; vertical-align: -4px; flex: none; }
 .kdyn { display: inline-flex; flex: none; line-height: 0; }   /* Kubai 动态图标占位（kubai-init.js 换成 svg 后消失） */
 .big .ic { width: 44px; height: 44px; vertical-align: middle; }
+/* 連続曲率コーナー（漸進增強）：corner-shape は Chromium 139+ のみ対応で iOS Safari は無視して上の通常円角に落ちる。
+   対応環境では squircle が同数値だと小さく見えるため半径を約1.5倍に再校准する。pill（999px/円）は対象外。 */
+@supports (corner-shape: squircle) {
+  .card { border-radius: 28px; corner-shape: squircle; }
+  .study-surface { border-radius: 36px; corner-shape: squircle; }
+  .study-surface .card.layer { border-radius: 0; corner-shape: round; }
+  button, .btn { border-radius: 19px; corner-shape: squircle; }
+  .rates button { border-radius: 24px; corner-shape: squircle; }
+  .ai-launch { border-radius: var(--radius-xl); corner-shape: squircle; }
+  .wordplay { border-radius: 28px; corner-shape: squircle; }
+  .set-input, .typebox input, .qhint, .weak-box { border-radius: 19px; corner-shape: squircle; }
+  .ask-box { border-radius: 38px; corner-shape: squircle; }
+  .msg { border-radius: 30px; corner-shape: squircle; }
+  .sheet > div { border-radius: 28px 28px 0 0; corner-shape: squircle; }
+}
+/* squircle 双层法（iOS Safari 18.4+ の clip-path: shape()）：本体の背景・罫を透明にし、
+   ::before（罫色・全面）と ::after（面色・1px 内側）を squircle で塗る。同一画面で重なる4要素だけ成組で適用し、
+   混在させると角の形の差が目立ってしまうため。原生 input は裁剪で光标・选区が切れるため対象外。
+   isolation で積层文脈を作り、子は z-index:1 で上に保つ。対応外では上の通常円角に落ちる。 */
+@supports (clip-path: shape(from 0px 0px, hline to 1px, vline to 1px, close)) {
+  .study-surface { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
+  .study-surface::before { content: ''; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--line) 55%, transparent); clip-path: var(--sq); }
+  .study-surface::after { content: ''; position: absolute; inset: 1px; z-index: -1; background: var(--card); clip-path: var(--sq); }
+  .ai-launch { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
+  .ai-launch::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--line); clip-path: var(--sq); }
+  .ai-launch::after { content: ''; position: absolute; inset: 1px; z-index: -1; background: var(--card); clip-path: var(--sq); }
+  .ai-launch > * { position: relative; z-index: 1; }
+  .rates button { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
+  .rates button::before { content: ''; position: absolute; inset: 0; z-index: -1; clip-path: var(--sq); }
+  .rates button::after { content: ''; position: absolute; inset: 1px; z-index: -1; clip-path: var(--sq); }
+  .rates .r1::before { background: color-mix(in srgb, var(--bad) 60%, var(--line)); }
+  .rates .r1::after { background: color-mix(in srgb, var(--bad) 9%, var(--card)); }
+  .rates .r2::before { background: color-mix(in srgb, var(--warn) 60%, var(--line)); }
+  .rates .r2::after { background: color-mix(in srgb, var(--warn) 9%, var(--card)); }
+  .rates .r3::before { background: color-mix(in srgb, var(--good) 60%, var(--line)); }
+  .rates .r3::after { background: color-mix(in srgb, var(--good) 9%, var(--card)); }
+  .rates .r4::before { background: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  .rates .r4::after { background: color-mix(in srgb, var(--accent) 9%, var(--card)); }
+  .ask-box { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
+  .ask-box::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--line); clip-path: var(--sq); }
+  .ask-box::after { content: ''; position: absolute; inset: 1px; z-index: -1; background: var(--card); clip-path: var(--sq); }
+  .ask-box:focus-within::before { background: color-mix(in srgb, var(--accent) 65%, var(--line)); }
+  .ask-box > * { position: relative; z-index: 1; }
+}
