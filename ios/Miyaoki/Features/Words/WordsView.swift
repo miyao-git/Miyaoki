@@ -64,6 +64,8 @@ struct WordsView: View {
     @State private var query = ""
     @State private var pageID: Int? = 0
     @State private var scrollX: CGFloat = 0
+    @State private var paintProgress: Double?
+    @State private var scrollPhase: ScrollPhase = .idle
     @State private var counts: [String: Int] = [:]
     @State private var selectedItem: WordListItem?
     @State private var models: [String: WordListModel] = Dictionary(
@@ -85,16 +87,26 @@ struct WordsView: View {
     private var kind: String { Self.kindDefs[pageIndex].0 }
 
     /// ページングの連続位置（0…6）。チップ着色は web の paintTabFills と同じくこの進捗に追従する。
+    /// ただし落着き時は paintProgress が弹簧で目標を少し行き過ぎて戻る（web の easeOutBack 過冲に相当）：
+    /// 指が追従中は nil でスクロール位置そのまま、離した後/點擊時は弹簧が引き継ぐ。
     private func continuousPage(pageWidth: CGFloat) -> Double {
         guard pageWidth > 0 else { return Double(pageIndex) }
         return Double(max(0, min(scrollX / pageWidth, CGFloat(Self.kindDefs.count - 1))))
     }
 
+    private func displayedPage(pageWidth: CGFloat) -> Double {
+        paintProgress ?? continuousPage(pageWidth: pageWidth)
+    }
+
     var body: some View {
+        // 外層で先に安全区を読む（内層が .ignoresSafeArea(.top) すると自身の safeAreaInsets.top は 0 になるため）
+        GeometryReader { outer in
         GeometryReader { geo in
             let chipTop: CGFloat = 8
             let chipHeight: CGFloat = 50
-            let topInset = chipTop + chipHeight
+            // 内容は顶欄の下まで延伸する：行が原生顶欄と筛选帯の漸変模糊の下を潜る（真の渐変ぼかしには内容がその下を通る必要がある）
+            let safeTop = outer.safeAreaInsets.top
+            let topInset = safeTop + chipTop + chipHeight
             let pageWidth = geo.size.width
             ZStack(alignment: .top) {
                 // 横ページングはシステムの ScrollView。ページ内は各々縦スクロールするが、
@@ -117,31 +129,29 @@ struct WordsView: View {
                 .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, newX in
                     scrollX = newX
                 }
+                .onScrollPhaseChange { _, newPhase in
+                    scrollPhase = newPhase
+                    if newPhase == .tracking { paintProgress = nil }
+                }
 
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: chipTop).allowsHitTesting(false)
+                    Color.clear.frame(height: safeTop + chipTop).allowsHitTesting(false)
                     chipStrip(pageWidth: pageWidth)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .allowsHitTesting(true)
-                // 帯底色：チップ行まで実色（ページ底と同色）、下52ptは web .wl-fixed と同じ渐変＋ぼかしへ抜ける。
-                // 旧 ultraThinMaterial の単独ベタは顶欄・ページ底と色がズレて見えたため置換。
+                // 帯は背景透明＋渐変模糊だけ：膠囊自体は不透明色で列表の上に浮き、列表はその下を潜る。
+                // 实色帯は顶欄（原生マテリアル）と色が割れて見えるため置かない。
                 .background(alignment: .top) {
-                    LinearGradient(
-                        stops: [
-                            .init(color: theme.bg(scheme), location: 0),
-                            .init(color: theme.bg(scheme), location: Double((chipTop + chipHeight) / (chipTop + chipHeight + 52))),
-                            .init(color: theme.bg(scheme).opacity(0), location: 1),
-                        ],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                    .frame(height: chipTop + chipHeight + 52)
-                    .background(.ultraThinMaterial)
+                    let bandHeight = safeTop + chipTop + chipHeight + 52
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .frame(height: bandHeight)
                     .mask(
                         LinearGradient(
                             stops: [
                                 .init(color: .black, location: 0),
-                                .init(color: .black, location: Double((chipTop + chipHeight) / (chipTop + chipHeight + 52))),
+                                .init(color: .black, location: Double((safeTop + chipTop + chipHeight) / bandHeight)),
                                 .init(color: .clear, location: 1),
                             ],
                             startPoint: .top, endPoint: .bottom
@@ -154,15 +164,16 @@ struct WordsView: View {
             .overlay(alignment: .bottomTrailing) {
                 // 位置の基準：この ZStack は安全区内にあり、キーボード表示時は底辺が既にキーボード上端まで押し上げられる
                 // （安全区がキーボード分に変わる）ため、展開時はそこから12ptだけでよい。ここへキーボード高を足すと二重に浮く（実測で画面中段へ浮いた）。
-                // 閉状態は画面下端から12pt（圆角の逃げ分だけ）：容器底は安全区分だけ画面下端より上にあるので負のパディングで下げる。
+                // 閉状態は画面下端から16pt・右20pt（電話アプリの浮動検索ボタンと同じ余白）：容器底は安全区分だけ画面下端より上にあるので負のパディングで下げる。
                 searchOverlay(safeBottom: geo.safeAreaInsets.bottom)
-                    .padding(.trailing, 16)
-                    .padding(.bottom, searching ? 12 : 12 - geo.safeAreaInsets.bottom)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, searching ? 12 : 16 - geo.safeAreaInsets.bottom)
             }
+        }
+        .ignoresSafeArea(edges: .top)
         }
         .background(theme.bg(scheme).ignoresSafeArea())
         .subTopBar(title: "単語一覧")
-        .toolbarBackground(theme.bg(scheme), for: .navigationBar)
         .task { await preloadAll() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
@@ -216,6 +227,7 @@ struct WordsView: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 56)
+                .frame(maxWidth: .infinity)
                 .background {
                     Capsule()
                         .fill(Color.clear)
@@ -284,7 +296,7 @@ struct WordsView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Array(Self.kindDefs.enumerated()), id: \.offset) { idx, def in
-                        filterChip(index: idx, key: def.0, label: def.1, progress: continuousPage(pageWidth: pageWidth))
+                        filterChip(index: idx, key: def.0, label: def.1, progress: displayedPage(pageWidth: pageWidth))
                             .id(def.0)
                     }
                 }
@@ -295,6 +307,18 @@ struct WordsView: View {
                 guard let idx = newID, Self.kindDefs.indices.contains(idx) else { return }
                 withAnimation(.easeInOut(duration: 0.28)) {
                     proxy.scrollTo(Self.kindDefs[idx].0, anchor: .center)
+                }
+                // 指が離れた後（減速中/プログラム切替）の着色だけ弹簧で目標へ：行き過ぎて戻る弾性は web の跨タブ過冲と同じ担当。
+                // 追従中を scrollX のままにするのは finger-tracking の間だけ。
+                if scrollPhase != .tracking {
+                    let from = displayedPage(pageWidth: pageWidth)
+                    if abs(from - Double(idx)) > 0.001 {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.72), {
+                            paintProgress = Double(idx)
+                        }, completion: {
+                            paintProgress = nil
+                        })
+                    }
                 }
             }
         }
@@ -348,6 +372,10 @@ struct WordsView: View {
                         Capsule().fill(fillColor)
                             .frame(width: geo.size.width)
                             .offset(x: shift * geo.size.width)
+                        // 高光：上半分の白漸変（SDR の擬似 HDR。真の EDR は Metal 層が要り小面積の膠囊には見合わない）
+                        Capsule().fill(LinearGradient(
+                            colors: [Color.white.opacity(lit ? 0.38 : 0.20), Color.white.opacity(0)],
+                            startPoint: .top, endPoint: .center))
                     }
                     .clipShape(Capsule())
                 }
