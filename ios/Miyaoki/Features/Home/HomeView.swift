@@ -21,25 +21,11 @@ struct HomeView: View {
     private var theme: AppTheme { themeStore.theme }
 
     var body: some View {
-        // web #app.home と同じ骨格：页眉は地の上に直接置く（ツールバーなし・裸アイコン）、
+        // web #app.home と同じ骨格：頁眉（左の題字＋右上の補充待ち/設定）は原生导航栏として描く。
+        // バーを隠すと、子ページから戻る（戻る）時にバーの表示/非表示の変形が走って
+        // 戻るボタン・タイトルが跳ねてコンテンツとずれる（真机で確認）ため、バーは常駐させる。
         // 三版块（開始/記録/単語）は space-evenly で均等に配し下に 6vh の余白を残す。
         VStack(spacing: 0) {
-            HStack {
-                Text("Miyaoki")
-                    .font(.system(size: 20, weight: .semibold))
-                Spacer()
-                HStack(spacing: 18) {
-                    headButton(systemImage: "tray", label: "補充待ち", action: onPending)
-                    headButton(systemImage: "gearshape", label: "設定", action: onSettings)
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 42)
-                .glassEffect(.regular.interactive(), in: Capsule())
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
-            .padding(.bottom, 20)
-
             Spacer(minLength: 16)
             startBlock
             Spacer(minLength: 16)
@@ -54,7 +40,27 @@ struct HomeView: View {
         }
         .padding(.bottom, 56)
         .background(theme.bg(scheme))
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar {
+            // 題字は principal 内で左寄せにする（navigation 配置だと玻璃円ボタン扱いで切り詰められる）。
+            ToolbarItem(placement: .principal) {
+                HStack {
+                    Text("Miyaoki")
+                        .font(.system(size: 20, weight: .semibold))
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                // 系统导航栏已给工具栏项加一层液态玻璃，这里不要再自己叠 .glassEffect（会双层）。
+                HStack(spacing: 18) {
+                    headButton(systemImage: "tray", label: "補充待ち", action: onPending)
+                    headButton(systemImage: "gearshape", label: "設定", action: onSettings)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 42)
+            }
+        }
+        .toolbarBackground(.visible, for: .navigationBar)
     }
 
     private var startBlock: some View {

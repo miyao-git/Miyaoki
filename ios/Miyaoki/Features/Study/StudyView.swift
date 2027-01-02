@@ -587,6 +587,7 @@ struct StudyView: View {
     private var bottombar: some View {
         VStack(spacing: 0) {
             // Claude 式ガラス膠囊：AI対話ページの入力バーと同一様式に統一（全体がボタン）。
+            // アイコンも対話ページの送信ボタン（画面の内側）に合わせ arrow.up に統一。
             Button(action: onAI) {
                 HStack(spacing: 10) {
                     Text("この単語についてAIに聞く")
@@ -594,8 +595,8 @@ struct StudyView: View {
                         .foregroundStyle(theme.dim(scheme))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "paperplane.fill")
-                        .font(.system(size: 15, weight: .semibold))
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Color.white)
                         .frame(width: 40, height: 40)
                         .background(Circle().fill(theme.accent(scheme)))

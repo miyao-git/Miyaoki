@@ -132,37 +132,98 @@ func rateLabel(_ rating: Int) -> String {
     }
 }
 
-/// 左縁右滑で戻る兜底：ナビバー非表示のページではシステムのインタラクティブポップが
-/// 効かないことがあるため、ページ側で受けて戻る。システム側が先にポップした場合は
-/// onDisappear で気配が消えるので二重に戻らない（遅延してから現存を確認する）。
-/// 背詞ページの兜底（StudyView.edgeDrag）とは別に、全サブページ共通で使う。
-struct EdgeBackPop: ViewModifier {
-    var onBack: () -> Void
-    /// 横滑り専用ジェスチャが無いページ（記録/設定）は画面のどこから始めても戻れるようにする。
-    /// システムのインタラクティブポップは左縁起手しか受け付けないため、その穴を埋める兜底。
-    var anywhere: Bool = false
-    @State private var stillHere = true
+/// 系統の全画面互动返還（iOS 26+ `interactiveContentPopGestureRecognizer`）の開閉。
+/// 栈顶が対象ページのときだけ有効化し、画面中央から始まる左→右滑りでも
+/// 系統のインタラクティブポップ（追従・取消・完了の転場は全部系統）で戻る。
+/// 自前ジェスチャ／アニメは書かない：ここは recognizer の開閉だけを応答鎖から見つける。
+/// 横滑りに意味のあるページ（背詞=直前語へ、単語一覧=種別切替、補充待ち=種別切替）は対象外で閉じたまま。
+struct ContentPopModifier: ViewModifier {
+    var enabled: Bool
 
     func body(content: Content) -> some View {
-        content
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 20)
-                    .onEnded { value in
-                        guard (anywhere || value.startLocation.x < 24),
-                              value.translation.width > 70,
-                              value.translation.width > abs(value.translation.height) * 1.5 else { return }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            if stillHere { onBack() }
-                        }
-                    }
-            )
-            .onAppear { stillHere = true }
-            .onDisappear { stillHere = false }
+        content.background(ContentPopBridge(enabled: enabled))
+    }
+}
+
+private struct ContentPopBridge: UIViewRepresentable {
+    var enabled: Bool
+
+    func makeUIView(context: Context) -> ContentPopProbeView {
+        let view = ContentPopProbeView()
+        view.enabled = enabled
+        return view
+    }
+
+    func updateUIView(_ uiView: ContentPopProbeView, context: Context) {
+        uiView.enabled = enabled
+    }
+}
+
+private final class ContentPopProbeView: UIView {
+    var enabled = false { didSet { apply() } }
+    private var configuredPans: Set<ObjectIdentifier> = []
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        apply()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        apply()
+    }
+
+    private func apply() {
+        guard window != nil else { return }
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let nav = current as? UINavigationController {
+                nav.interactiveContentPopGestureRecognizer?.isEnabled = enabled
+                configureScrollPans(nav: nav)
+                return
+            }
+            responder = current.next
+        }
+    }
+
+    /// SwiftUI ScrollView（チャット画面）の pan recognizer が先に食って、
+    /// 画面中央起手の横滑りでは系统の content pop が始まらない（設定の Form／
+    /// スクロールしない一覧では起きないことを真机で確認）。
+    /// 縦スクロール側に「content pop が失敗するまで待て」と付け、横滑りは
+    /// 系统ポップ、縦滑りは content pop の方向判定の失敗後にスクロールへ渡す。
+    /// 自前の手勢・転場は入れない（识别も転場も系统のまま）。
+    private func configureScrollPans(nav: UINavigationController) {
+        guard enabled,
+              let contentPop = nav.interactiveContentPopGestureRecognizer,
+              let root = nav.topViewController?.view else { return }
+        for scrollView in verticalScrollViews(in: root) {
+            let pan = scrollView.panGestureRecognizer
+            let id = ObjectIdentifier(pan)
+            guard !configuredPans.contains(id) else { continue }
+            configuredPans.insert(id)
+            pan.require(toFail: contentPop)
+        }
+    }
+
+    /// 横にはスクロールしない（＝縦だけの）scroll view だけ対象にする。
+    /// 横滑りで中身を動かす表の scroll view 等は触らない。
+    private func verticalScrollViews(in view: UIView) -> [UIScrollView] {
+        var found: [UIScrollView] = []
+        if let scroll = view as? UIScrollView,
+           scroll.bounds.width > 0,
+           scroll.contentSize.height > scroll.bounds.height,
+           scroll.contentSize.width <= scroll.bounds.width + 1 {
+            found.append(scroll)
+        }
+        for subview in view.subviews {
+            found.append(contentsOf: verticalScrollViews(in: subview))
+        }
+        return found
     }
 }
 
 extension View {
-    func edgeBackPop(onBack: @escaping () -> Void, anywhere: Bool = false) -> some View {
-        modifier(EdgeBackPop(onBack: onBack, anywhere: anywhere))
+    func contentPop(enabled: Bool) -> some View {
+        modifier(ContentPopModifier(enabled: enabled))
     }
 }

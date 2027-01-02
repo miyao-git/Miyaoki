@@ -2,7 +2,6 @@ import SwiftUI
 
 /// 補充待ち：辞書なし / 例文なし の一覧と手動補充（/api/pending, /api/manual）。
 struct PendingView: View {
-    var onBack: () -> Void
     @Environment(ThemeStore.self) var themeStore
     @Environment(\.colorScheme) var scheme
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct ChatTarget: Identifiable {
+struct ChatTarget: Identifiable, Hashable {
     let identifier: String
     let headline: String
     var id: String { identifier }
@@ -23,10 +23,10 @@ private struct ChatMsg: Identifiable {
 struct AIChatView: View {
     var target: ChatTarget
     var onCardChanged: (() -> Void)?
+    var onClose: () -> Void
 
     @Environment(ThemeStore.self) var themeStore
     @Environment(\.colorScheme) var scheme
-    @Environment(\.dismiss) var dismiss
 
     @State private var messages: [ChatMsg] = []
     @State private var convId: Int?
@@ -48,37 +48,37 @@ struct AIChatView: View {
     private var theme: AppTheme { themeStore.theme }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                messageList
-                inputBar
-            }
-            .background(theme.bg(scheme).ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("AIアシスタント")
-                            .font(.system(size: 11, weight: .semibold))
-                            .tracking(1)
-                            .foregroundStyle(theme.dim(scheme))
-                        Text(target.headline)
-                            .font(.system(size: 17, weight: .semibold))
-                            .lineLimit(1)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    iconButton(systemImage: "clock.arrow.circlepath", label: "履歴") { showHistory = true }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    iconButton(systemImage: "square.and.pencil", label: "新しい会話") { newConversation() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    iconButton(systemImage: "xmark", label: "閉じる") { dismiss() }
-                }
-            }
-            .toolbarBackground(.visible, for: .navigationBar)
+        // 栈内整页（push）：系統の互动返還（左縁でも画面中央からでも左→右滑り）で
+        // 背詞ページ／単語一覧へ戻る。以前の fullScreenCover は自前手勢でないと戻れなかった。
+        // 系统返回ボタンは残す：隐藏すると SwiftUI は互動ポップも一緒に切ってしまう（真机で確認）。
+        VStack(spacing: 0) {
+            messageList
+            inputBar
         }
         .background(theme.bg(scheme).ignoresSafeArea())
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("AIアシスタント")
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(1)
+                        .foregroundStyle(theme.dim(scheme))
+                    Text(target.headline)
+                        .font(.system(size: 17, weight: .semibold))
+                        .lineLimit(1)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                iconButton(systemImage: "clock.arrow.circlepath", label: "履歴") { showHistory = true }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                iconButton(systemImage: "square.and.pencil", label: "新しい会話") { newConversation() }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                iconButton(systemImage: "xmark", label: "閉じる") { onClose() }
+            }
+        }
+        .toolbarBackground(.visible, for: .navigationBar)
         .task { await loadHistory(convId: nil) }
         .onAppear { inputFocused = true }
         .onDisappear { sendTask?.cancel() }
@@ -91,6 +91,7 @@ struct AIChatView: View {
         } message: {
             Text(pendingDelete?.snippet?.isEmpty == false ? pendingDelete!.snippet! : "（内容なしの会話）")
         }
+        .contentPop(enabled: true)
     }
 
     private var deletePresented: Binding<Bool> {
@@ -155,6 +156,7 @@ struct AIChatView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { inputFocused = false }
             .onChange(of: messages.count) { _, _ in scrollToBottom(proxy) }
             .onChange(of: statusLine) { _, _ in scrollToBottom(proxy) }
             .onChange(of: streamingText) { _, _ in scrollToBottom(proxy) }
@@ -412,7 +414,8 @@ struct AIChatView: View {
 
     // MARK: Input
 
-    /// Claude 式のガラス膠囊バー：勉強ページのAIバーと同一様式で統一する。
+    /// Claude 式のガラス膠囊バー：勉強ページのAIバーと同一様式（interactive ガラス膠囊＋罫）。
+    /// 送信アイコン arrow.up は勉強ページのAI入口ボタンと共通。
     private var inputBar: some View {
         HStack(alignment: .center, spacing: 8) {
             TextField("メッセージを入力", text: $input, axis: .vertical)
@@ -438,9 +441,9 @@ struct AIChatView: View {
         }
         .padding(6)
         .frame(minHeight: 56)
-        .glassEffect(.regular, in: Capsule())
+        .glassEffect(.regular.interactive(), in: Capsule())
         .overlay {
-            Capsule().strokeBorder(inputFocused ? theme.accent(scheme).opacity(0.65) : theme.line(scheme).opacity(0.55), lineWidth: 1)
+            Capsule().strokeBorder(theme.line(scheme).opacity(0.55), lineWidth: 1)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

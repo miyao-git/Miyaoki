@@ -56,7 +56,6 @@ final class WordListModel {
 /// searchable（液态玻璃、底部に置かれる）。自前の検索欄は持たない。
 /// 行タップで詳細を下から上がる浮動シートで開く（web の弹层と同じ担当）。
 struct WordsView: View {
-    var onBack: () -> Void
     var onAsk: (WordCard) -> Void
     @Environment(ThemeStore.self) var themeStore
     @Environment(\.colorScheme) var scheme

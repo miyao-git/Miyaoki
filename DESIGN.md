@@ -144,9 +144,18 @@
   `app/server.py` 接口与 VPS 构建链继续维护。后文 1–7 节的 web 规范只约束冻结的 web 页面，新功能一律原生实现。
 - 迁移原则：**能用系统原生组件/手势/转场就不自绘**。页面导航用 `NavigationStack`（推入/返回转场与左缘
   互动返回由系统承担，转场时页面带与设备屏幕一致的圆角，不要自写平移+方角裁剪）；设置用 `Form`、
-  详情用 push、AI 聊天用全屏盖、键盘由系统避让。模型层用 `@Observable`，不要回到 `ObservableObject`。
+  详情用 push、AI 聊天也是栈内 push 整页、键盘由系统避让。模型层用 `@Observable`，不要回到 `ObservableObject`。
   背词页与其他页面一样是栈内整页：左缘互动返回交给系统（转场圆角系统自带），页内手势只认非左缘
   右滑（回上一词），左缘满足阈值时程序化返回兜底。不要为背词页另造覆盖层/裁剪转场。
+  横滑无自有语义的页面（記録/設定/AIチャット）は画面中央起手でも戻れるよう系统の
+  `interactiveContentPopGestureRecognizer` を栈顶に応じて開閉する（`Shared.swift` の contentPop）。
+  聊天页从中间滑不动的真因是 SwiftUI `ScrollView` 的 pan recognizer 先食了横滑：
+  给纵向 scroll view 的 pan 加「等 content pop 失败」（`require(toFail:)`）后系统ポップが勝つ。
+  単語一覧／補充待ち（横滑=切替）・背詞（横滑=直前語）は対象外で閉じたまま。
+  系统返回ボタンを隠すと SwiftUI は互動ポップも一緒に切るため、チャット頁でも戻るボタンは残す。
+  首页も导航栏を隐藏せず常驻させる（左の題字＋右上の補充待ち/設定を bar 内に描く）。
+  バーを隠すと子ページから戻る際に表示/非表示の変形が走り、戻るボタン・タイトル・
+  principal の進捗が跳ねてコンテンツとずれ続ける（真机で確認）。タイトル類は principal のまま。
 - **液态玻璃（Liquid Glass）按层使用**（依 Apple HIG / Adopting Liquid Glass）：
   - 只给漂浮的控制层：底部操作栏（AI 入口+评分，用一个 `GlassEffectContainer` 成组）、顶栏/头部图标钮、
     聊天发送键、各页唯一主按钮（`glassProminent`）。次要按钮用 `.glass`，高强调才用 tint。

@@ -2,7 +2,6 @@ import SwiftUI
 
 /// 学習記録：学習日ごとに降順・漸進ロード（/api/activity）。
 struct ActivityView: View {
-    var onBack: () -> Void
     @Environment(ThemeStore.self) var themeStore
     @Environment(\.colorScheme) var scheme
 

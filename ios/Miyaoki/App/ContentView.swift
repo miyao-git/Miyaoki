@@ -3,8 +3,9 @@ import Observation
 
 /// ルート：NavigationStack で全画面を積む。
 /// 推入・戻るの遷移とデバイス角のクリップはシステムのものを使う（iOS 26+ の標準挙動）。
-/// 左縁の右滑りで戻るのはシステムのインタラクティブポップ（バー表示が前提）が担当し、
-/// 背詞ページ固有の「右滑りで直前の語に戻る」はページ側のジェスチャーが担う。
+/// 戻るは全部システムのインタラクティブポップ：左縁は最初から、横滑りに意味の無い
+/// ページ（記録/設定/AIチャット）は画面中央起手も対象（contentPopEnabled で開閉）。
+/// 背詞ページ固有の「非左縁の右滑りで直前の語に戻る」だけページ側ジェスチャーが担う。
 struct ContentView: View {
     @Environment(\.colorScheme) var scheme
     @State private var themeStore = ThemeStore()
@@ -15,10 +16,9 @@ struct ContentView: View {
     @State private var vm: StudyViewModel?
     @State private var resumable: StudyProgress?
     @State private var starting = false
-    @State private var chatTarget: ChatTarget?
 
     enum Page: Hashable {
-        case study, words, activity, pending, settings
+        case study, words, activity, pending, settings, chat(ChatTarget)
     }
 
     var body: some View {
@@ -36,9 +36,9 @@ struct ContentView: View {
                 onPending: { path.append(.pending) },
                 onSettings: { path.append(.settings) }
             )
+            .contentPop(enabled: contentPopEnabled)
             .navigationDestination(for: Page.self) { page in
                 destination(page)
-                    .edgeBackPop(onBack: popLast, anywhere: page == .activity || page == .settings)
             }
         }
         .environment(themeStore)
@@ -52,11 +52,15 @@ struct ContentView: View {
                 Task { await reloadHome() }
             }
         }
-        .fullScreenCover(item: $chatTarget) { target in
-            AIChatView(target: target, onCardChanged: {
-                Task { await vm?.refreshCurrentCard(identifier: target.identifier) }
-            })
-            .environment(themeStore)
+    }
+
+    /// システムの全画面インタラクティブポップを開く栈顶ページ：横滑り専用ジェスチャの無い記録/設定/AIチャットだけ。
+    /// 単語一覧（切替）・補充待ち（切替）・背詞（直前語へ）は閉じたままシステムの左縁ポップに任せる。
+    private var contentPopEnabled: Bool {
+        guard let last = path.last else { return false }
+        switch last {
+        case .activity, .settings, .chat: return true
+        default: return false
         }
     }
 
@@ -73,23 +77,27 @@ struct ContentView: View {
                     onQuit: quitToHome,
                     onAI: {
                         guard let c = vm.current else { return }
-                        chatTarget = ChatTarget(identifier: c.identifier, headline: c.headline ?? c.primaryForm)
+                        path.append(.chat(ChatTarget(identifier: c.identifier, headline: c.headline ?? c.primaryForm)))
                     }
                 )
             }
         case .words:
-            WordsView(onBack: popLast, onAsk: { card in
-                chatTarget = ChatTarget(identifier: card.identifier, headline: card.headline ?? card.primaryForm)
+            WordsView(onAsk: { card in
+                path.append(.chat(ChatTarget(identifier: card.identifier, headline: card.headline ?? card.primaryForm)))
             })
         case .activity:
-            ActivityView(onBack: popLast)
+            ActivityView()
         case .pending:
-            PendingView(onBack: popLast)
+            PendingView()
         case .settings:
             SettingsView(initial: home?.settings, learningDefaults: home?.learningDefaults, onBack: popLast, onSaved: { settings in
                 themeStore.themeName = settings.theme ?? ""
                 Task { await reloadHome() }
             })
+        case .chat(let target):
+            AIChatView(target: target, onCardChanged: {
+                Task { await vm?.refreshCurrentCard(identifier: target.identifier) }
+            }, onClose: popLast)
         }
     }
 
