@@ -43,7 +43,9 @@ struct StudyView: View {
         .simultaneousGesture(edgeDrag)
         .animation(.easeOut(duration: 0.3), value: vm.revealedCount)
         .onChange(of: vm.current?.identifier) { _, _ in typedText = "" }
-        .onChange(of: vm.revealedCount) { _, count in if count > 0 { typedText = "" } }
+        .onChange(of: vm.revealedCount) { _, count in
+            if count > 0 { typedText = ""; typedFocused = false }
+        }
         .alert("アーカイブしますか？", isPresented: $showArchiveConfirm) {
             Button("キャンセル", role: .cancel) {}
             Button("アーカイブ") { vm.archiveCurrent() }
@@ -96,7 +98,7 @@ struct StudyView: View {
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(theme.card2(scheme))
+                    Capsule().fill(scheme == .dark ? theme.card2(scheme) : theme.line(scheme).opacity(0.7))
                     Capsule().fill(theme.accent(scheme))
                         .frame(width: geo.size.width * progressFraction)
                 }
@@ -155,12 +157,14 @@ struct StudyView: View {
                     zhSection(c)
                         .transition(layerTransition)
                 }
+                Color.clear.frame(height: 60)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 6)
         .padding(.top, 10)
         .padding(.bottom, 20)
+        .onTapGesture { vm.nextLayer() }
     }
 
     private var layerTransition: AnyTransition {
@@ -499,6 +503,7 @@ struct StudyView: View {
                     Text("\(i + 1).")
                         .font(.system(size: 17))
                         .foregroundStyle(theme.dim(scheme))
+                        .padding(.top, d.tokens == nil ? 0 : 14)
                     TokenRubyView(def: d)
                         .font(.system(size: 17))
                 }
@@ -662,9 +667,9 @@ struct StudyView: View {
                 RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
                     .fill(theme.card(scheme))
                 RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .fill(color.opacity(0.14))
+                    .fill(color.opacity(0.17))
                 RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .strokeBorder(color.opacity(0.6), lineWidth: 1)
+                    .strokeBorder(color.opacity(0.7), lineWidth: 1)
                 if busy {
                     ProgressView()
                         .tint(theme.fg(scheme))
@@ -728,14 +733,14 @@ private struct TokenRubyView: View {
         if let tokens = def.tokens, !tokens.isEmpty {
             FlowLayout(spacing: 1) {
                 ForEach(Array(tokens.enumerated()), id: \.offset) { _, t in
-                    VStack(alignment: .center, spacing: 1) {
+                    // 箱幅は注音込みで取るが左揃えにする（中央揃えだと本文の前後両側に余白が割れて間延びする）
+                    VStack(alignment: .leading, spacing: 1) {
                         if let reading = t.reading, !reading.isEmpty {
                             Text(reading)
                                 .font(.system(size: 12))
                                 .foregroundStyle(themeStore.theme.dim(scheme))
                         } else {
-                            Text(" ")
-                                .font(.system(size: 12))
+                            Color.clear.frame(width: 1, height: 13)
                         }
                         Text(t.text)
                     }

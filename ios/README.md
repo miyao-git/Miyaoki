@@ -16,6 +16,17 @@ Signing & Capabilities 中选择自己的 Team；Bundle ID 可按需修改。免
 签名 7 天到期，插 Mac 点 Run 即续签（数据不丢）；常驻自签可配合 AltStore（走 Mac 端
 AltServer，不占 VPN，Tailscale 照常连 VPS）。
 
+命令行装机（已在 GUI 里选好 Team 的前提下）：不要传 `DEVELOPMENT_TEAM` 覆盖（传证书
+CN 里的 team id 会报 No Account for Team），让 Xcode 按 xcuserstate 的选择解析即可：
+
+```bash
+xcodebuild -project ios/Miyaoki.xcodeproj -scheme Miyaoki \
+  -destination id=<iPhone UDID> -derivedDataPath /tmp/mk-derived build
+xcrun devicectl device install app --device <iPhone UDID> \
+  /tmp/mk-derived/Build/Products/Debug-iphoneos/Miyaoki.app
+xcrun devicectl device process launch --device <iPhone UDID> com.miyaoki.Miyaoki
+```
+
 ## 服务器地址
 
 默认连 `http://127.0.0.1:8765`（模拟器连本机开发服）。真机上在首页底部的「サーバーURL」

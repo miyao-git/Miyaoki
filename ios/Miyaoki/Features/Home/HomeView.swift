@@ -7,6 +7,7 @@ struct HomeView: View {
     @Environment(\.colorScheme) var scheme
 
     var home: HomeInfo?
+    var isStudyActive: Bool = false
     var resumableCount: Int?
     var loading: Bool
     var errorMessage: String?
@@ -15,6 +16,7 @@ struct HomeView: View {
 
     @State private var serverURLText: String = APIClient.baseURLString
     @State private var showURLSaved = false
+    @FocusState private var urlFocused: Bool
 
     private var theme: AppTheme { themeStore.theme }
 
@@ -52,13 +54,15 @@ struct HomeView: View {
                 Button(action: onStart) {
                     ZStack {
                         RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                            .fill(theme.accent(scheme))
+                            .fill(theme.card(scheme))
+                        RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                            .strokeBorder(theme.accent(scheme), lineWidth: 1.5)
                         if loading {
-                            ProgressView().tint(.white)
+                            ProgressView().tint(theme.accent(scheme))
                         } else {
                             Text(startTitle)
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(theme.accent(scheme))
                         }
                     }
                     .frame(height: 54)
@@ -69,7 +73,7 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 60)
+            .padding(.top, 48)
 
             Spacer()
 
@@ -78,6 +82,9 @@ struct HomeView: View {
                 .padding(.bottom, 24)
         }
         .background(theme.bg(scheme))
+        .onChange(of: isStudyActive) { _, active in
+            if active { urlFocused = false }
+        }
     }
 
     private var startTitle: String {
@@ -113,6 +120,13 @@ struct HomeView: View {
         .frame(maxWidth: .infinity)
     }
 
+    private func saveURL() {
+        APIClient.setBaseURLString(serverURLText)
+        urlFocused = false
+        showURLSaved = true
+        onReload()
+    }
+
     private var serverSettings: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("サーバーURL")
@@ -124,14 +138,13 @@ struct HomeView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled(true)
                     .keyboardType(.URL)
+                    .focused($urlFocused)
+                    .submitLabel(.done)
+                    .onSubmit { saveURL() }
                     .padding(.horizontal, 12).padding(.vertical, 10)
                     .background(theme.card2(scheme), in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
                     .accessibilityLabel("サーバーURL")
-                Button {
-                    APIClient.setBaseURLString(serverURLText)
-                    showURLSaved = true
-                    onReload()
-                } label: {
+                Button { saveURL() } label: {
                     Text("保存")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(theme.accent(scheme))

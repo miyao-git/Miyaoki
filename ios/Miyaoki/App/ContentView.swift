@@ -19,6 +19,7 @@ struct ContentView: View {
         ZStack {
             HomeView(
                 home: home,
+                isStudyActive: phase == .study,
                 resumableCount: resumable.map { $0.cards.count - $0.index },
                 loading: homeLoading || starting,
                 errorMessage: homeError,
