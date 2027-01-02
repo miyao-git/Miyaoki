@@ -313,10 +313,10 @@ function nextLayer() {
   S.layer++;
   const sc = $('#scroller');
   const surface = sc.querySelector('.study-surface');
-  // 揭示位置の底辺が底栏の渐变带（64px）に入ると末行が見えなくなるので、はみ出し分だけ上へずらす
+  // 揭示位置の底辺が底栏の渐变带（40px）に入ると末行が見えなくなるので、はみ出し分だけ上へずらす
   const fitReveal = el => {
     const sr = sc.getBoundingClientRect(), er = el.getBoundingClientRect();
-    const over = er.bottom - (sr.bottom - 70);
+    const over = er.bottom - (sr.bottom - 46);
     if (over > 0) sc.scrollTop += over;
   };
   if (key === 'word') {
