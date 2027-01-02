@@ -1,51 +1,118 @@
 import SwiftUI
+import Observation
 
-/// ルート：ホームの上に学習画面を重ねる（左縁の跟手ドラッグでホームが透けて見えるための置き方）。
-/// パイロット範囲はホーム → 学習 → 完了まで。AI チャット・単語一覧などは未実装（PWA が引き続き使える）。
+/// ルート：NavigationStack で全画面を積む。
+/// 推入・戻るの遷移とデバイス角のクリップはシステムのものを使う（iOS 26+ の標準挙動）。
+/// 左縁の右滑りでホームへ戻るのもシステムのインタラクティブポップが担当し、
+/// 背詞ページ固有の「右滑りで直前の語に戻る」はページ側のジェスチャーが担う。
 struct ContentView: View {
-    @StateObject private var themeStore = ThemeStore()
+    @Environment(\.colorScheme) var scheme
+    @State private var themeStore = ThemeStore()
     @State private var home: HomeInfo?
     @State private var homeLoading = true
     @State private var homeError: String?
-    @State private var phase: Phase = .home
-    @StateObject private var studyVM: StudyViewModelHolder = StudyViewModelHolder()
+    @State private var path: [Page] = []
+    @State private var vm: StudyViewModel?
     @State private var resumable: StudyProgress?
     @State private var starting = false
-    @State private var showAINotice = false
+    @State private var chatTarget: ChatTarget?
 
-    enum Phase { case home, study }
+    enum Page: Hashable {
+        case study, words, activity, pending, settings
+    }
 
     var body: some View {
-        ZStack {
+        NavigationStack(path: $path) {
             HomeView(
                 home: home,
-                isStudyActive: phase == .study,
                 resumableCount: resumable.map { $0.cards.count - $0.index },
                 loading: homeLoading || starting,
                 errorMessage: homeError,
                 onStart: startTapped,
-                onReload: { Task { await reloadHome() } }
+                onReload: { Task { await reloadHome() } },
+                onWords: { path.append(.words) },
+                onActivity: { path.append(.activity) },
+                onPending: { path.append(.pending) },
+                onSettings: { path.append(.settings) }
             )
-
-            if phase == .study, let vm = studyVM.model {
-                Group {
-                    if vm.isFinished {
-                        DoneView(vm: vm, home: home, busy: starting,
-                                 onHome: quitToHome,
-                                 onAgain: { Task { await startNewSession() } })
-                    } else {
-                        StudyView(vm: vm, onQuit: quitToHome, onAI: { showAINotice = true })
-                    }
-                }
-                .transition(.move(edge: .trailing))
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: Page.self) { page in
+                destination(page)
+                    .toolbar(.hidden, for: .navigationBar)
             }
         }
-        .environmentObject(themeStore)
+        .environment(themeStore)
+        .background(themeStore.theme.bg(scheme))
+        .onAppear { applyWindowBackground() }
+        .onChange(of: scheme) { _, _ in applyWindowBackground() }
         .task { await reloadHome() }
-        .alert("AI チャット", isPresented: $showAINotice) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("AI チャット画面は次のステップで実装します。このバー自体は背詞ページの最終形です。")
+        .fullScreenCover(item: $chatTarget) { target in
+            AIChatView(target: target, onCardChanged: {
+                Task { await vm?.refreshCurrentCard(identifier: target.identifier) }
+            })
+            .environment(themeStore)
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ page: Page) -> some View {
+        switch page {
+        case .study:
+            if let vm {
+                StudyView(
+                    vm: vm,
+                    home: home,
+                    starting: starting,
+                    onAgain: { Task { await startNewSession() } },
+                    onQuit: quitToHome,
+                    onAI: {
+                        guard let c = vm.current else { return }
+                        chatTarget = ChatTarget(identifier: c.identifier, headline: c.headline ?? c.primaryForm)
+                    }
+                )
+            }
+        case .words:
+            WordsView(onBack: popLast, onAsk: { card in
+                chatTarget = ChatTarget(identifier: card.identifier, headline: card.headline ?? card.primaryForm)
+            })
+        case .activity:
+            ActivityView(onBack: popLast)
+        case .pending:
+            PendingView(onBack: popLast)
+        case .settings:
+            SettingsView(initial: home?.settings, onBack: popLast, onSaved: { settings in
+                themeStore.themeName = settings.theme ?? ""
+                Task { await reloadHome() }
+            })
+        }
+    }
+
+    private func popLast() {
+        withAnimation(.easeOut(duration: 0.28)) {
+            if !path.isEmpty { path.removeLast() }
+        }
+    }
+
+    private func quitToHome() {
+        AudioService.shared.stop()
+        withAnimation(.easeOut(duration: 0.28)) { path.removeAll() }
+        Task { await reloadHome() }
+    }
+
+    /// 窗口底色与页面底色对齐：键盘圆角与页面裁剪边角露出的是窗口底色，不设为系统白会露异色边
+    private func applyWindowBackground() {
+        guard let window = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first?.windows.first else { return }
+        let color = UIColor(themeStore.theme.bg(scheme))
+        window.backgroundColor = color
+        // NavigationStack 容器的底色是系统色，页面安全区之外的边栏露出的是它，一并对齐
+        if let navClass = NSClassFromString("UINavigationController") {
+            func paint(_ view: UIView) {
+                if view.isKind(of: navClass) { view.backgroundColor = color }
+                view.subviews.forEach(paint)
+            }
+            window.subviews.forEach(paint)
         }
     }
 
@@ -68,9 +135,8 @@ struct ContentView: View {
     private func startTapped() {
         guard !starting else { return }
         if let resumable {
-            let vm = StudyViewModel(progress: resumable, dayKey: resumableDay())
-            studyVM.model = vm
-            withAnimation(.easeOut(duration: 0.3)) { phase = .study }
+            vm = StudyViewModel(progress: resumable, dayKey: resumableDay())
+            withAnimation(.easeOut(duration: 0.3)) { path = [.study] }
             return
         }
         Task { await startNewSession() }
@@ -100,24 +166,14 @@ struct ContentView: View {
                 return
             }
             resumable = nil
-            let vm = StudyViewModel(cards: resp.cards, dueLeft: resp.dueLeft ?? 0, dayKey: home.activityEnd)
-            studyVM.model = vm
-            withAnimation(.easeOut(duration: 0.3)) { phase = .study }
+            vm = StudyViewModel(cards: resp.cards, dueLeft: resp.dueLeft ?? 0, dayKey: home.activityEnd)
+            if !path.contains(.study) {
+                withAnimation(.easeOut(duration: 0.3)) { path.append(.study) }
+            }
         } catch {
             homeError = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }
     }
-
-    private func quitToHome() {
-        AudioService.shared.stop()
-        withAnimation(.easeOut(duration: 0.28)) { phase = .home }
-        Task { await reloadHome() }
-    }
-}
-
-/// StateObject で ViewModel を差し替えるための薄いホルダー（差し替え時に StudyView を作り直す）
-final class StudyViewModelHolder: ObservableObject {
-    @Published var model: StudyViewModel?
 }
 
 #Preview {

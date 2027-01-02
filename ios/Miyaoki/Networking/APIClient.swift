@@ -96,3 +96,42 @@ struct APIClient {
         }
     }
 }
+
+extension APIClient {
+    /// /api/ask 流式响应（NDJSON 一行一个 AskEvent）
+    static func askStream(_ body: AskRequest) throws -> AsyncThrowingStream<AskEvent, Error> {
+        var req = try request(path: "/api/ask", method: "POST", body: body)
+        req.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
+        req.timeoutInterval = 300
+
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+                    guard let http = resp as? HTTPURLResponse else {
+                        throw APIError.transport("不明な応答")
+                    }
+                    guard (200..<300).contains(http.statusCode) else {
+                        var text = ""
+                        for try await line in bytes.lines { text += line + "\n" }
+                        throw APIError.http(http.statusCode, text.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                    for try await line in bytes.lines {
+                        if Task.isCancelled { break }
+                        guard let data = line.data(using: .utf8),
+                              let event = try? JSONDecoder().decode(AskEvent.self, from: data) else { continue }
+                        continuation.yield(event)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    static func delete(_ path: String) async throws {
+        let _: OkResponse = try await perform(request(path: path, method: "DELETE", body: nil as EmptyBody?))
+    }
+}

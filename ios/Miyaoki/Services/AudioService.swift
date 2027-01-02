@@ -1,11 +1,10 @@
 import AVFoundation
-import Combine
 import Foundation
 
 /// 单词/例句音频：下载后缓存 Data 用 AVAudioPlayer 播放。
 /// 序列播放与 web 端一致：每条在尾音结束前 0.22s 切下一条；手动播放打断序列。
 @MainActor
-final class AudioService: ObservableObject {
+final class AudioService {
     static let shared = AudioService()
     private init() {}
 
@@ -16,7 +15,7 @@ final class AudioService: ObservableObject {
     private var cacheOrder: [String] = []
 
     /// 当前正在播的音频路径（给播放按钮一个说了算的反馈；不做声波动画）
-    @Published private(set) var playingPath: String?
+    private(set) var playingPath: String?
 
     func play(path: String?) {
         guard let url = APIClient.absoluteURL(forServerPath: path) else { return }

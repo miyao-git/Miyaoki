@@ -1,22 +1,21 @@
 import SwiftUI
 
-/// パイロットのホーム：開始ボタンとサーバーURL設定だけ。
-/// 学習記録・単語一覧・設定の本体は次ステップ（PWA 側が引き続き使える）。
+/// ホーム：開始ボタン → 学習記録 → 単語一覧データモジュール（web ホームと同順）。
+/// 右上のアイコンは補充待ち（inbox）と設定。
 struct HomeView: View {
-    @EnvironmentObject var themeStore: ThemeStore
+    @Environment(ThemeStore.self) var themeStore
     @Environment(\.colorScheme) var scheme
 
     var home: HomeInfo?
-    var isStudyActive: Bool = false
     var resumableCount: Int?
     var loading: Bool
     var errorMessage: String?
     var onStart: () -> Void
     var onReload: () -> Void
-
-    @State private var serverURLText: String = APIClient.baseURLString
-    @State private var showURLSaved = false
-    @FocusState private var urlFocused: Bool
+    var onWords: () -> Void
+    var onActivity: () -> Void
+    var onPending: () -> Void
+    var onSettings: () -> Void
 
     private var theme: AppTheme { themeStore.theme }
 
@@ -26,6 +25,8 @@ struct HomeView: View {
                 Text("Miyaoki")
                     .font(.system(size: 20, weight: .semibold))
                 Spacer()
+                headButton(systemImage: "tray", label: "補充待ち", action: onPending)
+                headButton(systemImage: "gearshape", label: "設定", action: onSettings)
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -51,39 +52,113 @@ struct HomeView: View {
                         .foregroundStyle(theme.accent(scheme))
                 }
 
-                Button(action: onStart) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                            .fill(theme.card(scheme))
-                        RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                            .strokeBorder(theme.accent(scheme), lineWidth: 1.5)
-                        if loading {
-                            ProgressView().tint(theme.accent(scheme))
-                        } else {
-                            Text(startTitle)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(theme.accent(scheme))
-                        }
-                    }
-                    .frame(height: 54)
-                    .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(loading || home == nil)
-                .padding(.horizontal, 20)
+                startButton
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 48)
 
-            Spacer()
+            modules
+                .padding(.top, 34)
 
-            serverSettings
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
+            Spacer()
         }
         .background(theme.bg(scheme))
-        .onChange(of: isStudyActive) { _, active in
-            if active { urlFocused = false }
+    }
+
+    private func headButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 19))
+                .foregroundStyle(theme.dim(scheme))
+                .frame(width: 42, height: 42)
+                .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var startButton: some View {
+        Button(action: onStart) {
+            ZStack {
+                if loading {
+                    ProgressView().tint(.white)
+                } else {
+                    Text(startTitle)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .contentShape(Squircle(cornerRadius: Radius.md))
+        }
+        .buttonStyle(.glassProminent)
+        .tint(theme.accent(scheme))
+        .disabled(loading || home == nil)
+        .padding(.horizontal, 20)
+    }
+
+    @ViewBuilder
+    private var modules: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            // 学習記録モジュール（熱力図、タップで記録一覧へ）
+            if let home {
+                HeatmapView(activity: home.activity ?? [], activityEnd: home.activityEnd, activeDays: home.activeDays, onTap: onActivity)
+            }
+
+            // 単語一覧データモジュール：学習済みを最後の評点で分段表示
+            Button(action: onWords) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("単語一覧")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(theme.fg(scheme))
+                        Spacer()
+                        if let total = home?.totalWords {
+                            Text("\(total) 語")
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.dim(scheme))
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.dim(scheme))
+                    }
+                    ratingBar
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var ratingBar: some View {
+        let counts = [1, 2, 3, 4].map { home?.ratingCounts?["\($0)"] ?? 0 }
+        let learned = counts.reduce(0, +)
+        return GeometryReader { geo in
+            HStack(spacing: 2) {
+                ForEach(1...4, id: \.self) { r in
+                    if counts[r - 1] > 0 {
+                        Rectangle()
+                            .fill(heatColor(r))
+                            .frame(width: max(2, geo.size.width * CGFloat(counts[r - 1]) / CGFloat(max(learned, 1))))
+                    }
+                }
+            }
+            .background(theme.card2(scheme))
+            .clipShape(Capsule())
+        }
+        .frame(height: 8)
+    }
+
+    private func heatColor(_ rating: Int) -> Color {
+        let accent = theme.accent(scheme)
+        switch rating {
+        case 1: return accent.opacity(0.35)
+        case 2: return accent.opacity(0.55)
+        case 3: return accent.opacity(0.75)
+        default: return accent
         }
     }
 
@@ -118,49 +193,5 @@ struct HomeView: View {
                 .foregroundStyle(theme.dim(scheme))
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private func saveURL() {
-        APIClient.setBaseURLString(serverURLText)
-        urlFocused = false
-        showURLSaved = true
-        onReload()
-    }
-
-    private var serverSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("サーバーURL")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(theme.dim(scheme))
-            HStack(spacing: 8) {
-                TextField("http://…:8765", text: $serverURLText)
-                    .font(.system(size: 15))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-                    .keyboardType(.URL)
-                    .focused($urlFocused)
-                    .submitLabel(.done)
-                    .onSubmit { saveURL() }
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(theme.card2(scheme), in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-                    .accessibilityLabel("サーバーURL")
-                Button { saveURL() } label: {
-                    Text("保存")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(theme.accent(scheme))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            if showURLSaved {
-                Text("保存しました。読み込み直します。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(theme.dim(scheme))
-            }
-            Text("既定は http://127.0.0.1:8765（Mac で開発サーバーを起動したときのシミュレータ用）。実機では VPS のアドレスを入れてください。")
-                .font(.system(size: 12))
-                .foregroundStyle(theme.dim(scheme))
-        }
     }
 }

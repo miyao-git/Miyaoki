@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 struct TypedAnswer: Equatable {
     var raw: String
@@ -8,17 +9,18 @@ struct TypedAnswer: Equatable {
 /// 背词页状态机，与 web 端 study.js 的行为一一对应：
 /// 五層揭示（只追加）、评分、直前の語に戻る（undo）、操作中归档跳卡、セット完了判定。
 @MainActor
-final class StudyViewModel: ObservableObject {
-    @Published private(set) var cards: [WordCard]
-    @Published private(set) var index: Int
-    @Published private(set) var revealedCount: Int = 0
-    @Published private(set) var done: [(card: WordCard, rating: Int)] = []
-    @Published private(set) var skipped: Set<Int> = []
-    @Published private(set) var typed: TypedAnswer?
-    @Published private(set) var ratingInFlight: Int?
-    @Published private(set) var isFinished = false
-    @Published var errorMessage: String?
-    @Published var toastMessage: String?
+@Observable
+final class StudyViewModel {
+    var cards: [WordCard]
+    var index: Int
+    var revealedCount: Int = 0
+    var done: [(card: WordCard, rating: Int)] = []
+    var skipped: Set<Int> = []
+    var typed: TypedAnswer?
+    var ratingInFlight: Int?
+    var isFinished = false
+    var errorMessage: String?
+    var toastMessage: String?
 
     private(set) var dueLeft: Int
     let dayKey: String
@@ -184,6 +186,19 @@ final class StudyViewModel: ObservableObject {
 
     private func saveSnapshot() {
         SessionStore.save(progress, day: dayKey)
+    }
+
+    /// AI チャットで現在の単語が修正された後の再取得（題型と hint は今回の出題のものなので保持）
+    func refreshCurrentCard(identifier: String) async {
+        guard let c = current, c.identifier == identifier else { return }
+        do {
+            var fresh: WordCard = try await APIClient.get("/api/word/\(identifier)")
+            fresh.mode = c.mode
+            fresh.hint = c.hint
+            cards[index] = fresh
+        } catch {
+            return // web 版と同じ：失敗しても学習は止めない
+        }
     }
 
     private func wordAudioPaths(_ c: WordCard) -> [String?] {

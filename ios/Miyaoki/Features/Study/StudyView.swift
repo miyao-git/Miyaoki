@@ -4,14 +4,15 @@ import SwiftUI
 /// 設問 → 第1タップで見出し（大単語＋直下の読み行）へ変形 → meta が続く同一ブロック →
 /// 例文・日本語の意味・中国語の意味が細い罫で区切られて足される。評点は常時フルカラーで底栏に常駐。
 struct StudyView: View {
-    @ObservedObject var vm: StudyViewModel
-    @EnvironmentObject var themeStore: ThemeStore
+    var vm: StudyViewModel
+    var home: HomeInfo?
+    var starting: Bool
+    var onAgain: () -> Void
+    @Environment(ThemeStore.self) var themeStore
     @Environment(\.colorScheme) var scheme
     var onQuit: () -> Void
     var onAI: () -> Void
 
-    @State private var dragX: CGFloat = 0
-    @State private var dragLocked = false
     @State private var showArchiveConfirm = false
     @State private var typedText = ""
     @FocusState private var typedFocused: Bool
@@ -19,27 +20,34 @@ struct StudyView: View {
     private var theme: AppTheme { themeStore.theme }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topbar
-            ScrollViewReader { proxy in
-                ScrollView {
-                    content
-                        .padding(.horizontal, 8)
-                        .padding(.top, 40)
-                        .padding(.bottom, 28)
-                }
-                .onChange(of: vm.revealedCount) { _, count in
-                    guard count > 0, let c = vm.current else { return }
-                    let key = c.layers[min(count - 1, c.layers.count - 1)]
-                    withAnimation(.easeOut(duration: 0.3)) {
-                        proxy.scrollTo(anchorID(for: key), anchor: .bottom)
+        Group {
+            if vm.isFinished {
+                DoneView(vm: vm, home: home, busy: starting,
+                         onHome: onQuit,
+                         onAgain: onAgain)
+            } else {
+                VStack(spacing: 0) {
+                    topbar
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            content
+                                .padding(.horizontal, 8)
+                                .padding(.top, 40)
+                                .padding(.bottom, 28)
+                        }
+                        .onChange(of: vm.revealedCount) { _, count in
+                            guard count > 0, let c = vm.current else { return }
+                            let key = c.layers[min(count - 1, c.layers.count - 1)]
+                            withAnimation(.easeOut(duration: 0.3)) {
+                                proxy.scrollTo(anchorID(for: key), anchor: .bottom)
+                            }
+                        }
                     }
+                    bottombar
                 }
             }
-            bottombar
         }
-        .background(theme.bg(scheme))
-        .offset(x: dragX)
+        .background(theme.bg(scheme).ignoresSafeArea())
         .simultaneousGesture(edgeDrag)
         .animation(.easeOut(duration: 0.3), value: vm.revealedCount)
         .onChange(of: vm.current?.identifier) { _, _ in typedText = "" }
@@ -62,7 +70,7 @@ struct StudyView: View {
                 Text(toast)
                     .font(.system(size: 14))
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(theme.card2(scheme), in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                    .background(theme.card2(scheme), in: Squircle(cornerRadius: Radius.md))
                     .padding(.bottom, 150)
                     .transition(.opacity)
                     .task {
@@ -86,15 +94,15 @@ struct StudyView: View {
     private var topbar: some View {
         HStack(spacing: 10) {
             Button(action: onQuit) {
-                HStack(spacing: 1) {
-                    Image(systemName: "chevron.backward").font(.system(size: 15, weight: .semibold))
-                    Text("ホーム").font(.system(size: 15))
-                }
-                .foregroundStyle(theme.dim(scheme))
-                .frame(minHeight: 38)
-                .contentShape(Rectangle())
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(theme.dim(scheme))
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("ホームに戻る")
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -116,7 +124,8 @@ struct StudyView: View {
                     .font(.system(size: 19))
                     .foregroundStyle(theme.dim(scheme))
                     .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("アーカイブ")
@@ -273,9 +282,9 @@ struct StudyView: View {
                 .focused($typedFocused)
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .frame(width: 190)
-                .background(theme.card2(scheme), in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                .background(theme.card2(scheme), in: Squircle(cornerRadius: Radius.sm))
                 .overlay {
-                    RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                    Squircle(cornerRadius: Radius.sm)
                         .strokeBorder(theme.line(scheme), lineWidth: 1)
                 }
                 .onSubmit { confirmTyped() }
@@ -283,7 +292,7 @@ struct StudyView: View {
             Button("確認") { confirmTyped() }
                 .font(.system(size: 14))
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(theme.card2(scheme), in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                .background(theme.card2(scheme), in: Squircle(cornerRadius: Radius.sm))
                 .buttonStyle(.plain)
         }
     }
@@ -437,7 +446,7 @@ struct StudyView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(theme.accent(scheme).opacity(0.10), in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .background(theme.accent(scheme).opacity(0.10), in: Squircle(cornerRadius: Radius.sm))
         .onTapGesture { vm.nextLayer() }
     }
 
@@ -456,7 +465,7 @@ struct StudyView: View {
         .lineSpacing(3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(AppTheme.warn.opacity(0.09), in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .background(AppTheme.warn.opacity(0.09), in: Squircle(cornerRadius: Radius.sm))
         .onTapGesture { vm.nextLayer() }
     }
 
@@ -620,6 +629,7 @@ struct StudyView: View {
     // MARK: Bottombar
 
     private var bottombar: some View {
+        GlassEffectContainer(spacing: 8) {
         VStack(spacing: 0) {
             Button(action: onAI) {
                 HStack(spacing: 10) {
@@ -632,18 +642,14 @@ struct StudyView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(theme.accent(scheme))
                         .frame(width: 40, height: 40)
-                        .background(theme.accent(scheme).opacity(0.14), in: Circle())
+                        .background(theme.accent(scheme).opacity(0.14), in: Squircle(cornerRadius: 20))
                 }
                 .padding(.leading, 20).padding(.trailing, 6)
+                .frame(maxWidth: .infinity)
                 .frame(height: 52)
-                .background(theme.card(scheme), in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
-                        .strokeBorder(theme.line(scheme), lineWidth: 1)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+                .contentShape(Squircle(cornerRadius: Radius.xl))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
             .accessibilityLabel("AIに質問")
             .padding(.bottom, 18)
 
@@ -657,138 +663,57 @@ struct StudyView: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
+        }
         .background(theme.bg(scheme))
+    }
+
+    /// ガラス上の評点文字色（浅色では元のパステル色が白地で読めないため寄せる）
+    private func rateLabelColor(_ color: Color, rating: Int) -> Color {
+        guard scheme == .light else { return color }
+        switch rating {
+        case 1: return Color(red: 0.85, green: 0.16, blue: 0.20)
+        case 2: return Color(red: 0.70, green: 0.34, blue: 0.02)
+        case 3: return Color(red: 0.02, green: 0.45, blue: 0.25)
+        default: return color
+        }
     }
 
     private func rateButton(rating: Int, label: String, color: Color) -> some View {
         let busy = vm.ratingInFlight == rating
         return Button { vm.rate(rating) } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .fill(theme.card(scheme))
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .fill(color.opacity(0.17))
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .strokeBorder(color.opacity(0.7), lineWidth: 1)
                 if busy {
                     ProgressView()
-                        .tint(theme.fg(scheme))
                 } else {
                     Text(label)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(theme.fg(scheme))
+                        .foregroundStyle(rateLabelColor(color, rating: rating))
                 }
             }
             .frame(maxWidth: .infinity)
             .frame(height: 50)
-            .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .contentShape(Squircle(cornerRadius: Radius.md))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .tint(color)
         .disabled(vm.ratingInFlight != nil || vm.current == nil)
         .accessibilityLabel(label)
     }
 
     // MARK: Gestures
 
-    /// 左縁（28pt 以内）始手の右滑りだけがホームへ戻る跟手拖拽、それ以外は「直前の語に戻る」。
+    /// 非左縁の右滑りで「直前の語に戻る」。左縁の右滑りはシステムの互动返回が優先し、
+    /// 届かない場合だけ閾値超過でプログラムに戻る（戻る遷移の角はシステムのもの）。
     private var edgeDrag: some Gesture {
-        DragGesture(minimumDistance: 18)
-            .onChanged { value in
-                guard value.startLocation.x < 28 else { return }
-                if !dragLocked, value.translation.width > 12, value.translation.width > abs(value.translation.height) {
-                    dragLocked = true
-                }
-                if dragLocked {
-                    dragX = max(0, value.translation.width)
-                }
-            }
+        DragGesture(minimumDistance: 22)
             .onEnded { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
-                defer { dragLocked = false }
-                if value.startLocation.x < 28, dragLocked {
-                    if dx > 90 {
-                        withAnimation(.easeIn(duration: 0.2)) { dragX = 0 }
-                        onQuit()
-                    } else {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { dragX = 0 }
-                    }
+                if value.startLocation.x < 28 {
+                    if dx > 90 { onQuit() }
                 } else if dx > 60, dx > abs(dy) * 1.5 {
                     vm.back()
                 }
             }
-    }
-}
-
-// MARK: - Ruby tokens（日本語の意味の振仮名）
-
-/// token を行ごとに並べ、読みのある token の上に小さく読みを付ける。
-/// 読みのない token も同じ高さの空行を持つので、本文の行がそろう。
-private struct TokenRubyView: View {
-    var def: JpnDef
-    @Environment(\.colorScheme) var scheme
-    @EnvironmentObject var themeStore: ThemeStore
-
-    var body: some View {
-        if let tokens = def.tokens, !tokens.isEmpty {
-            FlowLayout(spacing: 1) {
-                ForEach(Array(tokens.enumerated()), id: \.offset) { _, t in
-                    // 箱幅は注音込みで取るが左揃えにする（中央揃えだと本文の前後両側に余白が割れて間延びする）
-                    VStack(alignment: .leading, spacing: 1) {
-                        if let reading = t.reading, !reading.isEmpty {
-                            Text(reading)
-                                .font(.system(size: 12))
-                                .foregroundStyle(themeStore.theme.dim(scheme))
-                        } else {
-                            Color.clear.frame(width: 1, height: 13)
-                        }
-                        Text(t.text)
-                    }
-                    .fixedSize()
-                }
-            }
-        } else {
-            Text(def.text)
-        }
-    }
-}
-
-private struct FlowLayout: Layout {
-    var spacing: CGFloat = 2
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var rows: [[CGSize]] = [[]]
-        var rowWidth: CGFloat = 0
-        for sub in subviews {
-            let size = sub.sizeThatFits(.unspecified)
-            if rowWidth + size.width > maxWidth, !rows[rows.count - 1].isEmpty {
-                rows.append([])
-                rowWidth = 0
-            }
-            rows[rows.count - 1].append(size)
-            rowWidth += size.width + spacing
-        }
-        let height = rows.map { $0.map(\.height).max() ?? 0 }.reduce(0, +)
-        let width = rows.map { $0.map(\.width).reduce(0, +) + spacing * CGFloat(max(0, $0.count - 1)) }.max() ?? 0
-        return CGSize(width: min(width, maxWidth), height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
-        let maxWidth = bounds.width
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-        for sub in subviews {
-            let size = sub.sizeThatFits(.unspecified)
-            if x + size.width > bounds.minX + maxWidth, x > bounds.minX {
-                x = bounds.minX
-                y += rowHeight
-                rowHeight = 0
-            }
-            sub.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
     }
 }

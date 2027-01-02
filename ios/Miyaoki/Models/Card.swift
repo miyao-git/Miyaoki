@@ -21,6 +21,7 @@ struct WordCard: Codable, Identifiable, Equatable {
     var mode: String
     var isNew: Bool = false
     var reps: Int = 0
+    var archived: Bool = false
     var hint: String?
     var weak: WeakInfo?
 
@@ -31,7 +32,7 @@ struct WordCard: Codable, Identifiable, Equatable {
     var variantForms: [String] { forms.filter { $0 != primaryForm } }
 
     enum CodingKeys: String, CodingKey {
-        case identifier, headline, reading, forms, ruby, audio, examples, senses, extras, jlpt, mode, reps, hint, weak
+        case identifier, headline, reading, forms, ruby, audio, examples, senses, extras, jlpt, mode, reps, hint, weak, archived
         case primaryForm = "primary_form"
         case altReadings = "alt_readings"
         case hasKanji = "has_kanji"

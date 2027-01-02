@@ -55,8 +55,9 @@ struct AppTheme {
     func mark(_ scheme: ColorScheme) -> Color { scheme == .dark ? Self.markDark : Self.markLight }
 }
 
-final class ThemeStore: ObservableObject {
-    @Published var themeName: String {
+@Observable
+final class ThemeStore {
+    var themeName: String {
         didSet { UserDefaults.standard.set(themeName, forKey: "themeName") }
     }
 

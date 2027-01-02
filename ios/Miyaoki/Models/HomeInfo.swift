@@ -9,14 +9,23 @@ struct HomeInfo: Codable, Equatable {
     var reviewsToday: Int?
     var activityEnd: String
     var settings: PublicSettings
+    var totalWords: Int?
+    var learned: Int?
+    var activeDays: Int?
+    var ratingCounts: [String: Int]?
+    var activity: [HeatPoint]?
 
     enum CodingKeys: String, CodingKey {
-        case due, settings
+        case due, settings, learned
         case newLeft = "new_left"
         case reviewLeft = "review_left"
         case newToday = "new_today"
         case reviewsToday = "reviews_today"
         case activityEnd = "activity_end"
+        case totalWords = "total_words"
+        case activeDays = "active_days"
+        case ratingCounts = "rating_counts"
+        case activity
     }
 }
 
@@ -24,11 +33,27 @@ struct PublicSettings: Codable, Equatable {
     var sessionSize: Int
     var dayStartHour: Int?
     var theme: String?
+    var newPerDay: Int?
+    var reviewCap: Int?
+    var desiredRetention: Double?
+    var llmUrl: String?
+    var llmModel: String?
+    var llmKeySet: Bool?
+    var notifyEnabled: Bool?
+    var notifyTime: String?
 
     enum CodingKeys: String, CodingKey {
+        case theme
         case dayStartHour = "day_start_hour"
         case sessionSize = "session_size"
-        case theme
+        case newPerDay = "new_per_day"
+        case reviewCap = "review_cap"
+        case desiredRetention = "desired_retention"
+        case llmUrl = "llm_url"
+        case llmModel = "llm_model"
+        case llmKeySet = "llm_key_set"
+        case notifyEnabled = "notify_enabled"
+        case notifyTime = "notify_time"
     }
 }
 

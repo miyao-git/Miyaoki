@@ -3,8 +3,8 @@ import SwiftUI
 /// セット完了画面：✓＋題字＋枚数を一塊に中央へ。主ボタンは当日状態で切り替える
 /// （未完了なら「もう1セット」、当日完了なら「ホーム」）。
 struct DoneView: View {
-    @ObservedObject var vm: StudyViewModel
-    @EnvironmentObject var themeStore: ThemeStore
+    var vm: StudyViewModel
+    @Environment(ThemeStore.self) var themeStore
     @Environment(\.colorScheme) var scheme
     var home: HomeInfo?
     var busy: Bool
@@ -100,26 +100,31 @@ struct DoneView: View {
     }
 
     private func actionButton(title: String, primary: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Group {
+            if primary {
+                Button(action: action) { actionLabel(title: title) }
+                    .buttonStyle(.glassProminent)
+                    .tint(theme.accent(scheme))
+            } else {
+                Button(action: action) { actionLabel(title: title) }
+                    .buttonStyle(.glass)
+            }
+        }
+        .disabled(busy)
+        .accessibilityLabel(title)
+    }
+
+    private func actionLabel(title: String) -> some View {
             ZStack {
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .fill(primary ? theme.accent(scheme) : theme.card(scheme))
-                if !primary {
-                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                        .strokeBorder(theme.line(scheme), lineWidth: 1)
-                }
                 if busy {
-                    ProgressView().tint(primary ? .white : theme.fg(scheme))
+                    ProgressView()
                 } else {
                     Text(title)
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(primary ? .white : theme.fg(scheme))
                 }
             }
+            .frame(maxWidth: .infinity)
             .frame(height: 54)
-            .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
+            .contentShape(Squircle(cornerRadius: Radius.md))
     }
 }
