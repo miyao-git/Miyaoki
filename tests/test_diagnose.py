@@ -42,7 +42,7 @@ def make_db():
     con.execute("create table words (identifier text primary key, headline text, reading text,"
                 " alt_readings text, senses text, jpn_defs text)")
     con.execute("create table reviews (id integer primary key autoincrement, identifier text,"
-                " rating integer, mode text, reviewed_at text)")
+                " rating integer, mode text, reviewed_at text, answer text)")
     return con
 
 
@@ -51,10 +51,11 @@ def add_word(con, ident, senses='[{"zh":["规模"]}]'):
                 (ident, "きぼ【規模】", "きぼ", "[]", senses, '[{"text":"物事の大きさ"}]'))
 
 
-def add_reviews(con, ident, ratings, mode="kanji"):
-    for r in ratings:
-        con.execute("insert into reviews (identifier, rating, mode, reviewed_at) values (?,?,?,?)",
-                    (ident, r, mode, "2026-01-01T00:00:00"))
+def add_reviews(con, ident, ratings, mode="kanji", answers=None):
+    for i, r in enumerate(ratings):
+        con.execute("insert into reviews (identifier, rating, mode, reviewed_at, answer) values (?,?,?,?,?)",
+                    (ident, r, mode, "2026-01-01T00:00:00",
+                     answers[i] if answers and i < len(answers) else None))
 
 
 con = make_db()
@@ -150,6 +151,34 @@ check("weak_payload 統計+ヒント統合",
 check("非苦手語は None", server.weak_payload(prof, hints, "A") is None)
 check("苦手だがヒント未生成でも統計は出る",
       server.weak_payload({"A": prof["B"]}, {}, "A")["bad"] == 8)
+
+# ---- 実際の誤読が prompt と key に入る ----
+con2 = make_db()
+add_word(con2, "F")
+add_reviews(con2, "F", [1, 2], "kanji", answers=["きぼう", "キボ"])
+prof2 = diagnose.weak_profiles(con2)
+llm_judge._call = lambda p, *a, **k: {"confusions": [], "hook": "x"}
+prompts = []
+def spy_call(p, *a, **k):
+    prompts.append(p)
+    return {"confusions": [], "hook": "x"}
+llm_judge._call = spy_call
+diagnose.ensure_hints(con2, prof2)
+check("誤読（正規化済み・重複除去）が prompt に乗る",
+      prompts and "誤読" in prompts[0] and "きぼう" in prompts[0] and "きぼ" + "\n" not in prompts[0])
+n2 = len(prompts)
+diagnose.ensure_hints(con2, prof2)
+check("誤読が変わらなければ再問しない", len(prompts) == n2)
+add_reviews(con2, "F", [2], "kanji", answers=["きむ"])      # 新たな別の誤読
+diagnose.ensure_hints(con2, prof2)
+check("新しい誤読でヒントを作り直す", len(prompts) == n2 + 1 and "きむ" in prompts[-1])
+# 正解を打った記録は誤読に数えない
+con3 = make_db()
+add_word(con3, "G")
+add_reviews(con3, "G", [1, 2], "kanji", answers=["きぼ", "きぼ"])
+p3 = diagnose._prompt("{}", diagnose.weak_profiles(con3)["G"],
+                      diagnose._wrong_answers(con3, "G", {"きぼ"}))
+check("正解と一致する入力は誤読に入れない", "誤読" not in p3)
 
 print()
 print("FAILURES:", fails if fails else "none")

@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS reviews (
   duration_ms  INTEGER,
   reviewed_at  TEXT NOT NULL,
   state_before TEXT,
-  state_after  TEXT
+  state_after  TEXT,
+  answer       TEXT
 );
 CREATE INDEX IF NOT EXISTS reviews_ident ON reviews(identifier);
 

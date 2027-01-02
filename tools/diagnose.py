@@ -16,7 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import llm_judge  # noqa: E402
-from common import APP_DB  # noqa: E402
+from common import APP_DB, kata2hira  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HINTS_PATH = os.path.join(ROOT, "data", "diagnosis_hints.json")
@@ -72,13 +72,30 @@ def _word_data(row):
     }, ensure_ascii=False, sort_keys=True)
 
 
-def _prompt(word, prof):
+def _wrong_answers(con, ident, readings):
+    """漢字問題で実際に入力して外れた読み（新しい順・重複除去）。個人化辨析の原料。"""
+    out, seen = [], set()
+    for (a,) in con.execute(
+            "select answer from reviews where identifier=? and answer is not null order by id desc limit 12",
+            (ident,)):
+        norm = kata2hira(a.replace(" ", "").replace("　", "").strip())
+        if norm and norm not in readings and norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out[:4]
+
+
+def _prompt(word, prof, wrong):
     parts = [f"{MODE_DESC.get(m, m)}で {b}/{prof['n_mode'][m]} 回失敗" for m, b in prof["by_mode"].items()]
+    wrong_line = (f"\nこの学習者が漢字問題で実際に入力した誤読（新しい順）：{'、'.join(wrong)}"
+                  "\n→ hook はまずこの誤読を直接矯正すること（なぜそう打ちがちか、正しい読みとの差を一句で）。"
+                  if wrong else "")
     return f"""ユーザーは中国語母語の日本語学習者。以下の単語を繰り返し忘れている
 （直近{prof['n']}回の復習で「忘れた/難しい」{prof['bad']}回：{'、'.join(parts)}）。
 
 単語データ：
 {word}
+{wrong_line}
 
 この学習者がこの単語を何と混同しそうか、なかなか覚えられない理由を推測し、
 混同候補と記憶の手がかりを JSON だけで出力せよ（前後に説明文を書かない）：
@@ -122,13 +139,19 @@ def ensure_hints(con, profiles=None, force=False):
         if row is None:
             continue
         word = _word_data(row)
-        # key に ident を含める：語データが同じでも別々の語は別々に判定する
-        key = llm_judge.task_key("diag:" + ident, "v1", word)
+        # 実際の誤読は判定対象の一部：誤答が増えたら（翌日の）ヒントも作り直す
+        readings = {kata2hira(r) for r in [row[1]] +
+                    [a.get("r") for a in json.loads(row[2] or "[]") if a.get("r")]}
+        wrong = _wrong_answers(con, ident, readings)
+        # key に ident を含める：語データが同じでも別々の語は別々に判定する。
+        # 誤読サフィックスは中身がある時だけ付ける（空なら旧 key のまま＝既存キャッシュがそのまま生きる）
+        key = llm_judge.task_key("diag:" + ident, "v1",
+                                 word + ("\n誤読:" + ",".join(wrong) if wrong else ""))
         h = key.split(":")[-1]
         entry = hints.get(ident)
         if not force and entry and entry.get("hash") == h:
             continue
-        tasks.append((key, _prompt(word, profiles[ident])))
+        tasks.append((key, _prompt(word, profiles[ident], wrong)))
         meta[key] = (ident, h)
 
     if tasks:

@@ -467,6 +467,13 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 .reading { display: flex; align-items: center; justify-content: center; gap: 2px; text-align: center; font-size: 18px; color: var(--dim); margin-top: 2px; line-height: 1.5; }
 .qhint { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent);
          font-size: 14px; line-height: 1.65; color: var(--fg); text-align: left; }
+/* 苦手語の漢字問題の読み入力（16px＝iOS 聚焦不缩放；--bad は採点ミスの语义色） */
+.typebox { margin-top: 14px; display: flex; gap: 8px; justify-content: center; align-items: center; }
+.typebox input { width: 190px; max-width: 46vw; font-size: 16px; padding: 10px 12px; border-radius: 12px;
+                 border: 1px solid var(--line); background: var(--card2); color: var(--fg); text-align: center; }
+.typebox input:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); outline: none; }
+.typebox input, .typebox input * { -webkit-user-select: text; user-select: text; }
+.typed-diff { margin-top: 4px; color: var(--bad); font-size: 15px; }
 /* 苦手語の辨析塊（表記層、答案揭示後）。本文は中国語の診断コメント、--warn は学習状態の语义色 */
 .weak-box { margin-top: 10px; padding: 9px 12px; border-radius: 12px; display: grid; gap: 5px;
             background: color-mix(in srgb, var(--warn) 9%, transparent); font-size: 13.5px; line-height: 1.6;

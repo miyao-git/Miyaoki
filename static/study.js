@@ -1,5 +1,7 @@
 /* 学習画面：5層開示・评分・戻る・完了（renderCard / rate / back / viewDone）とチャットヘッダー。 */
 /* ---------- 学習 ---------- */
+/* 入力の採点用：カタカナ→ひらがな（ー 0x30FC は範囲外なので変換されない） */
+const kata2hiraJS = t => t.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
 function layersOf(c) {
   const L = [{ key: 'word' }];
   if (c.examples.length) L.push({ key: 'examples' });
@@ -24,7 +26,17 @@ function questionHTML(c) {
   if (c.mode === 'audio') {
     return `<button type="button" class="big audio" data-play="/${c.audio}" aria-label="もう一度再生" title="もう一度再生">${ic('speaker')}</button><div class="sub">発音を聞いて答える</div>${hint}`;
   }
-  if (c.mode === 'kanji') return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>${hint}`;
+  if (c.mode === 'kanji') {
+    // 苦手語だけ読みを打ってもらう（本物の誤読が取れる＝覚え方の原料、かつ打つ＝検索練習になる）
+    const tb = c.weak ? `
+      <div class="typebox">
+        <input id="typed" type="text" placeholder="よみ（かな）" autocomplete="off"
+               autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"
+               aria-label="読みを入力">
+        <button class="small" id="typed-ok">確認</button>
+      </div>` : '';
+    return `<div class="big">${esc(c.primary_form)}</div><div class="sub">読みと意味は？</div>${tb}${hint}`;
+  }
   // 异读合并过的词，提示把两个读音都列出来，答哪个都算对
   const rd = [c.reading, ...(c.alt_readings || []).map(a => a.r)].filter(Boolean).join('／');
   return `<div class="big">${esc(rd)}</div><div class="sub">漢字と意味は？</div>${hint}`;
@@ -49,8 +61,11 @@ function layerHTML(c, key) {
       ? '・' + variants.map(f => /[\u3400-\u9fff]/.test(f)
           ? `<ruby>${esc(f)}<rt>${esc(c.reading)}</rt></ruby>` : esc(f)).join('・')
       : '');
+    const typedDiff = S.typed && !S.typed.ok
+      ? `<div class="typed-diff">✗ 入力：${esc(S.typed.raw)}</div>` : '';
     return `<div class="card layer">
       <div class="wordline">${body}</div>
+      ${typedDiff}
       <div class="reading">${esc(c.reading)} ${c.audio ? `<button class="small ghost" data-play="/${c.audio}">${ic('speaker')}</button>` : ''}</div>
       ${alts}
       <div class="row wrap" style="justify-content:center;margin-top:6px">
@@ -153,6 +168,24 @@ function bindCard(c) {
   app.querySelectorAll('[data-rate]').forEach(b => b.onclick = e => {
     e.stopPropagation(); act(b, () => rate(+b.dataset.rate));
   });
+  const typedIn = $('#typed'), typedOk = $('#typed-ok');
+  if (typedIn && typedOk) {
+    const confirm = () => {
+      const v = typedIn.value;
+      if (v.trim()) {
+        const norm = kata2hiraJS(v.replace(/[\s　]/g, ''));
+        const good = [c.reading, ...(c.alt_readings || []).map(a => a.r)].filter(Boolean);
+        S.typed = { raw: v.trim(), ok: good.includes(norm) };
+        typedIn.blur();
+      }
+      nextLayer();
+    };
+    typedOk.onclick = e => { e.stopPropagation(); confirm(); };
+    typedIn.onkeydown = e => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && !e.isComposing) confirm();
+    };
+  }
   // 空白でもカードでも、次の層を出す（ボタン・リンク・details・顶栏・底栏は除く）
   app.onclick = e => {
     if (S.swiped) return;   // スワイプ直後のクリックはタップ扱いしない
@@ -169,7 +202,7 @@ function renderCard(resume, refresh, enterDir = 0) {
   const layers = layersOf(c);
   const keepTop = refresh && $('#scroller') ? $('#scroller').scrollTop : 0;
   S.layer = refresh ? Math.min(S.layer, layers.length) : (resume ? (S.savedLayer || 0) : 0);
-  if (!resume && !refresh) S.t0 = Date.now();
+  if (!resume && !refresh) { S.t0 = Date.now(); S.typed = null; }
   app.innerHTML = `
     ${topbarHTML(c, S.i, S.cards.length, pct, MODE_LABEL[c.mode] || c.mode)}
     <div class="scroller" id="scroller">
@@ -283,7 +316,8 @@ async function rate(rating) {
   try {
     await api('/api/review', {
       method: 'POST',
-      body: { identifier: c.identifier, rating, mode: c.mode, duration_ms: Date.now() - S.t0 },
+      body: { identifier: c.identifier, rating, mode: c.mode, duration_ms: Date.now() - S.t0,
+             answer: S.typed ? S.typed.raw : undefined },
     });
   } catch (e) {
     S.rating = false;

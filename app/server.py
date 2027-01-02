@@ -104,6 +104,8 @@ def _ensure_ask_tables(con):
     con.execute("create index if not exists idx_ask_msgs_conv on ask_msgs(conv_id, id)")
 
 
+_MIGRATE_LOCK = threading.Lock()   # 起動直後は通知・診断ループと最初のリクエストが同時に db() を呼ぶ
+
 def db():
     con = sqlite3.connect(DB)
     con.row_factory = sqlite3.Row
@@ -111,22 +113,30 @@ def db():
     con.execute("pragma journal_mode=wal")   # 构建脚本同时在写，WAL 让读写不打架
     global _MIGRATED
     if not _MIGRATED:
-        # 老库里没有 archive_reason（区分「书签消失的自动归档」和「手工归档」）
-        cols = {r[1] for r in con.execute("pragma table_info(words)")}
-        if "archive_reason" not in cols:
-            con.execute("alter table words add column archive_reason text")
-            con.commit()
-        # 异读合并（tools/merge_variants.py）写进来的其它读音
-        if "alt_readings" not in cols:
-            con.execute("alter table words add column alt_readings text")
-            con.commit()
-        con.execute(
-            "create table if not exists push_subscriptions "
-            "(endpoint text primary key, p256dh text not null, auth text not null, created_at text)"
-        )
-        _ensure_ask_tables(con)
-        con.commit()
-        _MIGRATED = True
+        with _MIGRATE_LOCK:
+            if not _MIGRATED:
+                # 老库里没有 archive_reason（区分「书签消失的自动归档」和「手工归档」）
+                cols = {r[1] for r in con.execute("pragma table_info(words)")}
+                if "archive_reason" not in cols:
+                    con.execute("alter table words add column archive_reason text")
+                    con.commit()
+                # 异读合并（tools/merge_variants.py）写进来的其它读音
+                if "alt_readings" not in cols:
+                    con.execute("alter table words add column alt_readings text")
+                    con.commit()
+                # 苦手語の漢字問題で打ってもらった読みの原文（個人化辨析の原料）。
+                # reviews 表由构建脚本建：还不存在的库跳过（新库的 CREATE 已带该列）
+                rcols = {r[1] for r in con.execute("pragma table_info(reviews)")}
+                if rcols and "answer" not in rcols:
+                    con.execute("alter table reviews add column answer text")
+                    con.commit()
+                con.execute(
+                    "create table if not exists push_subscriptions "
+                    "(endpoint text primary key, p256dh text not null, auth text not null, created_at text)"
+                )
+                _ensure_ask_tables(con)
+                con.commit()
+                _MIGRATED = True
     return con
 
 
@@ -608,6 +618,7 @@ class ReviewIn(BaseModel):
     rating: int = Field(ge=1, le=4)
     mode: str
     duration_ms: int | None = None
+    answer: str | None = None          # 苦手語の漢字問題で入力した読み（平仮名とは限らない、原文のまま保存）
 
 
 @app.post("/api/review")
@@ -660,11 +671,12 @@ def review(body: ReviewIn):
         "state": int(new_card.state), "stability": new_card.stability,
         "difficulty": new_card.difficulty, "due": iso(new_card.due),
     }
+    typed = body.answer.strip()[:100] if body.answer else None
     con.execute(
         """insert into reviews (identifier, rating, mode, duration_ms, reviewed_at,
-           state_before, state_after) values (?,?,?,?,?,?,?)""",
+           state_before, state_after, answer) values (?,?,?,?,?,?,?,?)""",
         (body.identifier, body.rating, body.mode, body.duration_ms, iso(now),
-         json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False)),
+         json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False), typed),
     )
     con.commit()
     con.close()
