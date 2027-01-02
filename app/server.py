@@ -1429,8 +1429,16 @@ def save_manual(body: ManualIn):
         cur["jpn_defs"] = [{"source": "manual", "text": t, "tokens": None}
                            for t in body.jpn_defs if t.strip()]
     if body.examples:
-        cur["examples"] = [{"id": manual_example_key(t.strip()), "ja": t.strip(), "score": None, "span": None}
-                           for t in body.examples if t.strip()]
+        w = con.execute("select forms, primary_form, reading from words where identifier=?",
+                        (body.identifier,)).fetchone()
+        cur["examples"] = []
+        for t in body.examples:
+            t = t.strip()
+            if not t:
+                continue
+            span, matched = overrides.mark_example(t, jload(w["forms"], []), w["reading"], w["primary_form"])
+            cur["examples"].append({"id": manual_example_key(t), "ja": t, "score": None,
+                                    "span": span, "matched": matched})
     has_ex = 1 if (cur.get("examples") or jload(row["examples"], [])) else 0
     has_jd = 1 if (cur.get("jpn_defs") or row["has_jpn_def"]) else 0
     status = "ok" if (cur.get("senses") or row["status"] == "ok") else "no_dict"

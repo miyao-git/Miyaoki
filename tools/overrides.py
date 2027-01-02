@@ -60,6 +60,38 @@ def alt_audio_path(ident, i):
     return f"audio/words_edge/{ident}.alt{i}.mp3"
 
 
+def mark_example(ja, forms, reading, primary_form):
+    """标出例句里目标词的 span/matched（前端高亮和 hint 替换要靠它）。
+    先找表記/读音直接出现（长的优先），动词等的活用形再用 open_jtalk 分词
+    对读音前缀（「休んだ」对「休む」）。找不到返回 (None, None)。"""
+    for f in sorted({x for x in [*(forms or []), primary_form, reading] if x}, key=len, reverse=True):
+        i = ja.find(f)
+        if i >= 0:
+            return [i, i + len(f)], f
+    want = kata2hira(reading or "")
+    if not want:
+        return None, None
+    tmpdir = tempfile.mkdtemp(prefix="ojt-mark-")
+    try:
+        rows, ok = analyse(ja, tmpdir)
+    except Exception:
+        rows, ok = [], False
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    if not ok:
+        return None, None
+    pos = 0
+    for surf, r, _ in rows:
+        rd = kata2hira(r if r and r != "*" else surf)
+        n = 0
+        while n < len(rd) and n < len(want) and rd[n] == want[n]:
+            n += 1
+        if n >= max(1, min(len(rd), len(want)) - 1) and rd[:1] == want[:1]:
+            return [pos, pos + len(surf)], surf
+        pos += len(surf)
+    return None, None
+
+
 def trace_meta(forms, reading):
     """新读音的朗读元数据：候选表记挨个跑 open_jtalk，读音对上的用它；都不行假名直读。"""
     want = kata2hira(reading)
@@ -114,14 +146,25 @@ def apply_word(con, ident, ov, audio_dir=None):
         vals.append(jdump(alt) if alt else None)
     if "drop_examples" in ov or "add_examples" in ov:
         drop = {str(x) for x in ov.get("drop_examples", [])}
-        ex = jload(con.execute("select examples from words where identifier=?", (ident,)).fetchone()[0], [])
+        row = con.execute("select examples, forms, primary_form, reading from words where identifier=?",
+                          (ident,)).fetchone()
+        ex = jload(row[0], [])
         have = {str(e.get("id")) for e in ex}
         for ja in ov.get("add_examples", []):
             ja = (ja or "").strip()
             key = manual_example_key(ja) if ja else ""
-            if ja and key not in have:
-                ex.append({"id": key, "ja": ja, "score": None, "span": None})
+            if not ja:
+                continue
+            if key not in have:
+                span, matched = mark_example(ja, jload(row[1], []), row[3], row[2])
+                ex.append({"id": key, "ja": ja, "score": None, "span": span, "matched": matched})
                 have.add(key)
+            else:
+                # 已有条目（之前构建/动作加的）缺高亮标记的补上（幂等，重放也修好旧数据）
+                for e in ex:
+                    if str(e.get("id")) == key and not e.get("matched"):
+                        span, matched = mark_example(ja, jload(row[1], []), row[3], row[2])
+                        e["span"], e["matched"] = span, matched
         ex = [e for e in ex if str(e.get("id")) not in drop]
         sets += ["examples=?", "has_example=?"]
         vals += [jdump(ex), int(bool(ex))]

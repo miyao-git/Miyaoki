@@ -263,6 +263,8 @@ def test_ask_events_actions(tmp):
               and any(e["ja"] == "畑は広い。" for e in ex) and spawned == ["w1"]
               and [c["do"] for c in evs[0]["calls"]] == ["drop_example", "add_example"],
               (evs, ex, spawned))
+        added = next((e for e in ex if e["ja"] == "畑は広い。"), {})
+        check("AI 追加的例句带目标词高亮标记", added.get("matched") == "畑" and added.get("span") == [0, 1], added)
         # 逐条事件严格串行：tool_done(i) 之后才 tool_start(i+1)；音频另用 phase 事件
         check("逐条事件顺序与对位：tool_start/done 串行、音频走 phase",
               [e["t"] for e in evs]
