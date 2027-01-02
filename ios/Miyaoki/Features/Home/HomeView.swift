@@ -107,16 +107,17 @@ struct HomeView: View {
                 HeatmapView(activity: home.activity ?? [], activityEnd: home.activityEnd, activeDays: home.activeDays, onTap: onActivity)
             }
 
-            // 単語一覧データモジュール：学習済みを最後の評点で分段表示
+            // 単語一覧データモジュール：学習済みを最後の評点で分段表示（web と同じく
+            // 見出し行＋内訳サブ行＋バー＋凡例の4段で一塊。サブ/凡例を落とすと高さが崩れる）
             Button(action: onWords) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Text("単語一覧")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(theme.fg(scheme))
                         Spacer()
                         if let total = home?.totalWords {
-                            Text("\(total) 語")
+                            Text("全 \(total) 語")
                                 .font(.system(size: 13))
                                 .foregroundStyle(theme.dim(scheme))
                         }
@@ -124,7 +125,35 @@ struct HomeView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(theme.dim(scheme))
                     }
+                    .padding(.bottom, 10)
+
+                    let counts = [1, 2, 3, 4].map { home?.ratingCounts?["\($0)"] ?? 0 }
+                    let learned = counts.reduce(0, +)
+                    if learned > 0 {
+                        Text("学習済み \(learned) 語の内訳")
+                            .font(.system(size: 13))
+                            .foregroundStyle(theme.dim(scheme))
+                            .padding(.bottom, 8)
+                    }
                     ratingBar
+                    if learned > 0 {
+                        HStack(spacing: 14) {
+                            ForEach(1...4, id: \.self) { r in
+                                if counts[r - 1] > 0 {
+                                    HStack(spacing: 5) {
+                                        RoundedRectangle(cornerRadius: 2)
+                                            .fill(heatColor(r))
+                                            .frame(width: 8, height: 8)
+                                        Text("\(rateLabel(r)) \(counts[r - 1])")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(theme.dim(scheme))
+                                            .monospacedDigit()
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.top, 10)
+                    }
                 }
                 .contentShape(Rectangle())
             }
@@ -149,15 +178,15 @@ struct HomeView: View {
             .background(theme.card2(scheme))
             .clipShape(Capsule())
         }
-        .frame(height: 8)
+        .frame(height: 10)
     }
 
     private func heatColor(_ rating: Int) -> Color {
         let accent = theme.accent(scheme)
         switch rating {
-        case 1: return accent.opacity(0.35)
-        case 2: return accent.opacity(0.55)
-        case 3: return accent.opacity(0.75)
+        case 1: return accent.opacity(0.22)
+        case 2: return accent.opacity(0.45)
+        case 3: return accent.opacity(0.68)
         default: return accent
         }
     }

@@ -165,9 +165,15 @@ struct AskEvent: Decodable {
 
 struct AskCall: Decodable {
     var doAction: String?
+    // 動作の引数（web ACTION_LABEL の表示用）：set_reading/add_alt_reading/remove_alt_reading.reading、
+    // set_tts_text.text、drop_example.id、add_example.ja
+    var reading: String?
+    var text: String?
+    var id: Int?
+    var ja: String?
 
     enum CodingKeys: String, CodingKey {
-        case doAction = "do"
+        case doAction = "do", reading, text, id, ja
     }
 }
 

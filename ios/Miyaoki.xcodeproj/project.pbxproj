@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000011 /* Miyaoki/App/MiyaokiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* Miyaoki/App/MiyaokiApp.swift */; };
 		A10000000000000000000012 /* Miyaoki/App/ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* Miyaoki/App/ContentView.swift */; };
+		A10000000000000000000013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* Miyaoki/Resources/Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -172,6 +173,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000013 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

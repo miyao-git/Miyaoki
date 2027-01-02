@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 単語一覧：検索 + フィルタ + 漸進ロード。行タップで詳細シート。
+/// 単語一覧：検索 + フィルタ + 漸進ロード。行タップで詳細を下から上がる浮動シートで開く
+/// （web の弹层と同じ担当。ページ遷移にしない）。
 struct WordsView: View {
     var onBack: () -> Void
     var onAsk: (WordCard) -> Void
@@ -15,8 +16,7 @@ struct WordsView: View {
     @State private var loading = false
     @State private var loadedOnce = false
     @State private var errorMessage: String?
-    @State private var detailID: String?
-    @State private var showDetail = false
+    @State private var selectedItem: WordListItem?
 
     private var theme: AppTheme { themeStore.theme }
 
@@ -49,12 +49,18 @@ struct WordsView: View {
         .onChange(of: query) { _, _ in
             Task { await load(reset: true) }
         }
-        .navigationDestination(isPresented: $showDetail) {
-            if let detailID {
-                WordDetailView(identifier: detailID, onAsk: onAsk, onArchivedChange: {
-                    Task { await load(reset: true) }
-                })
-            }
+        .sheet(item: $selectedItem) { item in
+            WordDetailView(identifier: item.identifier, onAsk: { card in
+                // シートを閉じてからチャットを開く（重ねて出すと両方残る）
+                selectedItem = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onAsk(card) }
+            }, onArchivedChange: {
+                Task { await load(reset: true) }
+            })
+            .environment(themeStore)
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(theme.bg(scheme))
         }
     }
 
@@ -139,8 +145,7 @@ struct WordsView: View {
         // 発音ボタンはリンクの外に置く（内包すると行全体の遷移が効かなくなる）
         HStack(alignment: .top, spacing: 8) {
             Button {
-                detailID = item.identifier
-                showDetail = true
+                selectedItem = item
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.headline ?? item.primaryForm ?? item.identifier)

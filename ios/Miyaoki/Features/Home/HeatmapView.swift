@@ -33,7 +33,7 @@ struct HeatmapView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("学習記録")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(theme.fg(scheme))
                     Spacer()
                     Text("直近26週・\(data.total)語")

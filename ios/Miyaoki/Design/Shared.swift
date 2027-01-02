@@ -84,3 +84,35 @@ func rateLabel(_ rating: Int) -> String {
     default: return "かんたん"
     }
 }
+
+/// 左縁右滑で戻る兜底：ナビバー非表示のページではシステムのインタラクティブポップが
+/// 効かないことがあるため、ページ側で受けて戻る。システム側が先にポップした場合は
+/// onDisappear で気配が消えるので二重に戻らない（遅延してから現存を確認する）。
+/// 背詞ページの兜底（StudyView.edgeDrag）とは別に、全サブページ共通で使う。
+struct EdgeBackPop: ViewModifier {
+    var onBack: () -> Void
+    @State private var stillHere = true
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 20)
+                    .onEnded { value in
+                        guard value.startLocation.x < 24,
+                              value.translation.width > 70,
+                              value.translation.width > abs(value.translation.height) * 1.5 else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            if stillHere { onBack() }
+                        }
+                    }
+            )
+            .onAppear { stillHere = true }
+            .onDisappear { stillHere = false }
+    }
+}
+
+extension View {
+    func edgeBackPop(onBack: @escaping () -> Void) -> some View {
+        modifier(EdgeBackPop(onBack: onBack))
+    }
+}

@@ -36,9 +36,12 @@ struct ContentView: View {
                 onSettings: { path.append(.settings) }
             )
             .toolbar(.hidden, for: .navigationBar)
+            .background(PopGestureEnabler())
             .navigationDestination(for: Page.self) { page in
                 destination(page)
                     .toolbar(.hidden, for: .navigationBar)
+                    .background(PopGestureEnabler())
+                    .edgeBackPop(onBack: popLast)
             }
         }
         .environment(themeStore)
@@ -178,4 +181,35 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+}
+
+/// 全部ページでナビバーを隠しているため、SwiftUI は interactivePopGestureRecognizer を
+/// 無効化して左縁スワイプ戻るが効かなくなる。delegate を戻して有効化する（見た目は変えない）。
+private struct PopGestureEnabler: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView { UIView(frame: .zero) }
+    func updateUIView(_ uiView: UIView, context: Context) {
+        DispatchQueue.main.async {
+            guard let nav = uiView.findNavigationController() else { return }
+            nav.interactivePopGestureRecognizer?.isEnabled = true
+            nav.interactivePopGestureRecognizer?.delegate = nav
+        }
+    }
+}
+
+extension UINavigationController: UIGestureRecognizerDelegate {
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer == interactivePopGestureRecognizer else { return true }
+        return viewControllers.count > 1
+    }
+}
+
+private extension UIView {
+    func findNavigationController() -> UINavigationController? {
+        var responder: UIResponder? = self
+        while let next = responder?.next {
+            if let nav = next as? UINavigationController { return nav }
+            responder = next
+        }
+        return nil
+    }
 }

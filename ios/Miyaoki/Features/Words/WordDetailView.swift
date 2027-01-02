@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 単語詳細（/api/word/{id}）：精査用なので分段注音込みで全層を一度に出す。
 /// 背詞ページの見出し（B案+読み行）とは違い、こちらは ruby で逐段対応を見せる（web 詳細弹层と同じ担当）。
+/// 一覧からの浮動シートとして出す（presentationDetents は呼び出し側＝WordsView が付ける）。
 struct WordDetailView: View {
     var identifier: String
     var onAsk: (WordCard) -> Void
@@ -21,23 +22,23 @@ struct WordDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Button { dismiss() } label: {
-                    HStack(spacing: 1) {
-                        Image(systemName: "chevron.backward").font(.system(size: 15, weight: .semibold))
-                        Text("単語一覧").font(.system(size: 15))
-                    }
-                    .foregroundStyle(theme.dim(scheme))
-                    .frame(minHeight: 38)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
                 Text(card?.headline ?? card?.primaryForm ?? "")
                     .font(.system(size: 17, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.dim(scheme))
+                        .frame(width: 38, height: 38)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("閉じる")
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, 6)
             .padding(.bottom, 10)
             .background(theme.bg(scheme))
 
@@ -56,7 +57,6 @@ struct WordDetailView: View {
             }
             .background(theme.bg(scheme))
             .task { await load() }
-            .toolbar(.hidden, for: .navigationBar)
             .alert("アーカイブしますか？", isPresented: $showArchiveConfirm) {
                 Button("キャンセル", role: .cancel) {}
                 Button(card?.archived == true ? "復元" : "アーカイブ") { Task { await toggleArchive() } }

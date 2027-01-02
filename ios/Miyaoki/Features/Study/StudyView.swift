@@ -28,6 +28,9 @@ struct StudyView: View {
             } else {
                 VStack(spacing: 0) {
                     topbar
+                    // 揭示のタップはスクロールビュー全体に掛ける（内容が視口より矮いとき、
+                    // 内容自身に掛けると下方の空白が全て死区になるため）。
+                    // 子のボタン/入力欄は自分のタップを優先消費するので発音・入力では進まない。
                     ScrollViewReader { proxy in
                         ScrollView {
                             content
@@ -35,6 +38,7 @@ struct StudyView: View {
                                 .padding(.top, 40)
                                 .padding(.bottom, 28)
                         }
+                        .onTapGesture { vm.nextLayer() }
                         .onChange(of: vm.revealedCount) { _, count in
                             guard count > 0, let c = vm.current else { return }
                             let key = c.layers[min(count - 1, c.layers.count - 1)]
@@ -173,7 +177,6 @@ struct StudyView: View {
         .padding(.horizontal, 6)
         .padding(.top, 10)
         .padding(.bottom, 20)
-        .onTapGesture { vm.nextLayer() }
     }
 
     private var layerTransition: AnyTransition {
@@ -234,16 +237,13 @@ struct StudyView: View {
                 Text("発音を聞いて答える")
                     .foregroundStyle(theme.dim(scheme))
                     .padding(.top, 10)
-                    .onTapGesture { vm.nextLayer() }
             case "kanji":
                 Text(c.primaryForm)
                     .font(.system(size: 44, weight: .semibold))
                     .multilineTextAlignment(.center)
-                    .onTapGesture { vm.nextLayer() }
                 Text("読みと意味は？")
                     .foregroundStyle(theme.dim(scheme))
                     .padding(.top, 10)
-                    .onTapGesture { vm.nextLayer() }
                 if c.weak != nil {
                     typebox
                         .padding(.top, 14)
@@ -253,11 +253,9 @@ struct StudyView: View {
                 Text(rd.isEmpty ? c.primaryForm : rd)
                     .font(.system(size: 44, weight: .semibold))
                     .multilineTextAlignment(.center)
-                    .onTapGesture { vm.nextLayer() }
                 Text("漢字と意味は？")
                     .foregroundStyle(theme.dim(scheme))
                     .padding(.top, 10)
-                    .onTapGesture { vm.nextLayer() }
             }
             if let hint = c.hint, !hint.isEmpty {
                 hintBox(hint)
@@ -306,42 +304,19 @@ struct StudyView: View {
     @ViewBuilder
     private func wordHeadView(_ c: WordCard) -> some View {
         VStack(spacing: 0) {
-            Group {
-                if c.audio != nil {
-                    Button {
-                        AudioService.shared.play(path: c.audio)
-                    } label: {
-                        Text(c.primaryForm)
-                            .font(.system(size: 36, weight: .semibold))
-                            .multilineTextAlignment(.center)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("発音を再生")
-                } else {
-                    Text(c.primaryForm)
-                        .font(.system(size: 36, weight: .semibold))
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .padding(.top, 8)
+            // 見出し自体はタップで次層へ進む（発音は読み行のスピーカーボタンだけが担当する）。
+            // 以前は見出し全体が発音ボタンで、タップしても層が進まず「点不动」に見えた。
+            Text(c.primaryForm)
+                .font(.system(size: 36, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .padding(.top, 8)
 
             if (c.hasKanji && c.primaryForm != c.reading && !(c.reading ?? "").isEmpty) || c.audio != nil {
             HStack(spacing: 2) {
                 if c.hasKanji, c.primaryForm != c.reading, let reading = c.reading, !reading.isEmpty {
-                    if c.audio != nil {
-                        Button { AudioService.shared.play(path: c.audio) } label: {
-                            Text(reading)
-                                .font(.system(size: 17))
-                                .foregroundStyle(theme.dim(scheme))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        Text(reading)
-                            .font(.system(size: 17))
-                            .foregroundStyle(theme.dim(scheme))
-                    }
+                    Text(reading)
+                        .font(.system(size: 17))
+                        .foregroundStyle(theme.dim(scheme))
                 }
                 if c.audio != nil {
                     Button {
@@ -447,7 +422,6 @@ struct StudyView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(theme.accent(scheme).opacity(0.10), in: Squircle(cornerRadius: Radius.sm))
-        .onTapGesture { vm.nextLayer() }
     }
 
     private func weakBox(_ w: WeakInfo) -> some View {
@@ -466,7 +440,6 @@ struct StudyView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(AppTheme.warn.opacity(0.09), in: Squircle(cornerRadius: Radius.sm))
-        .onTapGesture { vm.nextLayer() }
     }
 
     // MARK: Layers
@@ -490,7 +463,6 @@ struct StudyView: View {
         }
         .padding(.top, 18)
         .id(anchorID(for: .examples))
-        .onTapGesture { vm.nextLayer() }
     }
 
     private func markedExample(_ e: Example) -> AttributedString {
@@ -521,7 +493,6 @@ struct StudyView: View {
         }
         .padding(.top, 18)
         .id(anchorID(for: .jpn))
-        .onTapGesture { vm.nextLayer() }
     }
 
     @ViewBuilder
@@ -558,7 +529,6 @@ struct StudyView: View {
         }
         .padding(.top, 18)
         .id(anchorID(for: .zh))
-        .onTapGesture { vm.nextLayer() }
     }
 
     private func extrasBlock(_ ex: Extras) -> some View {
@@ -678,8 +648,11 @@ struct StudyView: View {
         }
     }
 
+    /// 評点ボタンは web の様式に戻す（color-mix の淡い色面＋同色寄りの罫＋同色文字）。
+    /// 液態ガラス化した版は地味な背景の上で発光して見え、カードの色分けの役目を果たさなかった。
     private func rateButton(rating: Int, label: String, color: Color) -> some View {
         let busy = vm.ratingInFlight == rating
+        let dimmed = vm.ratingInFlight != nil && !busy
         return Button { vm.rate(rating) } label: {
             ZStack {
                 if busy {
@@ -693,9 +666,19 @@ struct StudyView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 50)
             .contentShape(Squircle(cornerRadius: Radius.md))
+            .background {
+                Squircle(cornerRadius: Radius.md)
+                    .fill(theme.card(scheme))
+                    .overlay(Squircle(cornerRadius: Radius.md).fill(color.opacity(0.12)))
+            }
+            .overlay {
+                Squircle(cornerRadius: Radius.md)
+                    .strokeBorder(theme.line(scheme), lineWidth: 1)
+                    .overlay(Squircle(cornerRadius: Radius.md).strokeBorder(color.opacity(0.6), lineWidth: 1))
+            }
+            .opacity(dimmed ? 0.45 : 1)
         }
-        .buttonStyle(.glass)
-        .tint(color)
+        .buttonStyle(.plain)
         .disabled(vm.ratingInFlight != nil || vm.current == nil)
         .accessibilityLabel(label)
     }

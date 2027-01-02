@@ -11,6 +11,7 @@ private struct ChatMsg: Identifiable {
     var role: String // user / ai
     var content: String
     var thoughtSec: Double?
+    var calls: [AskCall]?
     var done: [ToolResult] = []
     var audioSec: Double?
     var totalSec: Double?
@@ -34,6 +35,9 @@ struct AIChatView: View {
     @State private var sending = false
     @State private var streamingText = ""
     @State private var statusLine: String?
+    @State private var liveCalls: [AskCall]?
+    @State private var liveDone: [ToolResult] = []
+    @State private var sendStartedAt: Date?
     @State private var sendTask: Task<Void, Never>?
     @State private var showHistory = false
     @State private var pendingDelete: AskConv?
@@ -89,6 +93,9 @@ struct AIChatView: View {
                 messages = []
                 streamingText = ""
                 statusLine = nil
+                liveCalls = nil
+                liveDone = []
+                sendStartedAt = nil
             }
             iconButton(systemImage: "xmark", label: "閉じる") { dismiss() }
         }
@@ -115,27 +122,21 @@ struct AIChatView: View {
     private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                // web .ask-log と同じ骨格：間隔10・横18・上下余白。連発グループの
+                // 群内4／群間16は各メッセージの上余白で作る（grp 規則は web と同じ）。
+                VStack(alignment: .leading, spacing: 10) {
                     if messages.isEmpty && !sending {
                         emptyState
                     }
-                    ForEach(messages) { msg in
-                        bubble(msg).id(msg.id)
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, msg in
+                        bubble(msg, index: index)
+                            .id(msg.id)
+                            .padding(.top, topMargin(index: index, msg: msg))
                     }
                     if sending {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if !streamingText.isEmpty {
-                                Text(markdown(streamingText))
-                                    .font(.system(size: 15))
-                                    .lineSpacing(4)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .id("streaming")
-                            } else if let statusLine {
-                                statusRow(statusLine)
-                            } else {
-                                statusRow("考え中…")
-                            }
-                        }
+                        liveTurn
+                            .id("streaming")
+                            .padding(.top, 6)
                     }
                     if let loadError, messages.isEmpty {
                         Text(loadError)
@@ -144,13 +145,41 @@ struct AIChatView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 16)
+                .padding(.horizontal, 18)
+                .padding(.top, 18)
+                .padding(.bottom, 32)
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.count) { _, _ in scrollToBottom(proxy) }
             .onChange(of: statusLine) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: streamingText) { _, _ in scrollToBottom(proxy) }
         }
+    }
+
+    /// web grpOf と同じ：同方連発の single/first は +6、middle/last は -6（基底間隔10と合わせて群内4・群間16）。
+    /// meta 付き AI ターンは .turn の margin-top 6 が常時付く。
+    private func topMargin(index: Int, msg: ChatMsg) -> CGFloat {
+        if index == 0 { return msg.role == "ai" && msg.calls != nil ? 6 : 0 }
+        if msg.role == "ai", msg.calls != nil { return 6 }
+        let prevSame = messages[index - 1].role == msg.role
+        let nextSame = index + 1 < messages.count && messages[index + 1].role == msg.role
+        return prevSame && nextSame ? -6 : prevSame ? -6 : 6
+    }
+
+    /// 送信中のライブターン：確定した行は上、本文は下（web の实时構造と同じ）。
+    @ViewBuilder
+    private var liveTurn: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            actionLines(calls: liveCalls, done: liveDone)
+            if streamingText.isEmpty {
+                statusRow(statusLine ?? "考え中…")
+                    .padding(.top, 3)
+            } else {
+                MarkdownBlocks(text: streamingText)
+                    .padding(.top, 12)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var emptyState: some View {
@@ -159,7 +188,12 @@ struct AIChatView: View {
                 .font(.system(size: 24))
                 .foregroundStyle(theme.accent(scheme))
                 .frame(width: 56, height: 56)
-                .background(theme.accent(scheme).opacity(0.12), in: Circle())
+                .background(theme.card(scheme), in: Squircle(cornerRadius: 18))
+                .overlay {
+                    Squircle(cornerRadius: 18)
+                        .fill(theme.accent(scheme).opacity(0.12))
+                        .overlay(Squircle(cornerRadius: 18).strokeBorder(theme.accent(scheme).opacity(0.18), lineWidth: 1))
+                }
             Text("この単語について聞けます")
                 .font(.system(size: 17, weight: .semibold))
             Text("読み・意味・例文の修正や、混同しやすい語との違いなど、そのまま日本語で聞いてください。")
@@ -181,11 +215,11 @@ struct AIChatView: View {
     private func suggestionChip(_ text: String) -> some View {
         Button { send(text: text) } label: {
             Text(text)
-                .font(.system(size: 14))
-                .foregroundStyle(theme.accent(scheme))
+                .font(.system(size: 13))
+                .foregroundStyle(theme.fg(scheme))
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(theme.card2(scheme), in: Capsule())
-                .overlay { Capsule().strokeBorder(theme.line(scheme), lineWidth: 1) }
+                .background(theme.card(scheme), in: Capsule())
+                .overlay { Capsule().strokeBorder(theme.line(scheme).opacity(0.8), lineWidth: 1) }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -204,90 +238,149 @@ struct AIChatView: View {
     }
 
     @ViewBuilder
-    private func bubble(_ msg: ChatMsg) -> some View {
+    private func bubble(_ msg: ChatMsg, index: Int) -> some View {
         if msg.role == "user" {
+            // web .msg-user：accent 面・右寄せ。尻尾角は単独/組末だけ小さくする。
+            let lastOfGroup = index + 1 >= messages.count || messages[index + 1].role != "user"
             HStack {
                 Spacer(minLength: 48)
                 Text(msg.content)
                     .font(.system(size: 15))
                     .foregroundStyle(.white)
-                    .lineSpacing(4)
+                    .lineSpacing(5)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(theme.accent(scheme), in: UnevenRoundedRectangle(cornerRadii: RectangleCornerRadii(topLeading: 18, bottomLeading: 18, bottomTrailing: 6, topTrailing: 18), style: .continuous))
+                    .background(theme.accent(scheme), in: UnevenRoundedRectangle(cornerRadii: RectangleCornerRadii(topLeading: 18, bottomLeading: 18, bottomTrailing: lastOfGroup ? 6 : 18, topTrailing: 18), style: .continuous))
                     .frame(alignment: .trailing)
             }
+        } else if msg.isError {
+            Text(msg.content)
+                .font(.system(size: 15))
+                .lineSpacing(5)
+                .foregroundStyle(AppTheme.bad)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 2)
         } else {
-            VStack(alignment: .leading, spacing: 5) {
+            // web .turn：補助行（考えました/動作/音声）→ 無枠の本文 → 脚注、の三段。
+            VStack(alignment: .leading, spacing: 0) {
                 if let thought = msg.thoughtSec, thought >= 1 {
-                    Text(String(format: "考えました %.1fs", thought))
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.dim(scheme))
+                    turnLine(label: "考えました", sec: thought, ng: false)
                 }
-                ForEach(Array(msg.done.enumerated()), id: \.offset) { _, r in
-                    HStack(spacing: 6) {
-                        Image(systemName: r.ok ? "checkmark" : "xmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(r.ok ? theme.dim(scheme) : AppTheme.bad)
-                        Text(r.message ?? (r.ok ? "完了" : "失敗"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(r.ok ? theme.dim(scheme) : AppTheme.bad)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if let sec = r.sec {
-                            Text(String(format: "%.1fs", sec))
-                                .font(.system(size: 12))
-                                .foregroundStyle(theme.dim(scheme))
-                                .monospacedDigit()
-                        }
+                if let calls = msg.calls, !calls.isEmpty {
+                    actionLines(calls: calls, done: msg.done)
+                    if let audioSec = msg.audioSec {
+                        turnLine(label: "音声を生成しました", sec: audioSec, ng: false)
                     }
-                }
-                if let audioSec = msg.audioSec {
-                    HStack(spacing: 6) {
-                        Text("音声を生成しました")
-                            .font(.system(size: 13))
-                            .foregroundStyle(theme.dim(scheme))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(String(format: "%.1fs", audioSec))
-                            .font(.system(size: 12))
-                            .foregroundStyle(theme.dim(scheme))
-                            .monospacedDigit()
+                    if !msg.content.isEmpty {
+                        MarkdownBlocks(text: msg.content)
+                            .padding(.top, 12)
                     }
-                }
-                if !msg.content.isEmpty {
-                    if msg.isError {
-                        Text(msg.content)
-                            .font(.system(size: 15))
-                            .lineSpacing(4)
-                            .foregroundStyle(AppTheme.bad)
-                    } else {
-                        Text(markdown(msg.content))
-                            .font(.system(size: 15))
-                            .lineSpacing(4)
-                            .foregroundStyle(theme.fg(scheme))
+                    if !msg.done.isEmpty {
+                        footLine(done: msg.done, total: msg.totalSec ?? ((msg.thoughtSec ?? 0) + msg.done.reduce(0) { $0 + ($1.sec ?? 0) }))
                     }
-                }
-                if let total = msg.totalSec, !msg.done.isEmpty {
-                    Text(String(format: "合計 %.1fs", total))
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.dim(scheme))
-                        .monospacedDigit()
+                } else {
+                    if !msg.content.isEmpty {
+                        MarkdownBlocks(text: msg.content)
+                    }
+                    ForEach(Array(msg.done.enumerated()), id: \.offset) { _, d in
+                        turnLine(label: (d.ok ? "✓ " : "✗ ") + (d.message ?? ""), sec: d.sec, ng: !d.ok)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
         }
     }
 
-    private func statusRow(_ text: String) -> some View {
-        HStack(spacing: 6) {
-            ProgressView().controlSize(.small)
-            Text(text)
+    /// web .turn-line：ラベル左・秒数右。失敗時は赤。
+    private func turnLine(label: String, sec: Double?, ng: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text(label)
+                .font(.system(size: 14.5))
+                .foregroundStyle(ng ? AppTheme.bad : theme.dim(scheme).opacity(0.8))
+                .lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let sec {
+                Text(fmtSec(sec))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(theme.dim(scheme).opacity(0.7))
+                    .monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 2)
+        .padding(.vertical, 3)
+    }
+
+    /// web turnHTML の動作行：calls[i] と done[i] を対にし、成功時はラベル、失敗時は message を出す。
+    @ViewBuilder
+    private func actionLines(calls: [AskCall]?, done: [ToolResult]) -> some View {
+        if let calls, !calls.isEmpty {
+            ForEach(Array(calls.enumerated()), id: \.offset) { i, call in
+                let d = i < done.count ? done[i] : nil
+                let label = actionLabel(call)
+                let text = (d?.ok ?? true) ? label : (d?.message ?? label)
+                turnLine(label: text, sec: d?.sec, ng: d.map { !$0.ok } ?? false)
+            }
+        }
+    }
+
+    /// web ACTION_LABEL と同じ。
+    private func actionLabel(_ call: AskCall) -> String {
+        switch call.doAction {
+        case "set_reading": return "読みを変更" + (call.reading.map { " \($0)" } ?? "")
+        case "add_alt_reading": return "異読を追加" + (call.reading.map { " \($0)" } ?? "")
+        case "remove_alt_reading": return "異読を削除" + (call.reading.map { " \($0)" } ?? "")
+        case "set_tts_text": return "読み上げテキストを変更" + (call.text.map { " \($0)" } ?? "")
+        case "drop_example": return "例文を削除" + (call.id.map { " #\($0)" } ?? "")
+        case "add_example":
+            let ja = call.ja ?? ""
+            return "例文を追加 「" + ja.prefix(18) + (ja.count > 18 ? "…" : "") + "」"
+        default: return call.doAction ?? ""
+        }
+    }
+
+    /// web .foot-line：完了/失敗アイコン＋「修正しました · 合計 Xs」。
+    private func footLine(done: [ToolResult], total: Double) -> some View {
+        let anyNg = done.contains { !$0.ok }
+        let anyOk = done.contains { $0.ok }
+        let label = anyNg ? (anyOk ? "一部失敗しました" : "修正に失敗しました") : "修正しました"
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: anyNg ? "xmark.circle.fill" : "checkmark.circle.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(theme.dim(scheme))
+                .foregroundStyle(anyNg ? AppTheme.bad : AppTheme.good)
+            Text("\(label) · 合計 \(fmtSec(total))")
+                .font(.system(size: 13.5))
+                .foregroundStyle(theme.dim(scheme).opacity(0.85))
+                .monospacedDigit()
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 2)
+        .padding(.top, 10)
     }
 
-    private func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text)) ?? AttributedString(text)
+    private func fmtSec(_ s: Double) -> String { String(format: "%.1fs", s) }
+
+    /// web .msg-typing：スピナー＋ラベル左、経過秒右。
+    private func statusRow(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+                .tint(theme.accent(scheme))
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundStyle(theme.dim(scheme).opacity(0.85))
+            Spacer(minLength: 8)
+            if let start = sendStartedAt {
+                TimelineView(.periodic(from: start, by: 1)) { ctx in
+                    Text("\(Int(ctx.date.timeIntervalSince(start)))s")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(theme.dim(scheme).opacity(0.7))
+                        .monospacedDigit()
+                }
+            }
+        }
+        .padding(.horizontal, 2)
+        .padding(.vertical, 3)
     }
+
 
     // MARK: Input
 
@@ -299,23 +392,29 @@ struct AIChatView: View {
                 .submitLabel(.send)
                 .focused($inputFocused)
                 .onSubmit { send() }
-                .padding(.leading, 8)
+                .padding(.leading, 10)
                 .accessibilityLabel("メッセージ")
             Button { send() } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(theme.accent(scheme).opacity(canSend ? 1 : 0.35), in: Squircle(cornerRadius: 12))
-                    .contentShape(Squircle(cornerRadius: 12))
+                    .foregroundStyle(canSend ? Color.white : theme.accent(scheme).opacity(0.7))
+                    .frame(width: 40, height: 40)
+                    .background {
+                        ZStack {
+                            Squircle(cornerRadius: 20).fill(theme.card(scheme))
+                            Squircle(cornerRadius: 20).fill(theme.accent(scheme).opacity(canSend ? 1 : 0.22))
+                        }
+                    }
+                    .contentShape(Squircle(cornerRadius: 20))
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
             .accessibilityLabel("送信")
         }
         .padding(6)
-        .background(theme.card(scheme), in: Squircle(cornerRadius: 20))
-        .overlay { Squircle(cornerRadius: 20).strokeBorder(theme.line(scheme), lineWidth: 1) }
+        .background(theme.card(scheme), in: Squircle(cornerRadius: Radius.xl))
+        .overlay { Squircle(cornerRadius: Radius.xl).strokeBorder(inputFocused ? theme.accent(scheme).opacity(0.65) : theme.line(scheme), lineWidth: 1) }
+        .shadow(color: Color.black.opacity(0.12), radius: 12, y: 6)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(theme.bg(scheme))
@@ -398,6 +497,7 @@ struct AIChatView: View {
             messages = history.messages.map { m in
                 ChatMsg(role: m.role, content: m.content,
                         thoughtSec: m.meta?.thoughtSec,
+                        calls: m.meta?.calls,
                         done: m.meta?.done ?? [],
                         audioSec: m.meta?.audio == true ? m.meta?.audioSec : nil,
                         totalSec: m.meta?.totalSec)
@@ -447,11 +547,15 @@ struct AIChatView: View {
         sending = true
         streamingText = ""
         statusLine = nil
+        liveCalls = nil
+        liveDone = []
+        sendStartedAt = Date()
         let request = AskRequest(identifier: target.identifier, message: text, convId: convId)
         sendTask = Task {
             var streamed = ""
             var finalReply: String?
             var finalDone: [ToolResult] = []
+            var finalCalls: [AskCall]?
             var changed = false
             do {
                 let stream = try APIClient.askStream(request)
@@ -465,11 +569,16 @@ struct AIChatView: View {
                         streamingText = streamed
                         statusLine = nil
                     case "tool":
+                        if let calls = event.calls {
+                            finalCalls = calls
+                            liveCalls = calls
+                        }
                         statusLine = "実行しています"
                     case "tool_start":
                         statusLine = toolLabel(event.call?.doAction)
                     case "tool_done":
                         finalDone.append(ToolResult(ok: event.ok ?? false, message: event.message, sec: event.sec))
+                        liveDone = finalDone
                         statusLine = toolLabel(event.call?.doAction)
                     case "phase" where event.name == "audio":
                         statusLine = "音声を生成しています…"
@@ -481,6 +590,10 @@ struct AIChatView: View {
                         finalReply = "失敗しました：" + (event.msg ?? "")
                         messages.append(ChatMsg(role: "ai", content: finalReply ?? "", isError: true))
                         sending = false
+                        streamingText = ""
+                        liveCalls = nil
+                        liveDone = []
+                        sendStartedAt = nil
                         return
                     default:
                         break
@@ -489,13 +602,20 @@ struct AIChatView: View {
             } catch {
                 messages.append(ChatMsg(role: "ai", content: "送信に失敗しました：\((error as? APIError)?.errorDescription ?? error.localizedDescription)", isError: true))
                 sending = false
+                streamingText = ""
+                liveCalls = nil
+                liveDone = []
+                sendStartedAt = nil
                 return
             }
             let content = finalReply ?? streamed
-            messages.append(ChatMsg(role: "ai", content: content, done: finalDone))
+            messages.append(ChatMsg(role: "ai", content: content, calls: finalCalls, done: finalDone))
             sending = false
             streamingText = ""
             statusLine = nil
+            liveCalls = nil
+            liveDone = []
+            sendStartedAt = nil
             if changed { onCardChanged?() }
             Task { await loadHistory(convId: convId) }
         }
