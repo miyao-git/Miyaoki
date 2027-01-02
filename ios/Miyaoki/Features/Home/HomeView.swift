@@ -21,67 +21,80 @@ struct HomeView: View {
     private var theme: AppTheme { themeStore.theme }
 
     var body: some View {
+        // web #app.home と同じ骨格：页眉は地の上に直接置く（ツールバーなし・裸アイコン）、
+        // 三版块（開始/記録/単語）は space-evenly で均等に配し下に 6vh の余白を残す。
         VStack(spacing: 0) {
-            VStack(spacing: 20) {
-                if let home {
-                    if home.due == 0 && home.newLeft == 0 {
-                        doneBox(home)
-                    } else {
-                        HStack(spacing: 10) {
-                            stat(value: home.due, label: "復習待ち")
-                            stat(value: home.newLeft, label: "新規の残り")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                } else if loading {
-                    ProgressView()
-                }
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(size: 14))
-                        .foregroundStyle(AppTheme.bad)
-                        .multilineTextAlignment(.center)
-                    Button("再読み込み", action: onReload)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(theme.accent(scheme))
-                }
-
-                VStack(spacing: 10) {
-                    startButton
-                    if let home, home.due > 0 || home.newLeft > 0 {
-                        Text("新規 \(home.newToday ?? 0) / \(home.settings.newPerDay ?? 0)　復習 \(home.reviewsToday ?? 0) / \(home.settings.reviewCap ?? 0)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(theme.dim(scheme))
-                            .monospacedDigit()
-                    }
-                }
-
-                if resumableCount != nil {
-                    freshButton
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 48)
-
-            modules
-                .padding(.top, 34)
-
-            Spacer()
-        }
-        .background(theme.bg(scheme))
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text("Miyaoki").font(.system(size: 20, weight: .semibold))
-            }
-            ToolbarItem(placement: .topBarTrailing) {
+            HStack {
+                Text("Miyaoki")
+                    .font(.system(size: 20, weight: .semibold))
+                Spacer()
                 headButton(systemImage: "tray", label: "補充待ち", action: onPending)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
                 headButton(systemImage: "gearshape", label: "設定", action: onSettings)
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 20)
+
+            Spacer(minLength: 16)
+            startBlock
+            Spacer(minLength: 16)
+            if let home {
+                HeatmapView(activity: home.activity ?? [], activityEnd: home.activityEnd, activeDays: home.activeDays, onTap: onActivity)
+                    .padding(.horizontal, 20)
+            }
+            Spacer(minLength: 16)
+            wordsModule
+                .padding(.horizontal, 20)
+            Spacer(minLength: 16)
         }
-        .toolbarBackground(.visible, for: .navigationBar)
+        .padding(.bottom, 56)
+        .background(theme.bg(scheme))
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var startBlock: some View {
+        VStack(spacing: 0) {
+            if let home {
+                if home.due == 0 && home.newLeft == 0 {
+                    doneBox(home)
+                } else {
+                    HStack(spacing: 10) {
+                        stat(value: home.due, label: "復習待ち")
+                        stat(value: home.newLeft, label: "新規の残り")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 20)
+                }
+            } else if loading {
+                ProgressView()
+                    .padding(.bottom, 20)
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 14))
+                    .foregroundStyle(AppTheme.bad)
+                    .multilineTextAlignment(.center)
+                Button("再読み込み", action: onReload)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.accent(scheme))
+                    .padding(.bottom, 12)
+            }
+
+            startButton
+            if let home, home.due > 0 || home.newLeft > 0 {
+                Text("新規 \(home.newToday ?? 0) / \(home.settings.newPerDay ?? 0)　復習 \(home.reviewsToday ?? 0) / \(home.settings.reviewCap ?? 0)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.dim(scheme))
+                    .monospacedDigit()
+                    .padding(.top, 10)
+            }
+            if resumableCount != nil {
+                freshButton
+                    .padding(.top, 8)
+            }
+        }
+        .padding(.horizontal, 20)
     }
 
     private func headButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
@@ -143,9 +156,7 @@ struct HomeView: View {
     private func doneBox(_ home: HomeInfo) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 26))
-                    .foregroundStyle(theme.accent(scheme))
+                DoneMarkView(color: theme.accent(scheme))
                 Text("今日の学習は完了")
                     .font(.system(size: 20, weight: .semibold))
             }
@@ -154,70 +165,62 @@ struct HomeView: View {
                 .foregroundStyle(theme.dim(scheme))
                 .monospacedDigit()
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, 20)
     }
 
-    @ViewBuilder
-    private var modules: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            // 学習記録モジュール（熱力図、タップで記録一覧へ）
-            if let home {
-                HeatmapView(activity: home.activity ?? [], activityEnd: home.activityEnd, activeDays: home.activeDays, onTap: onActivity)
-            }
-
-            // 単語一覧データモジュール：学習済みを最後の評点で分段表示（web と同じく
-            // 見出し行＋内訳サブ行＋バー＋凡例の4段で一塊。サブ/凡例を落とすと高さが崩れる）
-            Button(action: onWords) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Text("単語一覧")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(theme.fg(scheme))
-                        Spacer()
-                        if let total = home?.totalWords {
-                            Text("全 \(total) 語")
-                                .font(.system(size: 13))
-                                .foregroundStyle(theme.dim(scheme))
-                        }
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(theme.dim(scheme))
-                    }
-                    .padding(.bottom, 10)
-
-                    let counts = [1, 2, 3, 4].map { home?.ratingCounts?["\($0)"] ?? 0 }
-                    let learned = counts.reduce(0, +)
-                    if learned > 0 {
-                        Text("学習済み \(learned) 語の内訳")
+    // 単語一覧データモジュール：学習済みを最後の評点で分段表示（web と同じく
+    // 見出し行＋内訳サブ行＋バー＋凡例の4段で一塊。サブ/凡例を落とすと高さが崩れる）
+    private var wordsModule: some View {
+        Button(action: onWords) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("単語一覧")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(theme.fg(scheme))
+                    Spacer()
+                    if let total = home?.totalWords {
+                        Text("全 \(total) 語")
                             .font(.system(size: 13))
                             .foregroundStyle(theme.dim(scheme))
-                            .padding(.bottom, 8)
                     }
-                    ratingBar
-                    if learned > 0 {
-                        HStack(spacing: 14) {
-                            ForEach(1...4, id: \.self) { r in
-                                if counts[r - 1] > 0 {
-                                    HStack(spacing: 5) {
-                                        RoundedRectangle(cornerRadius: 2)
-                                            .fill(heatColor(r))
-                                            .frame(width: 8, height: 8)
-                                        Text("\(rateLabel(r)) \(counts[r - 1])")
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(theme.dim(scheme))
-                                            .monospacedDigit()
-                                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.dim(scheme))
+                }
+                .padding(.bottom, 10)
+
+                let counts = [1, 2, 3, 4].map { home?.ratingCounts?["\($0)"] ?? 0 }
+                let learned = counts.reduce(0, +)
+                if learned > 0 {
+                    Text("学習済み \(learned) 語の内訳")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.dim(scheme))
+                        .padding(.bottom, 8)
+                }
+                ratingBar
+                if learned > 0 {
+                    HStack(spacing: 14) {
+                        ForEach(1...4, id: \.self) { r in
+                            if counts[r - 1] > 0 {
+                                HStack(spacing: 5) {
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(heatColor(r))
+                                        .frame(width: 8, height: 8)
+                                    Text("\(rateLabel(r)) \(counts[r - 1])")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(theme.dim(scheme))
+                                        .monospacedDigit()
                                 }
                             }
                         }
-                        .padding(.top, 10)
                     }
+                    .padding(.top, 10)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 20)
+        .buttonStyle(.plain)
+        .padding(.vertical, 2)
     }
 
     private var ratingBar: some View {
@@ -277,8 +280,37 @@ struct HomeView: View {
                 .monospacedDigit()
             Text(label)
                 .font(.system(size: 12))
+                .tracking(0.5)
                 .foregroundStyle(theme.dim(scheme))
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// web の完了マーク（円＋対勾の一筆描き、viewBox 64 を 51pt 表示）。
+private struct DoneMarkView: View {
+    var color: Color
+    @State private var drawn = false
+    private let size: CGFloat = 51
+
+    var body: some View {
+        let s = size / 64
+        ZStack {
+            Circle()
+                .trim(from: 0, to: drawn ? 1 : 0)
+                .stroke(color, style: StrokeStyle(lineWidth: 3.2 * s, lineCap: .round))
+                .frame(width: 52 * s, height: 52 * s)
+            Path { p in
+                p.move(to: CGPoint(x: 21.5 * s, y: 33.5 * s))
+                p.addLine(to: CGPoint(x: 29 * s, y: 41 * s))
+                p.addLine(to: CGPoint(x: 43 * s, y: 25 * s))
+            }
+            .trim(from: 0, to: drawn ? 1 : 0)
+            .stroke(color, style: StrokeStyle(lineWidth: 3.2 * s, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.5)) { drawn = true }
+        }
     }
 }

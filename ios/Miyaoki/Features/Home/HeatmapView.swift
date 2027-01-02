@@ -60,57 +60,66 @@ struct HeatmapView: View {
         .accessibilityHint("タップで学習記録を開く")
     }
 
+    /// web .heat-inner と同じ切り方：内幅は最大460、曜日レール19、隙間3、26列。
+    private var heatCell: CGFloat {
+        let inner = min(UIScreen.main.bounds.width - 40, 460)
+        return floor((inner - 19 - 3 * 25) / 26)
+    }
+
+    private var gridHeight: CGFloat {
+        14 + 5 + 7 * heatCell + 6 * 3
+    }
+
     private var grid: some View {
-        GeometryReader { geo in
-            let labelWidth: CGFloat = 16
-            let gap: CGFloat = 3
-            let cell = floor((geo.size.width - labelWidth - gap * 25) / 26)
-            let weeks = data.weeks
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: gap) {
-                    Color.clear.frame(width: labelWidth)
-                    ForEach(0..<26, id: \.self) { w in
-                        Color.clear
-                            .frame(width: cell, height: 12)
-                            .overlay(alignment: .leading) {
-                                if let label = data.monthLabels[w] {
-                                    Text(label)
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(theme.dim(scheme))
-                                        .fixedSize(horizontal: true, vertical: false)
-                                }
+        let labelWidth: CGFloat = 19
+        let gap: CGFloat = 3
+        let cell = heatCell
+        let weeks = data.weeks
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: gap) {
+                Color.clear.frame(width: labelWidth)
+                ForEach(0..<26, id: \.self) { w in
+                    Color.clear
+                        .frame(width: cell, height: 14)
+                        .overlay(alignment: .leading) {
+                            if let label = data.monthLabels[w] {
+                                Text(label)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(theme.dim(scheme))
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
+                        }
+                }
+            }
+            .padding(.bottom, 5)
+            HStack(alignment: .top, spacing: gap) {
+                VStack(spacing: gap) {
+                    ForEach(0..<7, id: \.self) { r in
+                        Text(weekdayLabel(data.rowWeekdays[r]))
+                            .font(.system(size: 10))
+                            .foregroundStyle(theme.dim(scheme))
+                            .frame(width: labelWidth, height: cell)
                     }
                 }
-                HStack(alignment: .top, spacing: gap) {
+                ForEach(0..<26, id: \.self) { w in
                     VStack(spacing: gap) {
                         ForEach(0..<7, id: \.self) { r in
-                            Text(weekdayLabel(data.rowWeekdays[r]))
-                                .font(.system(size: 9))
-                                .foregroundStyle(theme.dim(scheme))
-                                .frame(width: labelWidth, height: cell)
-                        }
-                    }
-                    ForEach(0..<26, id: \.self) { w in
-                        VStack(spacing: gap) {
-                            ForEach(0..<7, id: \.self) { r in
-                                cellView(weeks[w][r], size: cell)
-                            }
+                            cellView(weeks[w][r], size: cell)
                         }
                     }
                 }
             }
         }
-        .frame(height: 150)
+        .frame(height: gridHeight, alignment: .topLeading)
     }
 
     private func cellView(_ cellData: Cell, size: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 2, style: .continuous)
+        RoundedRectangle(cornerRadius: 3, style: .continuous)
             .fill(cellData.isFuture ? Color.clear : levelColor(cellData.level))
             .frame(width: size, height: size)
             .overlay {
                 if cellData.isToday {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .strokeBorder(theme.accent(scheme), lineWidth: 1.5)
                 }
             }
@@ -131,7 +140,7 @@ struct HeatmapView: View {
         HStack(spacing: 3) {
             Text("少ない").font(.system(size: 11)).foregroundStyle(theme.dim(scheme))
             ForEach(0...4, id: \.self) { level in
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .fill(levelColor(level))
                     .frame(width: 10, height: 10)
             }

@@ -150,7 +150,7 @@ struct AIChatView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18)
-                .padding(.top, 18)
+                .padding(.top, 12)
                 .padding(.bottom, 32)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
@@ -351,10 +351,12 @@ struct AIChatView: View {
         let anyNg = done.contains { !$0.ok }
         let anyOk = done.contains { $0.ok }
         let label = anyNg ? (anyOk ? "一部失敗しました" : "修正に失敗しました") : "修正しました"
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: anyNg ? "xmark.circle.fill" : "checkmark.circle.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(anyNg ? AppTheme.bad : AppTheme.good)
+        return HStack(alignment: .center, spacing: 8) {
+            if anyNg {
+                DrawCrossIcon(size: 16, color: AppTheme.bad)
+            } else {
+                DrawCheckIcon(size: 16, color: AppTheme.good)
+            }
             Text("\(label) · 合計 \(fmtSec(total))")
                 .font(.system(size: 13.5))
                 .foregroundStyle(theme.dim(scheme).opacity(0.85))
@@ -367,11 +369,29 @@ struct AIChatView: View {
 
     private func fmtSec(_ s: Double) -> String { String(format: "%.1fs", s) }
 
-    /// web .msg-typing：スピナー＋ラベル左、経過秒右。
+    /// web .msg-typing のアイコン家族：考える=bot（瞬き）/ 実行=activity（走査）/ 待機=activity（低速・淡色）。
+    private enum LiveKind { case thinking, working, waiting }
+
+    private var liveKind: LiveKind {
+        guard let s = statusLine else { return .thinking }
+        if s.contains("音声を生成") { return .waiting }
+        if s == "考え中…" { return .thinking }
+        return .working
+    }
+
     private func statusRow(_ text: String) -> some View {
         HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-                .tint(theme.accent(scheme))
+            Group {
+                switch liveKind {
+                case .thinking:
+                    BotIcon(size: 21, color: theme.accent(scheme))
+                case .working:
+                    ActivityIcon(size: 21, color: theme.accent(scheme), fast: true)
+                case .waiting:
+                    ActivityIcon(size: 21, color: theme.accent(scheme), fast: false)
+                }
+            }
+            .opacity(liveKind == .waiting ? 0.65 : 1)
             Text(text)
                 .font(.system(size: 14))
                 .foregroundStyle(theme.dim(scheme).opacity(0.85))
@@ -392,6 +412,7 @@ struct AIChatView: View {
 
     // MARK: Input
 
+    /// Claude 式のガラス膠囊バー：勉強ページのAIバーと同一様式で統一する。
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField("メッセージを入力", text: $input, axis: .vertical)
@@ -400,30 +421,27 @@ struct AIChatView: View {
                 .submitLabel(.send)
                 .focused($inputFocused)
                 .onSubmit { send() }
-                .padding(.leading, 10)
+                .padding(.leading, 14)
                 .accessibilityLabel("メッセージ")
             Button { send() } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(canSend ? Color.white : theme.accent(scheme).opacity(0.7))
+                    .foregroundStyle(canSend ? Color.white : theme.accent(scheme).opacity(0.65))
                     .frame(width: 40, height: 40)
-                    .background {
-                        ZStack {
-                            Squircle(cornerRadius: 20).fill(theme.card(scheme))
-                            Squircle(cornerRadius: 20).fill(theme.accent(scheme).opacity(canSend ? 1 : 0.22))
-                        }
-                    }
-                    .contentShape(Squircle(cornerRadius: 20))
+                    .background(Circle().fill(canSend ? theme.accent(scheme) : theme.card2(scheme)))
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
             .accessibilityLabel("送信")
         }
         .padding(6)
-        .background(theme.card(scheme), in: Squircle(cornerRadius: Radius.xl))
-        .overlay { Squircle(cornerRadius: Radius.xl).strokeBorder(inputFocused ? theme.accent(scheme).opacity(0.65) : theme.line(scheme), lineWidth: 1) }
-        .shadow(color: Color.black.opacity(0.12), radius: 12, y: 6)
-        .padding(.horizontal, 12)
+        .frame(minHeight: 56)
+        .glassEffect(.regular, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(inputFocused ? theme.accent(scheme).opacity(0.65) : theme.line(scheme).opacity(0.55), lineWidth: 1)
+        }
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(theme.bg(scheme))
     }
@@ -551,6 +569,7 @@ struct AIChatView: View {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !sending else { return }
         input = ""
+        inputFocused = false   // 送信したらキーボードを畳む（web の送信後の感じに合わせる）
         messages.append(ChatMsg(role: "user", content: text))
         sending = true
         streamingText = ""

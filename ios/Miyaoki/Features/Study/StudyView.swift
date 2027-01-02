@@ -34,7 +34,7 @@ struct StudyView: View {
                         ScrollView {
                             content
                                 .padding(.horizontal, 8)
-                                .padding(.top, 16)
+                                .padding(.top, 10)
                                 .padding(.bottom, 28)
                         }
                         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -585,8 +585,8 @@ struct StudyView: View {
     // MARK: Bottombar
 
     private var bottombar: some View {
-        GlassEffectContainer(spacing: 8) {
         VStack(spacing: 0) {
+            // Claude 式ガラス膠囊：AI対話ページの入力バーと同一様式に統一（全体がボタン）。
             Button(action: onAI) {
                 HStack(spacing: 10) {
                     Text("この単語についてAIに聞く")
@@ -596,16 +596,18 @@ struct StudyView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "paperplane.fill")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(theme.accent(scheme))
+                        .foregroundStyle(Color.white)
                         .frame(width: 40, height: 40)
-                        .background(theme.accent(scheme).opacity(0.14), in: Squircle(cornerRadius: 20))
+                        .background(Circle().fill(theme.accent(scheme)))
+                        .contentShape(Circle())
                 }
-                .padding(.leading, 20).padding(.trailing, 6)
+                .padding(.leading, 22).padding(.trailing, 6)
                 .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .contentShape(Squircle(cornerRadius: Radius.xl))
+                .frame(height: 56)
+                .contentShape(Capsule())
+                .glassEffect(.regular.interactive(), in: Capsule())
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.plain)
             .accessibilityLabel("AIに質問")
             .padding(.bottom, 18)
 
@@ -619,7 +621,6 @@ struct StudyView: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
-        }
         .background(theme.bg(scheme))
     }
 

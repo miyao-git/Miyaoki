@@ -138,6 +138,9 @@ func rateLabel(_ rating: Int) -> String {
 /// 背詞ページの兜底（StudyView.edgeDrag）とは別に、全サブページ共通で使う。
 struct EdgeBackPop: ViewModifier {
     var onBack: () -> Void
+    /// 横滑り専用ジェスチャが無いページ（記録/設定）は画面のどこから始めても戻れるようにする。
+    /// システムのインタラクティブポップは左縁起手しか受け付けないため、その穴を埋める兜底。
+    var anywhere: Bool = false
     @State private var stillHere = true
 
     func body(content: Content) -> some View {
@@ -145,7 +148,7 @@ struct EdgeBackPop: ViewModifier {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 20)
                     .onEnded { value in
-                        guard value.startLocation.x < 24,
+                        guard (anywhere || value.startLocation.x < 24),
                               value.translation.width > 70,
                               value.translation.width > abs(value.translation.height) * 1.5 else { return }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -159,7 +162,7 @@ struct EdgeBackPop: ViewModifier {
 }
 
 extension View {
-    func edgeBackPop(onBack: @escaping () -> Void) -> some View {
-        modifier(EdgeBackPop(onBack: onBack))
+    func edgeBackPop(onBack: @escaping () -> Void, anywhere: Bool = false) -> some View {
+        modifier(EdgeBackPop(onBack: onBack, anywhere: anywhere))
     }
 }

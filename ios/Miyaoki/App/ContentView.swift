@@ -38,7 +38,7 @@ struct ContentView: View {
             )
             .navigationDestination(for: Page.self) { page in
                 destination(page)
-                    .edgeBackPop(onBack: popLast)
+                    .edgeBackPop(onBack: popLast, anywhere: page == .activity || page == .settings)
             }
         }
         .environment(themeStore)
