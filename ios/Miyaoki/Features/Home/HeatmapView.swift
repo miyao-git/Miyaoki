@@ -60,10 +60,10 @@ struct HeatmapView: View {
         .accessibilityHint("タップで学習記録を開く")
     }
 
-    /// web .heat-inner と同じ切り方：内幅は最大460、曜日レール19、隙間3、26列。
+    /// web .heat-inner と同じ切り方：内幅は最大460、曜日レールは16幅の列＋隙間3、26列（セルは端数切り捨てせず整幅に分配）。
     private var heatCell: CGFloat {
         let inner = min(UIScreen.main.bounds.width - 40, 460)
-        return floor((inner - 19 - 3 * 25) / 26)
+        return (inner - 16 - 3 * 26) / 26
     }
 
     private var gridHeight: CGFloat {
@@ -71,7 +71,7 @@ struct HeatmapView: View {
     }
 
     private var grid: some View {
-        let labelWidth: CGFloat = 19
+        let labelWidth: CGFloat = 16
         let gap: CGFloat = 3
         let cell = heatCell
         let weeks = data.weeks
@@ -96,7 +96,7 @@ struct HeatmapView: View {
                 VStack(spacing: gap) {
                     ForEach(0..<7, id: \.self) { r in
                         Text(weekdayLabel(data.rowWeekdays[r]))
-                            .font(.system(size: 10))
+                            .font(.system(size: 9))
                             .foregroundStyle(theme.dim(scheme))
                             .frame(width: labelWidth, height: cell)
                     }
@@ -171,7 +171,9 @@ struct HeatmapView: View {
             return (Array(repeating: Array(repeating: Cell(level: 0, isFuture: false, isToday: false), count: 7), count: 26), [:], [1, 2, 3, 4, 5, 6, 7], 0, 0)
         }
         let byDay = Dictionary(activity.map { ($0.d, $0.n) }, uniquingKeysWith: +)
-        let start = calendar.date(byAdding: .day, value: -25 * 7, to: end)!
+        // web home.js と同じく起点を直近の日曜まで巻き戻す（行0=日曜固定。戻さないと曜日行と月ラベル列がずれる）
+        let endWeekday = calendar.component(.weekday, from: end)
+        let start = calendar.date(byAdding: .day, value: -(endWeekday - 1) - 25 * 7, to: end)!
         let startWeekday = calendar.component(.weekday, from: start)
         let rowWeekdays = (0..<7).map { ((startWeekday - 1 + $0) % 7) + 1 }
 

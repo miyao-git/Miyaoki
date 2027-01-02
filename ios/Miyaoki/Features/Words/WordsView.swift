@@ -62,7 +62,8 @@ struct WordsView: View {
     @Environment(\.colorScheme) var scheme
 
     @State private var query = ""
-    @State private var tabIndex = 0
+    @State private var pageID: Int? = 0
+    @State private var scrollX: CGFloat = 0
     @State private var counts: [String: Int] = [:]
     @State private var selectedItem: WordListItem?
     @State private var models: [String: WordListModel] = Dictionary(
@@ -70,7 +71,6 @@ struct WordsView: View {
     @State private var searching = false
     @State private var keyboardHeight: CGFloat = 0
     @FocusState private var searchFocused: Bool
-    @Namespace private var chipNS
     @Namespace private var searchNS
 
     private var theme: AppTheme { themeStore.theme }
@@ -80,45 +80,89 @@ struct WordsView: View {
         ("r3", "できた"), ("r4", "かんたん"), ("archived", "アーカイブ"),
     ]
 
-    private var kind: String { Self.kindDefs[tabIndex].0 }
+    private var pageIndex: Int { max(0, min(pageID ?? 0, Self.kindDefs.count - 1)) }
+
+    private var kind: String { Self.kindDefs[pageIndex].0 }
+
+    /// ページングの連続位置（0…6）。チップ着色は web の paintTabFills と同じくこの進捗に追従する。
+    private func continuousPage(pageWidth: CGFloat) -> Double {
+        guard pageWidth > 0 else { return Double(pageIndex) }
+        return Double(max(0, min(scrollX / pageWidth, CGFloat(Self.kindDefs.count - 1))))
+    }
 
     var body: some View {
         GeometryReader { geo in
             let chipTop: CGFloat = 8
             let chipHeight: CGFloat = 50
             let topInset = chipTop + chipHeight
+            let pageWidth = geo.size.width
             ZStack(alignment: .top) {
-                TabView(selection: $tabIndex) {
-                    ForEach(Array(Self.kindDefs.enumerated()), id: \.offset) { idx, def in
-                        WordsPage(model: models[def.0]!, kind: def.0, query: query,
-                                  topPadding: topInset,
-                                  onSelect: { selectedItem = $0 },
-                                  onCounts: { counts = $0 })
-                            .tag(idx)
+                // 横ページングはシステムの ScrollView。ページ内は各々縦スクロールするが、
+                // 方向はシステムが切り分ける（旧 TabView と同じ担当）。contentOffset から連続進捗を取りチップ着色に回す。
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(Self.kindDefs.enumerated()), id: \.offset) { idx, def in
+                            WordsPage(model: models[def.0]!, kind: def.0, query: query,
+                                      topPadding: topInset,
+                                      onSelect: { selectedItem = $0 },
+                                      onCounts: { counts = $0 })
+                                .frame(width: pageWidth, height: geo.size.height)
+                                .id(idx)
+                        }
                     }
+                    .scrollTargetLayout()
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $pageID, anchor: .leading)
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, newX in
+                    scrollX = newX
+                }
 
                 VStack(spacing: 0) {
                     Color.clear.frame(height: chipTop).allowsHitTesting(false)
-                    chipStrip
-                        .background(.ultraThinMaterial)
-                        .overlay(alignment: .bottom) {
-                            Rectangle().fill(theme.line(scheme).opacity(0.4)).frame(height: 1)
-                        }
+                    chipStrip(pageWidth: pageWidth)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .allowsHitTesting(true)
+                // 帯底色：チップ行まで実色（ページ底と同色）、下52ptは web .wl-fixed と同じ渐変＋ぼかしへ抜ける。
+                // 旧 ultraThinMaterial の単独ベタは顶欄・ページ底と色がズレて見えたため置換。
+                .background(alignment: .top) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: theme.bg(scheme), location: 0),
+                            .init(color: theme.bg(scheme), location: Double((chipTop + chipHeight) / (chipTop + chipHeight + 52))),
+                            .init(color: theme.bg(scheme).opacity(0), location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: chipTop + chipHeight + 52)
+                    .background(.ultraThinMaterial)
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: Double((chipTop + chipHeight) / (chipTop + chipHeight + 52))),
+                                .init(color: .clear, location: 1),
+                            ],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                    )
+                    .allowsHitTesting(false)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottomTrailing) {
+                // 位置の基準：この ZStack は安全区内にあり、キーボード表示時は底辺が既にキーボード上端まで押し上げられる
+                // （安全区がキーボード分に変わる）ため、展開時はそこから12ptだけでよい。ここへキーボード高を足すと二重に浮く（実測で画面中段へ浮いた）。
+                // 閉状態は画面下端から12pt（圆角の逃げ分だけ）：容器底は安全区分だけ画面下端より上にあるので負のパディングで下げる。
                 searchOverlay(safeBottom: geo.safeAreaInsets.bottom)
                     .padding(.trailing, 16)
-                    .padding(.bottom, searching ? keyboardHeight + 12 : geo.safeAreaInsets.bottom + 4)
+                    .padding(.bottom, searching ? 12 : 12 - geo.safeAreaInsets.bottom)
             }
         }
         .background(theme.bg(scheme).ignoresSafeArea())
         .subTopBar(title: "単語一覧")
+        .toolbarBackground(theme.bg(scheme), for: .navigationBar)
         .task { await preloadAll() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
@@ -235,19 +279,20 @@ struct WordsView: View {
 
     // MARK: - Filter chips
 
-    private var chipStrip: some View {
+    private func chipStrip(pageWidth: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Array(Self.kindDefs.enumerated()), id: \.offset) { idx, def in
-                        filterChip(index: idx, key: def.0, label: def.1)
+                        filterChip(index: idx, key: def.0, label: def.1, progress: continuousPage(pageWidth: pageWidth))
                             .id(def.0)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 6)
             }
-            .onChange(of: tabIndex) { _, idx in
+            .onChange(of: pageID) { _, newID in
+                guard let idx = newID, Self.kindDefs.indices.contains(idx) else { return }
                 withAnimation(.easeInOut(duration: 0.28)) {
                     proxy.scrollTo(Self.kindDefs[idx].0, anchor: .center)
                 }
@@ -265,11 +310,23 @@ struct WordsView: View {
         }
     }
 
-    private func filterChip(index: Int, key: String, label: String) -> some View {
-        let selected = index == tabIndex
+    /// web .wtabs.filter-tabs の再現：底は全チップ共通の浅色（wc 8%）、選中色（wc 20%）はチップと同寸の胶囊が
+    /// 横に平移して切り取られる交集で見せる（旧 matchedGeometry はサイズの違う胶囊同士を伸縮させてしまいアニメが崩壊していた）。
+    /// 文字色は着色の重なりが半分を超えた時点で選中色（wc 90%）へ切り替わる（web paintTabFills と同条件）。
+    private func filterChip(index: Int, key: String, label: String, progress: Double) -> some View {
+        let selected = index == pageIndex
         let tint = chipColor(for: key)
+        let shift = CGFloat(max(-1, min(progress - Double(index), 1)))
+        let coverage = 1 - abs(progress - Double(index))
+        let lit = coverage > 0.5
+        // bar-chip-bg = card 90%（ページ底上に合成した実色）。底=wc8%混色、fill=wc20%混色。
+        let barBase = mixed(theme.bg(scheme), theme.card(scheme), 0.90)
+        let baseColor = mixed(barBase, tint, 0.08)
+        let fillColor = mixed(barBase, tint, 0.20)
         return Button {
-            tabIndex = index
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                pageID = index
+            }
         } label: {
             HStack(spacing: 0) {
                 Text(label)
@@ -280,19 +337,19 @@ struct WordsView: View {
                     .padding(.leading, 6)
             }
             .font(.system(size: 13, weight: selected ? .semibold : .medium))
-            .foregroundStyle(mixed(theme.fg(scheme), tint, selected ? 0.9 : 0.78))
+            .foregroundStyle(mixed(theme.fg(scheme), tint, lit ? 0.9 : 0.78))
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
             .frame(minHeight: 38)
             .background {
-                ZStack {
-                    Capsule().fill(theme.card(scheme).opacity(0.85))
-                    if selected {
-                        Capsule().fill(tint.opacity(0.20))
-                            .matchedGeometryEffect(id: "chipFill", in: chipNS)
-                    } else {
-                        Capsule().fill(tint.opacity(0.08))
+                GeometryReader { geo in
+                    ZStack {
+                        Capsule().fill(baseColor)
+                        Capsule().fill(fillColor)
+                            .frame(width: geo.size.width)
+                            .offset(x: shift * geo.size.width)
                     }
+                    .clipShape(Capsule())
                 }
             }
             .contentShape(Capsule())
