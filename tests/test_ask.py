@@ -52,6 +52,9 @@ def make_db(path):
         '[]', '[]', ?, 1, ?)""", (
         json.dumps([{"id": "e1", "ja": "畑で働く。"}], ensure_ascii=False),
         json.dumps([{"r": "はた", "accent": "1/2"}], ensure_ascii=False)))
+    # ask_context は weak 診断（reviews から）も見るので表だけ作っておく（本番は db() のマイグレーションが保証）
+    con.execute("create table reviews (id integer primary key autoincrement, identifier text,"
+                " rating int, mode text, reviewed_at text)")
     con.commit()
     con.close()
 

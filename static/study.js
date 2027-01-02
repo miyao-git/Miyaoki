@@ -8,6 +8,16 @@ function layersOf(c) {
   return L;
 }
 
+/* 苦手語の辨析塊（表記層のみ・答案揭示後に出すので中身が答えを漏らす心配はない）。
+   confusions はモデル出力、hint 本文は中国語（学習者向けの診断コメントで、ターゲット言語の内容ではない）。 */
+function weakBox(w) {
+  if (!w) return '';
+  const lines = (w.confusions || []).map(x =>
+    `<div class="weak-line"><span class="wl">混同</span> <b>${esc(x.word)}</b>　${esc(x.hint)}</div>`).join('');
+  const hook = w.hook ? `<div class="weak-line"><span class="wl">覚え方</span> ${esc(w.hook)}</div>` : '';
+  return lines || hook ? `<div class="weak-box">${lines}${hook}</div>` : '';
+}
+
 function questionHTML(c) {
   // 同音/同字撞车时后端给一句例句提示（目标词换成读音，不露汉字）
   const hint = c.hint ? `<div class="qhint">${ic('hint')} ${esc(c.hint)}</div>` : '';
@@ -47,7 +57,10 @@ function layerHTML(c, key) {
         ${c.jlpt ? `<span class="chip">${esc(c.jlpt)}</span>` : ''}
         ${c.freq_rank ? `<span class="chip">頻度 ${c.freq_rank}</span>` : ''}
         ${c.is_new ? '<span class="chip">新規</span>' : `<span class="chip">学習 ${c.reps} 回</span>`}
-      </div></div>`;
+        ${c.weak ? '<span class="chip weak">苦手</span>' : ''}
+        ${c.weak && c.weak.dir ? `<span class="chip">${esc(c.weak.dir)}</span>` : ''}
+      </div>
+      ${weakBox(c.weak)}</div>`;
   }
   if (key === 'examples') {
     return `<div class="card layer"><h2>例文</h2>${c.examples.map(exampleHTML).join('')}</div>`;

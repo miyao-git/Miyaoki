@@ -467,6 +467,13 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 .reading { display: flex; align-items: center; justify-content: center; gap: 2px; text-align: center; font-size: 18px; color: var(--dim); margin-top: 2px; line-height: 1.5; }
 .qhint { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent);
          font-size: 14px; line-height: 1.65; color: var(--fg); text-align: left; }
+/* 苦手語の辨析塊（表記層、答案揭示後）。本文は中国語の診断コメント、--warn は学習状態の语义色 */
+.weak-box { margin-top: 10px; padding: 9px 12px; border-radius: 12px; display: grid; gap: 5px;
+            background: color-mix(in srgb, var(--warn) 9%, transparent); font-size: 13.5px; line-height: 1.6;
+            text-align: left; color: var(--fg); }
+.weak-line b { font-weight: 600; }
+.weak-line .wl { font-size: 11px; color: var(--warn); margin-right: 2px; }
+.chip.weak { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: transparent; }
 .example { font-size: 19px; line-height: 1.9; }
 .example button { margin-left: 6px; vertical-align: middle; }
 .example + .example { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
