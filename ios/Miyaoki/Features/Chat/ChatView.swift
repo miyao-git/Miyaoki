@@ -227,9 +227,14 @@ struct AIChatView: View {
                 .foregroundStyle(theme.dim(scheme))
                 .lineSpacing(4)
                 .multilineTextAlignment(.center)
-            VStack(spacing: 8) {
-                ForEach(["意味を言い換えて説明して", "例文を1つ作って", "間違えやすい読み方を教えて"], id: \.self) { s in
-                    suggestionChip(s)
+            // web .ask-suggestions と同じ3件：表示ラベルと送信文は別（ラベルは短く、文は丁寧体でそのまま送る）
+            FlowLayout(spacing: 8, rowSpacing: 8, alignment: .center) {
+                ForEach([
+                    (label: "意味のニュアンス", prompt: "この単語の意味のニュアンスを教えてください。"),
+                    (label: "覚え方を教えて", prompt: "この単語の覚え方を教えてください。"),
+                    (label: "例文を解説して", prompt: "この単語の例文を解説してください。"),
+                ], id: \.0) { s in
+                    suggestionChip(s.label, prompt: s.prompt)
                 }
             }
             .padding(.top, 4)
@@ -238,9 +243,9 @@ struct AIChatView: View {
         .padding(.top, 28)
     }
 
-    private func suggestionChip(_ text: String) -> some View {
-        Button { send(text: text) } label: {
-            Text(text)
+    private func suggestionChip(_ label: String, prompt: String) -> some View {
+        Button { send(text: prompt) } label: {
+            Text(label)
                 .font(.system(size: 13))
                 .foregroundStyle(theme.fg(scheme))
                 .padding(.horizontal, 14).padding(.vertical, 8)
