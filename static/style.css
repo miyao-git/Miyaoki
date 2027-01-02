@@ -424,7 +424,7 @@ a { color: var(--accent); }
 .rates button { position: relative; padding: 14px 2px; font-size: 15px; font-weight: 600; border-radius: var(--radius-md); }
 /* 底栏常駐 AI バー：見た目は入力栏だがボタン（タップで会話頁＋キーボード。送信アイコンは装飾で操作対象ではない） */
 .ai-launch { display: flex; align-items: center; gap: 10px; width: 100%; height: 52px; min-height: 52px;
-  margin-bottom: 10px; padding: 6px 6px 6px 20px; border-radius: var(--radius-xl);
+  margin-bottom: 18px; padding: 6px 6px 6px 20px; border-radius: var(--radius-xl);
   background: var(--card); border: 1px solid var(--line); color: var(--dim); font-size: 15px; text-align: left; }
 .ai-launch-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-launch-send { flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
@@ -435,6 +435,7 @@ a { color: var(--accent); }
 .rates button.busy { color: transparent; }
 /* 转圈挂在文字 span 上（::after 留给 squircle 双层法的内层背景） */
 .rate-label { position: relative; z-index: 1; display: inline-block; }
+.rates button.busy::after { content: none; }   /* 汎用 busy の行内スピナーを抑える（span 側の絶対配置スピナーだけを残し、ボタンの中央に置く） */
 .rates button.busy .rate-label::after { content: ''; position: absolute; inset: 0; margin: auto; width: 15px; height: 15px;
   border: 2px solid var(--fg); border-top-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 /* 評価色は枠と薄い面で表す（完全な色枠より静かに、同色同士は判別できる濃さで） */
@@ -460,21 +461,26 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 .question .sub { color: var(--dim); margin-top: 10px; }
 .question .sub + button { margin-top: 16px; }
 /* 学習面：一面の表面が設問から答えへ育つ。設問は表面内で光学的に中央へ寄り、揭示後は見出し（.is-head）になって各区区切りで伸びる */
-.study-surface { margin: 14px 16px 16px; background: var(--card); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  border-radius: var(--radius-xl); padding: 24px 18px 20px; display: flex; flex-direction: column; }
+/* 主体は白い枠を持たない：内容がページ背景に直接乗り、区切りは間隔と細い罫でだけ表す */
+.study-surface { margin: 14px 16px 16px; background: transparent; border: 0;
+  padding: 10px 18px 20px; display: flex; flex-direction: column; }
 /* 表面随内容高さ（全高に撑ると揭示後下半分が空洞になる）。設問区だけ最小高を持たせ単語を呼吸させる */
 .study-surface .qhead { min-height: 270px; display: flex; flex-direction: column; justify-content: center; padding: 10px 2px 4px; }
 .study-surface .qhead.is-head { min-height: 0; display: block; padding-top: 10px; }
 .study-surface .qhead.head-in { animation: fade .3s var(--ease-out); }
 .study-surface .card.layer { background: transparent; border: 0; border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
   border-radius: 0; padding: 18px 2px 2px; margin: 18px 0 0; }
+.study-surface .card.layer.word-meta { border-top: 0; margin-top: 4px; padding-top: 2px; }   /* 見出しと meta は一続きのブロックとして扱う（罫で切らない） */
 /* 見出し（B案）：大単語＋直下の読み行を一つのボタンにし、押すと発音。単語と読みの間は詰める */
 .wordplay { display: flex; flex-direction: column; align-items: center; width: 100%; min-height: 0;
   background: transparent; border: 0; border-radius: var(--radius-lg); padding: 8px 12px; color: inherit; }
-.wordplay.is-div { cursor: default; }
 .wordplay:active { background: var(--card2); }
 .wordplay .wordline { font-size: 36px; line-height: 1.4; }
-.readingline { margin-top: 8px; font-size: 17px; line-height: 1.5; color: var(--dim); }
+.readingrow { display: flex; align-items: center; justify-content: center; gap: 2px; margin-top: 8px; }
+.readingline { font-size: 17px; line-height: 1.5; color: var(--dim); }
+.wordplay-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 38px; height: 38px; min-height: 38px;
+  padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); }
+.wordplay-btn:active { background: var(--card2); transform: none; }   /* 汎用ボタンの scale を止める（見出し全体の反応と二重にしない） */
 .wordline-variants { margin-top: 6px; font-size: 19px; line-height: 1.5; font-weight: 600; color: var(--dim); }
 /* 层文本不可选：touch-callout 只压放大镜，压不住 iOS 长按发起的选区+系统菜单，
    查词弹层盖上来后蓝手柄还会留在底下那句例句上。用 user-select:none 让选区根本起不来
@@ -955,7 +961,6 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
    対応環境では squircle が同数値だと小さく見えるため半径を約1.5倍に再校准する。pill（999px/円）は対象外。 */
 @supports (corner-shape: squircle) {
   .card { border-radius: 28px; corner-shape: squircle; }
-  .study-surface { border-radius: 36px; corner-shape: squircle; }
   .study-surface .card.layer { border-radius: 0; corner-shape: round; }
   button, .btn { border-radius: 19px; corner-shape: squircle; }
   .rates button { border-radius: 24px; corner-shape: squircle; }

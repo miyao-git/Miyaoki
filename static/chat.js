@@ -107,12 +107,10 @@ function wireAsk(el, c, onChanged) {
     if (msgs.length) scrollBottom();
   };
   const updateTools = () => {
-    const canHist = convs.length > (newDraft ? 0 : 1);
-    tools.hidden = !(msgs.length || convs.length);
-    histBtn.hidden = !canHist;
+    // 履歴ボタンは常駐（履歴が無くても押せば空表示になる）。隠すと開き方が分からなくなる
+    tools.hidden = false;
+    histBtn.hidden = false;
     histBtn.disabled = newBtn.disabled = sending || !loaded;
-    const arch = $('#m-arch', el);
-    if (arch) arch.hidden = msgs.length > 0;
   };
   const renderHistList = () => {
     histList.innerHTML = convs.map(v => {
@@ -405,7 +403,7 @@ function wireAsk(el, c, onChanged) {
 }
 
 function openAsk(c, firstMsg, onChanged) {
-  const el = sheet(`${chatHeaderHTML(c, false)}${askChatHTML()}`);
+  const el = sheet(`${chatHeaderHTML(c)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   const send = wireAsk(el, c, onChanged);
   if (firstMsg) send(firstMsg);

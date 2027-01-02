@@ -109,17 +109,18 @@ function topbarHTML(c, idx, total, pct) {
     </div>`;
 }
 
-/* 答え見出し（B案）：注音は単語の下の行に置き、注音と単語を同じボタンにして押すと発音が鳴る。
+/* 答え見出し（B案）：注音は単語の下の行に置く。見出し全体がタップで発音し、読み行の脇の小ボタンでも発音する（キーボードは小ボタンが担当）。
    設問カードをこの見出しに変形させる（nextLayer の第1タップ）ので、元の設問は残らない。純仮名語は読み行が重複するので省く。 */
 function wordHeadHTML(c) {
   const variants = (c.forms || []).filter(f => f && f !== c.primary_form);
   const readingLine = (!c.has_kanji || c.primary_form === c.reading)
     ? '' : `<span class="readingline">${esc(c.reading)}</span>`;
-  const inner = `<span class="wordline">${esc(c.primary_form)}</span>${readingLine}`
+  const playBtn = c.audio
+    ? `<button type="button" class="wordplay-btn" data-play="/${c.audio}" aria-label="もう一度再生" title="もう一度再生">${ic('speaker')}</button>` : '';
+  const inner = `<span class="wordline">${esc(c.primary_form)}</span>`
+    + `<span class="readingrow">${readingLine}${playBtn}</span>`
     + (variants.length ? `<span class="wordline-variants">${variants.map(esc).join('・')}</span>` : '');
-  return c.audio
-    ? `<button type="button" class="wordplay" data-play="/${c.audio}" aria-label="もう一度再生">${inner}</button>`
-    : `<div class="wordplay is-div">${inner}</div>`;
+  return `<div class="wordplay"${c.audio ? ` data-play="/${c.audio}"` : ''}>${inner}</div>`;
 }
 function typedDiffHTML() {
   return S.typed && !S.typed.ok ? `<div class="typed-diff">✗ 入力：${esc(S.typed.raw)}</div>` : '';
@@ -413,15 +414,15 @@ async function back() {
   renderCard(false, false, -1);
 }
 
-function chatHeaderHTML(c, withArchive) {
+/* チャットヘッダー：履歴・新規・閉じるのみ（アーカイブは学習頁トップバーと詳細頁側が担当するのでここには置かない） */
+function chatHeaderHTML(c) {
   return `<header class="chat-header">
     <div class="chat-heading">
       <div class="chat-eyebrow">AIアシスタント</div>
       <h2>${esc(c.headline || c.identifier)}</h2>
     </div>
     <div class="chat-actions">
-      <div class="ask-tools" id="ask-tools" hidden></div>
-      ${withArchive ? `<button class="chat-icon" id="m-arch" type="button" aria-label="アーカイブ" title="アーカイブ">${ic('archive')}</button>` : ''}
+      <div class="ask-tools" id="ask-tools"></div>
       <button class="chat-icon" id="ask-close" type="button" aria-label="閉じる" title="閉じる">${ic('x')}</button>
     </div>
   </header>`;
@@ -457,12 +458,11 @@ function confirmArchive(c, closeEl) {
 
 /* 底栏の AI バー：全画面 AI チャット（ヘッダーにアーカイブ） */
 function openMore(c) {
-  const el = sheet(`${chatHeaderHTML(c, true)}${askChatHTML()}`);
+  const el = sheet(`${chatHeaderHTML(c)}${askChatHTML()}`);
   el.firstElementChild.classList.add('chat-sheet', 'chat-full');
   wireAsk(el, c, () => refreshCard());
   positionSheets(kbPredictedHeight());
   $('#ask-in', el).focus();   // 点开即问，键盘直接弹出来（同步在点击手势里调，iOS 才放行）
-  $('#m-arch', el).onclick = () => confirmArchive(c, el);
 }
 
 async function viewDone() {
