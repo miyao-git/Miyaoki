@@ -52,8 +52,8 @@ final class WordListModel {
     }
 }
 
-/// 単語一覧：種別切替は TabView のページング（システム横滑り）、検索は右下の
-/// ガラス検索ボタン→タップで膠囊検索欄に変形する浮動式（リストの上に浮く）。
+/// 単語一覧：種別切替は TabView のページング（システム横滑り）、検索はシステムの
+/// searchable（液态玻璃、底部に置かれる）。自前の検索欄は持たない。
 /// 行タップで詳細を下から上がる浮動シートで開く（web の弹层と同じ担当）。
 struct WordsView: View {
     var onBack: () -> Void
@@ -82,10 +82,6 @@ struct WordsView: View {
     @State private var selectedItem: WordListItem?
     @State private var models: [String: WordListModel] = Dictionary(
         uniqueKeysWithValues: Self.kindDefs.map { ($0.0, WordListModel()) })
-    @State private var searching = false
-    @State private var keyboardFrame: CGRect?
-    @FocusState private var searchFocused: Bool
-    @Namespace private var searchNS
 
     private var theme: AppTheme { themeStore.theme }
 
@@ -191,25 +187,12 @@ struct WordsView: View {
             .safeAreaBar(edge: .top, alignment: .leading, spacing: 0) {
                 chipStrip(pageWidth: pageWidth)
             }
-            .overlay(alignment: .bottomTrailing) {
-                searchOverlay()
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 16)
-                    .offset(y: searching ? -keyboardOffset(containerBottom: geo.frame(in: .global).maxY) : 0)
-            }
         }
-        .ignoresSafeArea(.keyboard)
         .background(theme.bg(scheme).ignoresSafeArea())
         .subTopBar(title: "単語一覧")
+        .searchable(text: $query, prompt: "検索（表記・読み）")
+        .autocorrectionDisabled(true)
         .task { await preloadAll() }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
-            .merge(with: NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification))) { note in
-            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            keyboardFrame = frame
-        }
-        .onChange(of: searchFocused) { _, focused in
-            if !focused { searching = false }
-        }
         .sheet(item: $selectedItem) { item in
             WordDetailView(identifier: item.identifier, onAsk: { card in
                 selectedItem = nil
@@ -229,93 +212,6 @@ struct WordsView: View {
         for def in Self.kindDefs {
             await models[def.0]?.load(query: query, kind: def.0, reset: true) { counts = $0 }
         }
-    }
-
-    // MARK: - Floating search（右下のガラス検索ボタン→膠囊検索欄に変形）
-
-    @ViewBuilder
-    private func searchOverlay() -> some View {
-        if searching {
-            HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(theme.dim(scheme))
-                    TextField("検索（表記・読み）", text: $query)
-                        .font(.system(size: 16))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled(true)
-                        .submitLabel(.search)
-                        .focused($searchFocused)
-                        .accessibilityLabel("単語を検索")
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 56)
-                .frame(maxWidth: .infinity)
-                .background {
-                    Capsule()
-                        .fill(Color.clear)
-                        .glassEffect(.regular, in: Capsule())
-                        .matchedGeometryEffect(id: "searchMorph", in: searchNS)
-                }
-                .overlay {
-                    Capsule().strokeBorder(theme.line(scheme).opacity(0.55), lineWidth: 1)
-                }
-
-                Button {
-                    closeSearch()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(theme.fg(scheme))
-                        .frame(width: 56, height: 56)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("検索を閉じる")
-                .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .transition(.asymmetric(
-                insertion: .scale(scale: 0.85, anchor: .bottomTrailing).combined(with: .opacity),
-                removal: .opacity))
-        } else {
-            Button {
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                    searching = true
-                    searchFocused = true
-                }
-            } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(theme.fg(scheme))
-                    .frame(width: 56, height: 56)
-                    .contentShape(Circle())
-                    .background {
-                        Circle()
-                            .fill(Color.clear)
-                            .glassEffect(.regular.interactive(), in: Circle())
-                            .matchedGeometryEffect(id: "searchMorph", in: searchNS)
-                    }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("検索")
-            .transition(.scale(scale: 0.7, anchor: .bottomTrailing).combined(with: .opacity))
-        }
-    }
-
-    private func closeSearch() {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-            searching = false
-            query = ""
-            searchFocused = false
-        }
-    }
-
-    private func keyboardOffset(containerBottom: CGFloat) -> CGFloat {
-        guard let keyboardFrame, keyboardFrame.minY < containerBottom else { return 0 }
-        return containerBottom - keyboardFrame.minY + 80
     }
 
     // MARK: - Filter chips

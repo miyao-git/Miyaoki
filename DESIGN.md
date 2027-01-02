@@ -158,6 +158,8 @@
   列表の手動 top padding を重ねると境界が割れるため併用しない。
 - フィルタ膠囊は web と同じく浅い底色＋平移する選中色だけ。HDR 高光、白色漸変、
   縁取りを加えない。
+- 単語一覧の検索は自前 UI を持たず、システムの `.searchable`（底部・液态玻璃）に一本化する。
+  浮動する検索欄の下にコンテンツが露出するのは原生挙動なので、ページ高でクリップして「直す」な。
 - 注音：SwiftUI `Text` 没有 ruby 属性，`CTRubyAnnotation` 在 TextKit2 与手组 TextKit1 的
   `UITextView` 里都只占位置不绘制（真机实测），现行解是自前行流排版（见 `Features/Study/WordParts.swift`）；
   以后若系统支持注音渲染再切回。
