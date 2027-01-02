@@ -184,7 +184,7 @@ struct WordsView: View {
             })
             .environment(themeStore)
             .presentationDetents([.fraction(0.85)])
-            .presentationDragIndicator(.visible)
+            .presentationDragIndicator(.hidden)
             .presentationBackground(theme.bg(scheme))
         }
     }

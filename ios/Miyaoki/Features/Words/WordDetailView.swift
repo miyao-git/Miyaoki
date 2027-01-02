@@ -10,55 +10,103 @@ struct WordDetailView: View {
 
     @Environment(ThemeStore.self) var themeStore
     @Environment(\.colorScheme) var scheme
-    @Environment(\.dismiss) var dismiss
 
     @State private var card: WordCard?
     @State private var errorMessage: String?
     @State private var showArchiveConfirm = false
     @State private var busyArchive = false
+    @State private var scrollY: CGFloat = 0
+    @State private var miniTextWidth: CGFloat = 80
 
     private var theme: AppTheme { themeStore.theme }
 
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
+    // web bindMiniBar の定数：大見出し(34px)から迷你標題(20px)へ、進捗は見出しが頂へ届く手前から90pxのスクロールで完了
+    private let miniBarHeight: CGFloat = 52
+    private let bigTop0: CGFloat = 62        // 静止時の大見出し上端（占位52＋見出し上余白10）
+    private let bigCenterY0: CGFloat = 83    // 静止時の大見出し中心
+    private let miniCenterY: CGFloat = 26
+    private let scaleTo: CGFloat = 20.0 / 34.0
 
-            Group {
+    private var miniP: Double {
+        let raw = (Double(scrollY) - Double(bigTop0 - 56)) / 90
+        return min(1, max(0, raw))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                Group {
+                    if let card {
+                        content(card, width: geo.size.width)
+                    } else if let errorMessage {
+                        VStack(spacing: 14) {
+                            Text(errorMessage).foregroundStyle(AppTheme.bad)
+                            Button("再読み込み") { Task { await load() } }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
                 if let card {
-                    content(card)
-                } else if let errorMessage {
-                    VStack(spacing: 14) {
-                        Text(errorMessage).foregroundStyle(AppTheme.bad)
-                        Button("再読み込み") { Task { await load() } }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    miniBar(card)
                 }
             }
-            .background(theme.bg(scheme))
-            .task { await load() }
-            .alert("アーカイブしますか？", isPresented: $showArchiveConfirm) {
-                Button("キャンセル", role: .cancel) {}
-                Button(card?.archived == true ? "復元" : "アーカイブ") { Task { await toggleArchive() } }
-            } message: {
-                Text("\(card?.headline ?? card?.primaryForm ?? "") を学習セットから外します。単語一覧から復元できます。")
-            }
-            }
-            .navigationTitle(card?.headline ?? card?.primaryForm ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundStyle(theme.dim(scheme))
-                    .accessibilityLabel("閉じる")
-                }
-            }
-            .toolbarBackground(.visible, for: .navigationBar)
         }
+        .background(theme.bg(scheme))
+        .task { await load() }
+        .alert("アーカイブしますか？", isPresented: $showArchiveConfirm) {
+            Button("キャンセル", role: .cancel) {}
+            Button(card?.archived == true ? "復元" : "アーカイブ") { Task { await toggleArchive() } }
+        } message: {
+            Text("\(card?.headline ?? card?.primaryForm ?? "") を学習セットから外します。単語一覧から復元できます。")
+        }
+    }
+
+    /// 迷你標題栏：大見出しが縮小・移動・淡出するのに合わせ、後半程で左端の小標題が淡入して引き継ぐ（web .mini-bar）。
+    @ViewBuilder
+    private func miniBar(_ c: WordCard) -> some View {
+        let p = miniP
+        let titleOpacity = min(1, max(0, (p - 0.55) / 0.45))
+        ZStack(alignment: .topLeading) {
+            LinearGradient(
+                stops: [
+                    .init(color: theme.bg(scheme), location: 0),
+                    .init(color: theme.bg(scheme), location: Double(miniBarHeight / (miniBarHeight + 44))),
+                    .init(color: theme.bg(scheme).opacity(0), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: miniBarHeight + 44)
+            .background(.ultraThinMaterial)
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: Double(miniBarHeight / (miniBarHeight + 44))),
+                        .init(color: .clear, location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                )
+            )
+            .opacity(p)
+            HStack(spacing: 0) {
+                Text(c.headline ?? c.primaryForm)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(theme.fg(scheme))
+                    .lineLimit(1)
+                    .background(GeometryReader { g in
+                        Color.clear.onAppear { miniTextWidth = g.size.width }
+                    })
+                Spacer()
+            }
+            .padding(.leading, 16)
+            .frame(height: miniBarHeight)
+            .opacity(titleOpacity)
+            .allowsHitTesting(false)
+        }
+        .frame(height: miniBarHeight + 44, alignment: .topLeading)
+        .allowsHitTesting(false)
     }
 
     private func load() async {
@@ -85,10 +133,11 @@ struct WordDetailView: View {
     }
 
     @ViewBuilder
-    private func content(_ c: WordCard) -> some View {
+    private func content(_ c: WordCard, width: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                head(c)
+                Color.clear.frame(height: miniBarHeight)
+                head(c, width: width)
                 meta(c)
                 if !c.examples.isEmpty {
                     divider()
@@ -107,10 +156,11 @@ struct WordDetailView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
-            .padding(.top, 16)
             .padding(.bottom, 32)
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, newY in
+            scrollY = newY
+        }
     }
 
     private func divider() -> some View {
@@ -118,10 +168,25 @@ struct WordDetailView: View {
     }
 
     @ViewBuilder
-    private func head(_ c: WordCard) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func head(_ c: WordCard, width: CGFloat) -> some View {
+        // web bindMiniBar：横移は smoothstep（後段加速）、縦移と縮小は進捗比例、透明度は 1-p
+        let p = miniP
+        let smooth = p * p * (3 - 2 * p)
+        let natCX = width / 2
+        let natCY = Double(bigCenterY0 - scrollY)
+        let miniCX = 16 + Double(miniTextWidth) / 2
+        let dx = (miniCX - natCX) * smooth
+        let dy = (Double(miniCenterY) - natCY) * p
+        let scale = 1 - (1 - Double(scaleTo)) * p
+        return VStack(alignment: .center, spacing: 0) {
             Text(c.primaryForm)
                 .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(theme.fg(scheme))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .scaleEffect(scale)
+                .offset(x: dx, y: dy)
+                .opacity(p >= 1 ? 0 : 1 - p)
             HStack(spacing: 2) {
                 if let reading = c.reading, !reading.isEmpty {
                     Text(reading).font(.system(size: 17)).foregroundStyle(theme.dim(scheme))
@@ -135,6 +200,7 @@ struct WordDetailView: View {
                 Text(c.variantForms.joined(separator: "・"))
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(theme.dim(scheme))
+                    .multilineTextAlignment(.center)
                     .padding(.top, 4)
             }
             // 分段注音：拼合が primary_form と一致するときだけ（背詞ページの見出しと分担）
@@ -143,7 +209,8 @@ struct WordDetailView: View {
                     .padding(.top, 10)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.top, 10)
     }
 
     @ViewBuilder
