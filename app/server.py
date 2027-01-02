@@ -1966,13 +1966,18 @@ def _diagnose_tick():
 
 async def _diagnose_loop():
     """苦手語ヒントの生成・補充（モデル呼び出しは未生成・語データ変化の分だけ）。
-    復習データはこのアプリ経由でしか増えないので、アプリが生きていればループも生きている。"""
+    毎日 06:00（サーバー現地時間＝ユーザーと同タイムゾーン）に1回。起動時にも1回補う
+    （夜中に落ちていた分の取り戻し、普段は新規なしですぐ終わる）。"""
     while True:
         try:
             await asyncio.to_thread(_diagnose_tick)
         except Exception as e:
             print(f"!!! 苦手診断失敗: {e}", flush=True)
-        await asyncio.sleep(3600)
+        now = dt.datetime.now()
+        next_run = now.replace(hour=6, minute=0, second=0, microsecond=0)
+        if next_run <= now:
+            next_run += dt.timedelta(days=1)
+        await asyncio.sleep((next_run - now).total_seconds())
 
 
 # ---------- 静态资源 ----------

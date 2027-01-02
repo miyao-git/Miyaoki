@@ -109,7 +109,7 @@ python3 extract_bookmarks.py && python3 tools/sync.py push
 - **苦手诊断**：`reviews` 尾随 10 次里忘れた+難しい ≥2 且尾随 5 次有失败 → 该词算「苦手」
   （连续できた会自动毕业摘牌），`/api/session` 组卡现算注入 `c.weak`（统计 + `data/diagnosis_hints.json`
   里模型生成的易混词辨析），表記层显示苦手 chip + 辨析块（**问题层不显示，会漏答案**）。
-  辨析由 `_diagnose_loop` 每小时增量生成（`tools/diagnose.py`，llm_judge 的缓存/探活作法，端点不通跳过），
+  辨析由 `_diagnose_loop` 每天 06:00 增量生成（启动时补跑一次；`tools/diagnose.py`，llm_judge 的缓存/探活作法，端点不通跳过），
   词数据不变不重调；`ask_context` 也注入 weak 供 AI 结合回答。
 - **AI 助手入口**：卡片 ⋯ 按钮直接打开全屏 AI 聊天层（`sheet()` + `chat-sheet chat-full`，
   头部带归档与关闭按钮；点遮罩或下拉也能关）。输入盒在外框一体型里（左输入栏 + 右侧圆形发送键），
