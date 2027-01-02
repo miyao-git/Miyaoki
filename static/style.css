@@ -462,7 +462,7 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 .question .sub + button { margin-top: 16px; }
 /* 学習面：一面の表面が設問から答えへ育つ。設問は表面内で光学的に中央へ寄り、揭示後は見出し（.is-head）になって各区区切りで伸びる */
 /* 主体は白い枠を持たない：内容がページ背景に直接乗り、区切りは間隔と細い罫でだけ表す */
-.study-surface { margin: 14px 10px 16px; background: transparent; border: 0;
+.study-surface { margin: 14px 0 16px; background: transparent; border: 0;
   padding: 10px 10px 20px; display: flex; flex-direction: column; }
 /* 表面随内容高さ（全高に撑ると揭示後下半分が空洞になる）。設問区だけ最小高を持たせ単語を呼吸させる */
 .study-surface .qhead { min-height: 270px; display: flex; flex-direction: column; justify-content: center; padding: 10px 2px 4px; }
