@@ -118,6 +118,11 @@ struct HeatmapView: View {
             .fill(cellData.isFuture ? Color.clear : levelColor(cellData.level))
             .frame(width: size, height: size)
             .overlay {
+                // web .heat-card i 的 inset 勾边（line 32%）：空格子也要有边框轮廓
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .strokeBorder(theme.line(scheme).opacity(0.32), lineWidth: 1)
+            }
+            .overlay {
                 if cellData.isToday {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .strokeBorder(theme.accent(scheme), lineWidth: 1.5)

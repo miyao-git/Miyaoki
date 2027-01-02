@@ -77,6 +77,9 @@ struct WordsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            searchField
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
             chipStrip
             TabView(selection: $tabIndex) {
                 ForEach(Array(Self.kindDefs.enumerated()), id: \.offset) { idx, def in
@@ -90,7 +93,6 @@ struct WordsView: View {
         }
         .background(theme.bg(scheme).ignoresSafeArea())
         .subTopBar(title: "単語一覧")
-        .searchable(text: $query, prompt: Text("検索（表記・読み）"))
         .sheet(item: $selectedItem) { item in
             WordDetailView(identifier: item.identifier, onAsk: { card in
                 // シートを閉じてからチャットを開く（重ねて出すと両方残る）
@@ -103,6 +105,28 @@ struct WordsView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
             .presentationBackground(theme.bg(scheme))
+        }
+    }
+
+    /// 検索欄：システム .searchable はフォーカス時にナビバーを取り替えてしまうため自前で置く。
+    /// 形はシステム検索欄と同じガラス膠囊、頂欄の真下に密着させる（隙間を作らない）。
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.dim(scheme))
+            TextField("検索（表記・読み）", text: $query)
+                .font(.system(size: 16))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .submitLabel(.search)
+                .accessibilityLabel("単語を検索")
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 48)
+        .glassEffect(.regular, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(theme.line(scheme).opacity(0.55), lineWidth: 1)
         }
     }
 
@@ -243,6 +267,7 @@ private struct WordsPage: View {
                 .padding(.bottom, 30)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 

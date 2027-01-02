@@ -606,6 +606,9 @@ struct StudyView: View {
                 .frame(height: 56)
                 .contentShape(Capsule())
                 .glassEffect(.regular.interactive(), in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(theme.line(scheme).opacity(0.55), lineWidth: 1)
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("AIに質問")

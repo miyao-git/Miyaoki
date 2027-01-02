@@ -414,21 +414,22 @@ struct AIChatView: View {
 
     /// Claude 式のガラス膠囊バー：勉強ページのAIバーと同一様式で統一する。
     private var inputBar: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             TextField("メッセージを入力", text: $input, axis: .vertical)
                 .font(.system(size: 16))
                 .lineLimit(1...5)
                 .submitLabel(.send)
                 .focused($inputFocused)
                 .onSubmit { send() }
-                .padding(.leading, 14)
+                .padding(.leading, 16)
                 .accessibilityLabel("メッセージ")
             Button { send() } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(canSend ? Color.white : theme.accent(scheme).opacity(0.65))
+                    .foregroundStyle(Color.white)
                     .frame(width: 40, height: 40)
-                    .background(Circle().fill(canSend ? theme.accent(scheme) : theme.card2(scheme)))
+                    .background(Circle().fill(theme.accent(scheme)))
+                    .opacity(canSend ? 1 : 0.35)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
