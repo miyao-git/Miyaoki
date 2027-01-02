@@ -37,9 +37,6 @@
   --radius-sm: 12px; --radius-md: 16px; --radius-lg: 20px; --radius-xl: 26px;
   --radius: var(--radius-md);
   /* squircle 形状（clip-path: shape() 用）：superellipse(n=4) の角を cubic 2本で近似した矩形一周。
-     --sq-r は :root で確定させる（要素側で変えても :root で計算済みの --sq には届かないため、试点4要素は半径26で統一） */
-  --sq-r: 26px;
-  --sq: shape(from var(--sq-r) 0px, hline to calc(100% - var(--sq-r)), curve to calc(100% - 0.1591 * var(--sq-r)) calc(0.1591 * var(--sq-r)) with calc(100% - 0.3876 * var(--sq-r)) calc(0.0501 * var(--sq-r)) / calc(100% - 0.1843 * var(--sq-r)) 0px, curve to 100% var(--sq-r) with calc(100% - 0.0501 * var(--sq-r)) calc(0.3876 * var(--sq-r)) / 100% calc(0.1843 * var(--sq-r)), vline to calc(100% - var(--sq-r)), curve to calc(100% - 0.1591 * var(--sq-r)) calc(100% - 0.1591 * var(--sq-r)) with 100% calc(100% - 0.1843 * var(--sq-r)) / calc(100% - 0.0501 * var(--sq-r)) calc(100% - 0.3876 * var(--sq-r)), curve to calc(100% - var(--sq-r)) 100% with calc(100% - 0.1843 * var(--sq-r)) 100% / calc(100% - 0.3876 * var(--sq-r)) calc(100% - 0.0501 * var(--sq-r)), hline to var(--sq-r), curve to calc(0.1591 * var(--sq-r)) calc(100% - 0.1591 * var(--sq-r)) with calc(0.3876 * var(--sq-r)) calc(100% - 0.0501 * var(--sq-r)) / calc(0.1843 * var(--sq-r)) 100%, curve to 0px calc(100% - var(--sq-r)) with calc(0.0501 * var(--sq-r)) calc(100% - 0.3876 * var(--sq-r)) / 0px calc(100% - 0.1843 * var(--sq-r)), vline to var(--sq-r), curve to calc(0.1591 * var(--sq-r)) calc(0.1591 * var(--sq-r)) with 0px calc(0.1843 * var(--sq-r)) / calc(0.0501 * var(--sq-r)) calc(0.3876 * var(--sq-r)), curve to var(--sq-r) 0px with calc(0.1843 * var(--sq-r)) 0px / calc(0.3876 * var(--sq-r)) calc(0.0501 * var(--sq-r)));
   /* モーショントークン：役割で曲線を選ぶ（入場 ease-out、退場 ease-in、滞留中の移動 ease-in-out、手放しは spring）。未使用分も体系として先に定義 */
   --ease-out: cubic-bezier(0, 0, .58, 1);
   --ease-out-strong: cubic-bezier(.22, 1, .36, 1);
@@ -968,33 +965,4 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
   .ask-box { border-radius: 38px; corner-shape: squircle; }
   .msg { border-radius: 30px; corner-shape: squircle; }
   .sheet > div { border-radius: 28px 28px 0 0; corner-shape: squircle; }
-}
-/* squircle 双层法（iOS Safari 18.4+ の clip-path: shape()）：本体の背景・罫を透明にし、
-   ::before（罫色・全面）と ::after（面色・1px 内側）を squircle で塗る。同一画面で重なる4要素だけ成組で適用し、
-   混在させると角の形の差が目立ってしまうため。原生 input は裁剪で光标・选区が切れるため対象外。
-   isolation で積层文脈を作り、子は z-index:1 で上に保つ。対応外では上の通常円角に落ちる。 */
-@supports (clip-path: shape(from 0px 0px, hline to 1px, vline to 1px, close)) {
-  .study-surface { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
-  .study-surface::before { content: ''; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--line) 55%, transparent); clip-path: var(--sq); }
-  .study-surface::after { content: ''; position: absolute; inset: 1px; z-index: -1; background: var(--card); clip-path: var(--sq); }
-  .ai-launch { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
-  .ai-launch::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--line); clip-path: var(--sq); }
-  .ai-launch::after { content: ''; position: absolute; inset: 1px; z-index: -1; background: var(--card); clip-path: var(--sq); }
-  .ai-launch > * { position: relative; z-index: 1; }
-  .rates button { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
-  .rates button::before { content: ''; position: absolute; inset: 0; z-index: -1; clip-path: var(--sq); }
-  .rates button::after { content: ''; position: absolute; inset: 1px; z-index: -1; clip-path: var(--sq); }
-  .rates .r1::before { background: color-mix(in srgb, var(--bad) 60%, var(--line)); }
-  .rates .r1::after { background: color-mix(in srgb, var(--bad) 9%, var(--card)); }
-  .rates .r2::before { background: color-mix(in srgb, var(--warn) 60%, var(--line)); }
-  .rates .r2::after { background: color-mix(in srgb, var(--warn) 9%, var(--card)); }
-  .rates .r3::before { background: color-mix(in srgb, var(--good) 60%, var(--line)); }
-  .rates .r3::after { background: color-mix(in srgb, var(--good) 9%, var(--card)); }
-  .rates .r4::before { background: color-mix(in srgb, var(--accent) 60%, var(--line)); }
-  .rates .r4::after { background: color-mix(in srgb, var(--accent) 9%, var(--card)); }
-  .ask-box { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
-  .ask-box::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--line); clip-path: var(--sq); }
-  .ask-box::after { content: ''; position: absolute; inset: 1px; z-index: -1; background: var(--card); clip-path: var(--sq); }
-  .ask-box:focus-within::before { background: color-mix(in srgb, var(--accent) 65%, var(--line)); }
-  .ask-box > * { position: relative; z-index: 1; }
 }
