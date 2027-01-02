@@ -19,7 +19,6 @@ struct PendingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SubTopBar(title: "補充待ち", onBack: onBack)
 
             HStack(spacing: 8) {
                 filterChip(key: "no_dict", label: "辞書なし")
@@ -30,8 +29,13 @@ struct PendingView: View {
             .padding(.bottom, 6)
 
             content
+                .tabSwipeSwitch(canPrev: kind == "no_example", canNext: kind == "no_dict") { dir in
+                    kind = dir > 0 ? "no_example" : "no_dict"
+                    Task { await load(reset: true) }
+                }
         }
         .background(theme.bg(scheme).ignoresSafeArea())
+        .subTopBar(title: "補充待ち")
         .task { await load(reset: true) }
         .sheet(item: $editing) { item in
             ManualEditView(item: item) {
@@ -89,6 +93,7 @@ struct PendingView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 30)
             }
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
     }
 

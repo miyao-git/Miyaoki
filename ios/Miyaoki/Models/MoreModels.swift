@@ -169,12 +169,22 @@ struct AskCall: Decodable {
     // set_tts_text.text、drop_example.id、add_example.ja
     var reading: String?
     var text: String?
-    var id: Int?
+    var id: String?   // サーバー側 DropExampleAction.id は str（Int だと meta 全体の decode が落ちる）
     var ja: String?
 
     enum CodingKeys: String, CodingKey {
         case doAction = "do", reading, text, id, ja
     }
+}
+
+/// POST /api/llm/models（モデル一覧取得、web の「更新」と同じ）
+struct LlmModelsRequest: Encodable {
+    var url: String?
+    var key: String?
+}
+
+struct LlmModelsResponse: Decodable {
+    var models: [String]
 }
 
 struct ToolResult: Decodable {

@@ -17,10 +17,10 @@ struct ActivityView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SubTopBar(title: "学習記録", onBack: onBack)
-            content
+                        content
         }
         .background(theme.bg(scheme).ignoresSafeArea())
+        .subTopBar(title: "学習記録")
         .task { if !loadedOnce { await load(reset: true) } }
     }
 
@@ -56,6 +56,7 @@ struct ActivityView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 30)
             }
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
     }
 

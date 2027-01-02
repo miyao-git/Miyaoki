@@ -11,6 +11,7 @@ struct HomeView: View {
     var loading: Bool
     var errorMessage: String?
     var onStart: () -> Void
+    var onFresh: () -> Void
     var onReload: () -> Void
     var onWords: () -> Void
     var onActivity: () -> Void
@@ -21,23 +22,17 @@ struct HomeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Miyaoki")
-                    .font(.system(size: 20, weight: .semibold))
-                Spacer()
-                headButton(systemImage: "tray", label: "補充待ち", action: onPending)
-                headButton(systemImage: "gearshape", label: "設定", action: onSettings)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-
-            VStack(spacing: 26) {
+            VStack(spacing: 20) {
                 if let home {
-                    HStack(spacing: 10) {
-                        stat(value: home.due, label: "復習待ち")
-                        stat(value: home.newLeft, label: "新規の残り")
+                    if home.due == 0 && home.newLeft == 0 {
+                        doneBox(home)
+                    } else {
+                        HStack(spacing: 10) {
+                            stat(value: home.due, label: "復習待ち")
+                            stat(value: home.newLeft, label: "新規の残り")
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
                 } else if loading {
                     ProgressView()
                 }
@@ -52,7 +47,19 @@ struct HomeView: View {
                         .foregroundStyle(theme.accent(scheme))
                 }
 
-                startButton
+                VStack(spacing: 10) {
+                    startButton
+                    if let home, home.due > 0 || home.newLeft > 0 {
+                        Text("新規 \(home.newToday ?? 0) / \(home.settings.newPerDay ?? 0)　復習 \(home.reviewsToday ?? 0) / \(home.settings.reviewCap ?? 0)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.dim(scheme))
+                            .monospacedDigit()
+                    }
+                }
+
+                if resumableCount != nil {
+                    freshButton
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 48)
@@ -63,6 +70,18 @@ struct HomeView: View {
             Spacer()
         }
         .background(theme.bg(scheme))
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text("Miyaoki").font(.system(size: 20, weight: .semibold))
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                headButton(systemImage: "tray", label: "補充待ち", action: onPending)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                headButton(systemImage: "gearshape", label: "設定", action: onSettings)
+            }
+        }
+        .toolbarBackground(.visible, for: .navigationBar)
     }
 
     private func headButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
@@ -72,31 +91,70 @@ struct HomeView: View {
                 .foregroundStyle(theme.dim(scheme))
                 .frame(width: 42, height: 42)
                 .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
 
+    /// web #start と同じ太描边スタイル（塗りなし・accent 太罫・accent 文字、幅は最大300で中央寄せ）。
     private var startButton: some View {
         Button(action: onStart) {
             ZStack {
                 if loading {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(theme.accent(scheme))
                 } else {
                     Text(startTitle)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(theme.accent(scheme))
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 54)
+            .frame(maxWidth: 300)
+            .frame(height: 62)
             .contentShape(Squircle(cornerRadius: Radius.md))
+            .overlay {
+                Squircle(cornerRadius: Radius.md)
+                    .strokeBorder(theme.accent(scheme), lineWidth: 2.55)
+            }
         }
-        .buttonStyle(.glassProminent)
-        .tint(theme.accent(scheme))
+        .buttonStyle(.plain)
         .disabled(loading || home == nil)
         .padding(.horizontal, 20)
+    }
+
+    private var freshButton: some View {
+        Button(action: onFresh) {
+            Text("新しいセットを始める")
+                .font(.system(size: 15))
+                .foregroundStyle(theme.fg(scheme))
+                .frame(maxWidth: 300)
+                .frame(height: 48)
+                .contentShape(Squircle(cornerRadius: Radius.md))
+                .overlay {
+                    Squircle(cornerRadius: Radius.md)
+                        .strokeBorder(theme.line(scheme), lineWidth: 1)
+                }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+    }
+
+    /// web の完了表示（今日の分が済んだときだけ統計と差し替え）。
+    private func doneBox(_ home: HomeInfo) -> some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(theme.accent(scheme))
+                Text("今日の学習は完了")
+                    .font(.system(size: 20, weight: .semibold))
+            }
+            Text("新規 \(home.newToday ?? 0)・復習 \(home.reviewsToday ?? 0)")
+                .font(.system(size: 13))
+                .foregroundStyle(theme.dim(scheme))
+                .monospacedDigit()
+        }
+        .padding(.bottom, 16)
     }
 
     @ViewBuilder

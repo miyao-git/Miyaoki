@@ -17,6 +17,7 @@ struct WordsView: View {
     @State private var loadedOnce = false
     @State private var errorMessage: String?
     @State private var selectedItem: WordListItem?
+    @Namespace private var chipNS
 
     private var theme: AppTheme { themeStore.theme }
 
@@ -27,24 +28,33 @@ struct WordsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SubTopBar(title: "単語一覧", onBack: onBack)
 
             searchField
                 .padding(.horizontal, 20)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(tabs, id: \.0) { key, label in
-                        filterChip(key: key, label: label)
+            ScrollViewReader { stripProxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(tabs, id: \.0) { key, label in
+                            filterChip(key: key, label: label)
+                                .id(key)
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
+                .onChange(of: kind) { _, newKind in
+                    withAnimation(.easeInOut(duration: 0.28)) { stripProxy.scrollTo(newKind, anchor: .center) }
+                }
             }
 
             content
+                .tabSwipeSwitch(canPrev: kindIndex > 0, canNext: kindIndex < tabs.count - 1) { dir in
+                    selectKind(tabs[kindIndex + dir].0)
+                }
         }
         .background(theme.bg(scheme).ignoresSafeArea())
+        .subTopBar(title: "単語一覧")
         .task { await load(reset: true) }
         .onChange(of: query) { _, _ in
             Task { await load(reset: true) }
@@ -79,8 +89,7 @@ struct WordsView: View {
         let selected = kind == key
         let count = counts[key] ?? 0
         return Button {
-            kind = key
-            Task { await load(reset: true) }
+            selectKind(key)
         } label: {
             HStack(spacing: 4) {
                 Text(label)
@@ -89,9 +98,15 @@ struct WordsView: View {
             .font(.system(size: 14, weight: selected ? .semibold : .regular))
             .foregroundStyle(selected ? .white : theme.fg(scheme))
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(
-                Capsule().fill(selected ? theme.accent(scheme) : theme.card2(scheme))
-            )
+            .background {
+                ZStack {
+                    Capsule().fill(theme.card2(scheme))
+                    if selected {
+                        Capsule().fill(theme.accent(scheme))
+                            .matchedGeometryEffect(id: "chipFill", in: chipNS)
+                    }
+                }
+            }
             .overlay { Capsule().strokeBorder(selected ? Color.clear : theme.line(scheme), lineWidth: 1) }
             .contentShape(Capsule())
         }
@@ -129,6 +144,7 @@ struct WordsView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 30)
             }
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
     }
 
@@ -177,6 +193,15 @@ struct WordsView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(theme.line(scheme).opacity(0.4)).frame(height: 1)
         }
+    }
+
+    private var kindIndex: Int {
+        tabs.firstIndex(where: { $0.0 == kind }) ?? 0
+    }
+
+    private func selectKind(_ key: String) {
+        withAnimation(.easeInOut(duration: 0.28)) { kind = key }
+        Task { await load(reset: true) }
     }
 
     private func load(reset: Bool) async {

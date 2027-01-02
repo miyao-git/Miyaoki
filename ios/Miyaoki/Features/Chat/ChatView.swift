@@ -37,6 +37,7 @@ struct AIChatView: View {
     @State private var statusLine: String?
     @State private var liveCalls: [AskCall]?
     @State private var liveDone: [ToolResult] = []
+    @State private var liveThoughtSec: Double?
     @State private var sendStartedAt: Date?
     @State private var sendTask: Task<Void, Never>?
     @State private var showHistory = false
@@ -47,11 +48,35 @@ struct AIChatView: View {
     private var theme: AppTheme { themeStore.theme }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Rectangle().fill(theme.line(scheme).opacity(0.5)).frame(height: 1)
-            messageList
-            inputBar
+        NavigationStack {
+            VStack(spacing: 0) {
+                messageList
+                inputBar
+            }
+            .background(theme.bg(scheme).ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("AIアシスタント")
+                            .font(.system(size: 11, weight: .semibold))
+                            .tracking(1)
+                            .foregroundStyle(theme.dim(scheme))
+                        Text(target.headline)
+                            .font(.system(size: 17, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    iconButton(systemImage: "clock.arrow.circlepath", label: "履歴") { showHistory = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    iconButton(systemImage: "square.and.pencil", label: "新しい会話") { newConversation() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    iconButton(systemImage: "xmark", label: "閉じる") { dismiss() }
+                }
+            }
+            .toolbarBackground(.visible, for: .navigationBar)
         }
         .background(theme.bg(scheme).ignoresSafeArea())
         .task { await loadHistory(convId: nil) }
@@ -72,36 +97,16 @@ struct AIChatView: View {
         Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
     }
 
-    // MARK: Header
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("AIアシスタント")
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1)
-                    .foregroundStyle(theme.dim(scheme))
-                Text(target.headline)
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            iconButton(systemImage: "clock.arrow.circlepath", label: "履歴") { showHistory = true }
-            iconButton(systemImage: "square.and.pencil", label: "新しい会話") {
-                convId = nil
-                convs = []
-                messages = []
-                streamingText = ""
-                statusLine = nil
-                liveCalls = nil
-                liveDone = []
-                sendStartedAt = nil
-            }
-            iconButton(systemImage: "xmark", label: "閉じる") { dismiss() }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 10)
+    private func newConversation() {
+        convId = nil
+        convs = []
+        messages = []
+        streamingText = ""
+        statusLine = nil
+        liveCalls = nil
+        liveDone = []
+        liveThoughtSec = nil
+        sendStartedAt = nil
     }
 
     private func iconButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
@@ -111,7 +116,6 @@ struct AIChatView: View {
                 .foregroundStyle(theme.dim(scheme))
                 .frame(width: 38, height: 38)
                 .contentShape(Circle())
-                .glassEffect(.regular.interactive(), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -149,6 +153,7 @@ struct AIChatView: View {
                 .padding(.top, 18)
                 .padding(.bottom, 32)
             }
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.count) { _, _ in scrollToBottom(proxy) }
             .onChange(of: statusLine) { _, _ in scrollToBottom(proxy) }
@@ -170,6 +175,9 @@ struct AIChatView: View {
     @ViewBuilder
     private var liveTurn: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let thought = liveThoughtSec, thought >= 1 {
+                turnLine(label: "考えました", sec: thought, ng: false)
+            }
             actionLines(calls: liveCalls, done: liveDone)
             if streamingText.isEmpty {
                 statusRow(statusLine ?? "考え中…")
@@ -549,6 +557,7 @@ struct AIChatView: View {
         statusLine = nil
         liveCalls = nil
         liveDone = []
+        liveThoughtSec = nil
         sendStartedAt = Date()
         let request = AskRequest(identifier: target.identifier, message: text, convId: convId)
         sendTask = Task {
@@ -565,6 +574,9 @@ struct AIChatView: View {
                     case "conv":
                         convId = event.id
                     case "d":
+                        if liveThoughtSec == nil, let start = sendStartedAt {
+                            liveThoughtSec = Date().timeIntervalSince(start)
+                        }
                         streamed += event.v ?? ""
                         streamingText = streamed
                         statusLine = nil
@@ -593,6 +605,7 @@ struct AIChatView: View {
                         streamingText = ""
                         liveCalls = nil
                         liveDone = []
+                        liveThoughtSec = nil
                         sendStartedAt = nil
                         return
                     default:
@@ -605,16 +618,18 @@ struct AIChatView: View {
                 streamingText = ""
                 liveCalls = nil
                 liveDone = []
+                liveThoughtSec = nil
                 sendStartedAt = nil
                 return
             }
             let content = finalReply ?? streamed
-            messages.append(ChatMsg(role: "ai", content: content, calls: finalCalls, done: finalDone))
+            messages.append(ChatMsg(role: "ai", content: content, thoughtSec: liveThoughtSec, calls: finalCalls, done: finalDone))
             sending = false
             streamingText = ""
             statusLine = nil
             liveCalls = nil
             liveDone = []
+            liveThoughtSec = nil
             sendStartedAt = nil
             if changed { onCardChanged?() }
             Task { await loadHistory(convId: convId) }

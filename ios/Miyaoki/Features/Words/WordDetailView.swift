@@ -20,27 +20,8 @@ struct WordDetailView: View {
     private var theme: AppTheme { themeStore.theme }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text(card?.headline ?? card?.primaryForm ?? "")
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(theme.dim(scheme))
-                        .frame(width: 38, height: 38)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("閉じる")
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
-            .padding(.bottom, 10)
-            .background(theme.bg(scheme))
+        NavigationStack {
+            VStack(spacing: 0) {
 
             Group {
                 if let card {
@@ -63,6 +44,20 @@ struct WordDetailView: View {
             } message: {
                 Text("\(card?.headline ?? card?.primaryForm ?? "") を学習セットから外します。単語一覧から復元できます。")
             }
+            }
+            .navigationTitle(card?.headline ?? card?.primaryForm ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(theme.dim(scheme))
+                    .accessibilityLabel("閉じる")
+                }
+            }
+            .toolbarBackground(.visible, for: .navigationBar)
         }
     }
 
@@ -115,6 +110,7 @@ struct WordDetailView: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
+        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
     private func divider() -> some View {

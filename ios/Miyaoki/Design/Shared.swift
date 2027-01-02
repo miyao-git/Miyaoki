@@ -1,33 +1,80 @@
 import SwiftUI
 
-/// 子页面顶栏：返回（chevron+ホーム）+ 标题，与 web subTopbar 同构。
-struct SubTopBar: View {
+/// 子页面顶栏走原生导航栏：toolbarBackground 可见（iOS のガラス/マテリアルで背後がぼける）、
+/// 左端に戻るボタン＋タイトル。バーが表示されるのでシステムの左縁スワイプも効く。
+/// 以前は自前 VStack 頂栏＋ナビバー非表示で、ぼけもスワイプ戻るも失われていた。
+struct SubTopBarModifier: ViewModifier {
     var title: String
-    var onBack: () -> Void
-    @Environment(ThemeStore.self) var themeStore
-    @Environment(\.colorScheme) var scheme
 
-    var body: some View {
-        HStack(spacing: 10) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(themeStore.theme.dim(scheme))
-                    .frame(width: 38, height: 38)
-                    .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: Circle())
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.system(size: 17, weight: .semibold))
+                        .lineLimit(1)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("ホームに戻る")
-            Text(title)
-                .font(.system(size: 20, weight: .semibold))
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        .background(themeStore.theme.bg(scheme))
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+}
+
+extension View {
+    func subTopBar(title: String) -> some View {
+        modifier(SubTopBarModifier(title: title))
+    }
+}
+
+/// フィルタの横滑り切替（web の横滑り＋着色 tween の原生版）：
+/// 指に追従して寄り、離したら閾値超過で隣タブへ二段スライド。端では跳ね返るだけ。
+/// canPrev/canNext は切替可否（端で見当違いに寄らないラバー抵抗用）。
+struct TabSwipeSwitch: ViewModifier {
+    var canPrev: Bool
+    var canNext: Bool
+    var onSwitch: (Int) -> Void   // -1 = 前, +1 = 次
+    @State private var offset: CGFloat = 0
+    @State private var switching = false
+    @State private var dragDir: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: offset)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 20)
+                    .onChanged { value in
+                        guard !switching else { return }
+                        let dx = value.translation.width
+                        dragDir = dx
+                        let limit: CGFloat = (dx < 0 ? (canNext ? 200 : 44) : (canPrev ? 200 : 44))
+                        offset = max(-limit, min(limit, dx * 0.9))
+                    }
+                    .onEnded { value in
+                        guard !switching else { return }
+                        let dx = value.translation.width
+                        let dy = abs(value.translation.height)
+                        let dir: Int? = dx < -64 && dx < -dy * 1.4 ? 1 : (dx > 64 && dx > dy * 1.4 ? -1 : nil)
+                        guard let dir, dir > 0 ? canNext : canPrev else {
+                            withAnimation(.easeOut(duration: 0.25)) { offset = 0 }
+                            return
+                        }
+                        switching = true
+                        withAnimation(.easeOut(duration: 0.22)) { offset = dir > 0 ? -720 : 720 }
+                        Task {
+                            try? await Task.sleep(nanoseconds: 180_000_000)
+                            onSwitch(dir)
+                            var t = Transaction(); t.animation = nil
+                            withTransaction(t) { offset = dir > 0 ? 720 : -720 }
+                            withAnimation(.easeOut(duration: 0.32)) { offset = 0 }
+                            switching = false
+                        }
+                    }
+            )
+    }
+}
+
+extension View {
+    func tabSwipeSwitch(canPrev: Bool, canNext: Bool, onSwitch: @escaping (Int) -> Void) -> some View {
+        modifier(TabSwipeSwitch(canPrev: canPrev, canNext: canNext, onSwitch: onSwitch))
     }
 }
 

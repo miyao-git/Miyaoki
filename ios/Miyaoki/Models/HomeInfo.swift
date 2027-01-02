@@ -14,9 +14,11 @@ struct HomeInfo: Codable, Equatable {
     var activeDays: Int?
     var ratingCounts: [String: Int]?
     var activity: [HeatPoint]?
+    var learningDefaults: LearningDefaults?
 
     enum CodingKeys: String, CodingKey {
-        case due, settings, learned
+        case due, settings, learned, activity
+        case learningDefaults = "learning_defaults"
         case newLeft = "new_left"
         case reviewLeft = "review_left"
         case newToday = "new_today"
@@ -25,7 +27,23 @@ struct HomeInfo: Codable, Equatable {
         case totalWords = "total_words"
         case activeDays = "active_days"
         case ratingCounts = "rating_counts"
-        case activity
+    }
+}
+
+/// /api/home の learning_defaults（設定ページの「既定に戻す」用、web と同じくサーバー由来）
+struct LearningDefaults: Codable, Equatable {
+    var newPerDay: Int
+    var reviewCap: Int
+    var sessionSize: Int
+    var desiredRetention: Double
+    var dayStartHour: Int
+
+    enum CodingKeys: String, CodingKey {
+        case newPerDay = "new_per_day"
+        case reviewCap = "review_cap"
+        case sessionSize = "session_size"
+        case desiredRetention = "desired_retention"
+        case dayStartHour = "day_start_hour"
     }
 }
 

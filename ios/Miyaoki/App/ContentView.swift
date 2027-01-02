@@ -3,7 +3,7 @@ import Observation
 
 /// ルート：NavigationStack で全画面を積む。
 /// 推入・戻るの遷移とデバイス角のクリップはシステムのものを使う（iOS 26+ の標準挙動）。
-/// 左縁の右滑りでホームへ戻るのもシステムのインタラクティブポップが担当し、
+/// 左縁の右滑りで戻るのはシステムのインタラクティブポップ（バー表示が前提）が担当し、
 /// 背詞ページ固有の「右滑りで直前の語に戻る」はページ側のジェスチャーが担う。
 struct ContentView: View {
     @Environment(\.colorScheme) var scheme
@@ -29,18 +29,15 @@ struct ContentView: View {
                 loading: homeLoading || starting,
                 errorMessage: homeError,
                 onStart: startTapped,
+                onFresh: { Task { await startNewSession() } },
                 onReload: { Task { await reloadHome() } },
                 onWords: { path.append(.words) },
                 onActivity: { path.append(.activity) },
                 onPending: { path.append(.pending) },
                 onSettings: { path.append(.settings) }
             )
-            .toolbar(.hidden, for: .navigationBar)
-            .background(PopGestureEnabler())
             .navigationDestination(for: Page.self) { page in
                 destination(page)
-                    .toolbar(.hidden, for: .navigationBar)
-                    .background(PopGestureEnabler())
                     .edgeBackPop(onBack: popLast)
             }
         }
@@ -49,6 +46,12 @@ struct ContentView: View {
         .onAppear { applyWindowBackground() }
         .onChange(of: scheme) { _, _ in applyWindowBackground() }
         .task { await reloadHome() }
+        .onChange(of: path) { _, newPath in
+            if !newPath.contains(.study) {
+                AudioService.shared.stop()
+                Task { await reloadHome() }
+            }
+        }
         .fullScreenCover(item: $chatTarget) { target in
             AIChatView(target: target, onCardChanged: {
                 Task { await vm?.refreshCurrentCard(identifier: target.identifier) }
@@ -83,7 +86,7 @@ struct ContentView: View {
         case .pending:
             PendingView(onBack: popLast)
         case .settings:
-            SettingsView(initial: home?.settings, onBack: popLast, onSaved: { settings in
+            SettingsView(initial: home?.settings, learningDefaults: home?.learningDefaults, onBack: popLast, onSaved: { settings in
                 themeStore.themeName = settings.theme ?? ""
                 Task { await reloadHome() }
             })
@@ -181,35 +184,4 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
-}
-
-/// 全部ページでナビバーを隠しているため、SwiftUI は interactivePopGestureRecognizer を
-/// 無効化して左縁スワイプ戻るが効かなくなる。delegate を戻して有効化する（見た目は変えない）。
-private struct PopGestureEnabler: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView { UIView(frame: .zero) }
-    func updateUIView(_ uiView: UIView, context: Context) {
-        DispatchQueue.main.async {
-            guard let nav = uiView.findNavigationController() else { return }
-            nav.interactivePopGestureRecognizer?.isEnabled = true
-            nav.interactivePopGestureRecognizer?.delegate = nav
-        }
-    }
-}
-
-extension UINavigationController: UIGestureRecognizerDelegate {
-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer == interactivePopGestureRecognizer else { return true }
-        return viewControllers.count > 1
-    }
-}
-
-private extension UIView {
-    func findNavigationController() -> UINavigationController? {
-        var responder: UIResponder? = self
-        while let next = responder?.next {
-            if let nav = next as? UINavigationController { return nav }
-            responder = next
-        }
-        return nil
-    }
 }

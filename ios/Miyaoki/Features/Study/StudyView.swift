@@ -27,7 +27,6 @@ struct StudyView: View {
                          onAgain: onAgain)
             } else {
                 VStack(spacing: 0) {
-                    topbar
                     // 揭示のタップはスクロールビュー全体に掛ける（内容が視口より矮いとき、
                     // 内容自身に掛けると下方の空白が全て死区になるため）。
                     // 子のボタン/入力欄は自分のタップを優先消費するので発音・入力では進まない。
@@ -35,9 +34,10 @@ struct StudyView: View {
                         ScrollView {
                             content
                                 .padding(.horizontal, 8)
-                                .padding(.top, 40)
+                                .padding(.top, 16)
                                 .padding(.bottom, 28)
                         }
+                        .scrollEdgeEffectStyle(.soft, for: .top)
                         .onTapGesture { vm.nextLayer() }
                         .onChange(of: vm.revealedCount) { _, count in
                             guard count > 0, let c = vm.current else { return }
@@ -52,6 +52,38 @@ struct StudyView: View {
             }
         }
         .background(theme.bg(scheme).ignoresSafeArea())
+        .toolbar {
+            if !vm.isFinished {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 10) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(scheme == .dark ? theme.card2(scheme) : theme.line(scheme).opacity(0.7))
+                                Capsule().fill(theme.accent(scheme))
+                                    .frame(width: geo.size.width * progressFraction)
+                            }
+                        }
+                        .frame(maxWidth: 170)
+                        .frame(height: 6)
+                        .animation(.easeInOut(duration: 0.3), value: progressFraction)
+                        Text("\(min(vm.index + 1, vm.cards.count))/\(vm.cards.count)")
+                            .font(.system(size: 14))
+                            .foregroundStyle(theme.dim(scheme))
+                            .monospacedDigit()
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showArchiveConfirm = true } label: {
+                        Image(systemName: "archivebox")
+                            .font(.system(size: 19))
+                    }
+                    .foregroundStyle(theme.dim(scheme))
+                    .disabled(vm.current == nil)
+                    .accessibilityLabel("アーカイブ")
+                }
+            }
+        }
+        .toolbarBackground(.visible, for: .navigationBar)
         .simultaneousGesture(edgeDrag)
         .animation(.easeOut(duration: 0.3), value: vm.revealedCount)
         .onChange(of: vm.current?.identifier) { _, _ in typedText = "" }
@@ -91,52 +123,6 @@ struct StudyView: View {
 
     private var currentHeadline: String {
         vm.current?.headline ?? vm.current?.primaryForm ?? ""
-    }
-
-    // MARK: - Topbar
-
-    private var topbar: some View {
-        HStack(spacing: 10) {
-            Button(action: onQuit) {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(theme.dim(scheme))
-                    .frame(width: 38, height: 38)
-                    .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("ホームに戻る")
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(scheme == .dark ? theme.card2(scheme) : theme.line(scheme).opacity(0.7))
-                    Capsule().fill(theme.accent(scheme))
-                        .frame(width: geo.size.width * progressFraction)
-                }
-            }
-            .frame(height: 6)
-            .animation(.easeInOut(duration: 0.3), value: progressFraction)
-
-            Text("\(min(vm.index + 1, vm.cards.count))/\(vm.cards.count)")
-                .font(.system(size: 14))
-                .foregroundStyle(theme.dim(scheme))
-                .monospacedDigit()
-
-            Button { showArchiveConfirm = true } label: {
-                Image(systemName: "archivebox")
-                    .font(.system(size: 19))
-                    .foregroundStyle(theme.dim(scheme))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("アーカイブ")
-            .disabled(vm.current == nil)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 
     private var progressFraction: CGFloat {
