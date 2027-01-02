@@ -355,10 +355,11 @@ struct WordsView: View {
     private func filterChip(index: Int, key: String, label: String, progress: Double) -> some View {
         let selected = index == settledIndex
         let tint = chipColor(for: key)
-        // bar-chip-bg = card 90%（ページ底上に合成した実色）。底=wc8%混色、fill=wc20%混色。
+        // bar-chip-bg = card 90%（ページ底上に合成した実色）。底・fill とも wc を旧値（8%・20%）より一档深く混ぜ、
+        // 未選択時でもページ底に同化しない濃さにする（dim 色の膠囊が特に見えにくかった）。
         let barBase = mixed(theme.bg(scheme), theme.card(scheme), 0.90)
-        let baseColor = mixed(barBase, tint, 0.08)
-        let fillColor = mixed(barBase, tint, 0.20)
+        let baseColor = mixed(barBase, tint, 0.18)
+        let fillColor = mixed(barBase, tint, 0.32)
         return Button {
             selectFilter(index)
         } label: {
