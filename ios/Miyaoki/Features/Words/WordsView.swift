@@ -10,6 +10,7 @@ final class WordListModel {
     var loading = false
     var loadedOnce = false
     var errorMessage: String?
+    var loadedQuery: String = "\u{1}never"
     private var generation = 0
 
     func load(query: String, kind: String, reset: Bool,
@@ -29,7 +30,7 @@ final class WordListModel {
             let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
             let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
             let page: WordListPage = try await APIClient.get("/api/words?q=\(encoded)&kind=\(kind)&limit=50&offset=\(offset)")
-            guard myGen == generation else { return }   // 検索語が変わっていたら捨てる
+            guard myGen == generation else { return }
             if reset {
                 items = page.items
             } else {
@@ -38,6 +39,7 @@ final class WordListModel {
             total = page.total
             onCounts(page.counts)
             loadedOnce = true
+            if reset { loadedQuery = query }
         } catch is CancellationError {
             return
         } catch {
@@ -50,8 +52,9 @@ final class WordListModel {
     }
 }
 
-/// 単語一覧：検索はシステムの .searchable、種別切替は TabView のページング（システム横滑り）。
-/// 行タップで詳細を下から上がる浮動シートで開く（web の弹层と同じ担当。ページ遷移にしない）。
+/// 単語一覧：種別切替は TabView のページング（システム横滑り）、検索は右下の
+/// ガラス検索ボタン→タップで膠囊検索欄に変形する浮動式（リストの上に浮く）。
+/// 行タップで詳細を下から上がる浮動シートで開く（web の弹层と同じ担当）。
 struct WordsView: View {
     var onBack: () -> Void
     var onAsk: (WordCard) -> Void
@@ -64,7 +67,11 @@ struct WordsView: View {
     @State private var selectedItem: WordListItem?
     @State private var models: [String: WordListModel] = Dictionary(
         uniqueKeysWithValues: Self.kindDefs.map { ($0.0, WordListModel()) })
+    @State private var searching = false
+    @State private var keyboardHeight: CGFloat = 0
+    @FocusState private var searchFocused: Bool
     @Namespace private var chipNS
+    @Namespace private var searchNS
 
     private var theme: AppTheme { themeStore.theme }
 
@@ -76,62 +83,158 @@ struct WordsView: View {
     private var kind: String { Self.kindDefs[tabIndex].0 }
 
     var body: some View {
-        VStack(spacing: 0) {
-            searchField
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-            chipStrip
-            TabView(selection: $tabIndex) {
-                ForEach(Array(Self.kindDefs.enumerated()), id: \.offset) { idx, def in
-                    WordsPage(model: models[def.0]!, kind: def.0, query: query,
-                              onSelect: { selectedItem = $0 },
-                              onCounts: { counts = $0 })
-                        .tag(idx)
+        GeometryReader { geo in
+            let chipTop: CGFloat = 8
+            let chipHeight: CGFloat = 50
+            let topInset = chipTop + chipHeight
+            ZStack(alignment: .top) {
+                TabView(selection: $tabIndex) {
+                    ForEach(Array(Self.kindDefs.enumerated()), id: \.offset) { idx, def in
+                        WordsPage(model: models[def.0]!, kind: def.0, query: query,
+                                  topPadding: topInset,
+                                  onSelect: { selectedItem = $0 },
+                                  onCounts: { counts = $0 })
+                            .tag(idx)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: chipTop).allowsHitTesting(false)
+                    chipStrip
+                        .background(.ultraThinMaterial)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(theme.line(scheme).opacity(0.4)).frame(height: 1)
+                        }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(true)
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottomTrailing) {
+                searchOverlay(safeBottom: geo.safeAreaInsets.bottom)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, searching ? keyboardHeight + 12 : geo.safeAreaInsets.bottom + 4)
+            }
         }
         .background(theme.bg(scheme).ignoresSafeArea())
         .subTopBar(title: "単語一覧")
+        .task { await preloadAll() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+                withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = frame.height }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = 0 }
+        }
+        .onChange(of: searchFocused) { _, focused in
+            if !focused { searching = false }
+        }
         .sheet(item: $selectedItem) { item in
             WordDetailView(identifier: item.identifier, onAsk: { card in
-                // シートを閉じてからチャットを開く（重ねて出すと両方残る）
                 selectedItem = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onAsk(card) }
             }, onArchivedChange: {
                 Task { await models[kind]?.load(query: query, kind: kind, reset: true) { counts = $0 } }
             })
             .environment(themeStore)
-            .presentationDetents([.large])
+            .presentationDetents([.fraction(0.85)])
             .presentationDragIndicator(.visible)
             .presentationBackground(theme.bg(scheme))
         }
     }
 
-    /// 検索欄：システム .searchable はフォーカス時にナビバーを取り替えてしまうため自前で置く。
-    /// 形はシステム検索欄と同じガラス膠囊、頂欄の真下に密着させる（隙間を作らない）。
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(theme.dim(scheme))
-            TextField("検索（表記・読み）", text: $query)
-                .font(.system(size: 16))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled(true)
-                .submitLabel(.search)
-                .accessibilityLabel("単語を検索")
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 48)
-        .glassEffect(.regular, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(theme.line(scheme).opacity(0.55), lineWidth: 1)
+    /// 全種別を先読みしておく：切替時にスピナーが挟まるとシステムの滑りアニメが死ぬため。
+    private func preloadAll() async {
+        for def in Self.kindDefs {
+            await models[def.0]?.load(query: query, kind: def.0, reset: true) { counts = $0 }
         }
     }
 
-    /// web .filter-tabs：各種別に色（--wc）を持ち、選択時はその色の20%面＋90%寄せ文字、
-    /// 非選択時は8%面＋78%寄せ。面は膠囊、選択胶囊だけ matchedGeometry で滑る。
+    // MARK: - Floating search（右下のガラス検索ボタン→膠囊検索欄に変形）
+
+    @ViewBuilder
+    private func searchOverlay(safeBottom: CGFloat) -> some View {
+        if searching {
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(theme.dim(scheme))
+                    TextField("検索（表記・読み）", text: $query)
+                        .font(.system(size: 16))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                        .submitLabel(.search)
+                        .focused($searchFocused)
+                        .accessibilityLabel("単語を検索")
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 56)
+                .background {
+                    Capsule()
+                        .fill(Color.clear)
+                        .glassEffect(.regular, in: Capsule())
+                        .matchedGeometryEffect(id: "searchMorph", in: searchNS)
+                }
+                .overlay {
+                    Capsule().strokeBorder(theme.line(scheme).opacity(0.55), lineWidth: 1)
+                }
+
+                Button {
+                    closeSearch()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(theme.fg(scheme))
+                        .frame(width: 56, height: 56)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("検索を閉じる")
+                .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .transition(.asymmetric(
+                insertion: .scale(scale: 0.85, anchor: .bottomTrailing).combined(with: .opacity),
+                removal: .opacity))
+        } else {
+            Button {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    searching = true
+                    searchFocused = true
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(theme.fg(scheme))
+                    .frame(width: 56, height: 56)
+                    .contentShape(Circle())
+                    .background {
+                        Circle()
+                            .fill(Color.clear)
+                            .glassEffect(.regular.interactive(), in: Circle())
+                            .matchedGeometryEffect(id: "searchMorph", in: searchNS)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("検索")
+            .transition(.scale(scale: 0.7, anchor: .bottomTrailing).combined(with: .opacity))
+        }
+    }
+
+    private func closeSearch() {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+            searching = false
+            query = ""
+            searchFocused = false
+        }
+    }
+
+    // MARK: - Filter chips
+
     private var chipStrip: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -166,7 +269,7 @@ struct WordsView: View {
         let selected = index == tabIndex
         let tint = chipColor(for: key)
         return Button {
-            withAnimation(.easeInOut(duration: 0.28)) { tabIndex = index }
+            tabIndex = index
         } label: {
             HStack(spacing: 0) {
                 Text(label)
@@ -183,7 +286,7 @@ struct WordsView: View {
             .frame(minHeight: 38)
             .background {
                 ZStack {
-                    Capsule().fill(theme.card(scheme))
+                    Capsule().fill(theme.card(scheme).opacity(0.85))
                     if selected {
                         Capsule().fill(tint.opacity(0.20))
                             .matchedGeometryEffect(id: "chipFill", in: chipNS)
@@ -219,6 +322,7 @@ private struct WordsPage: View {
     var model: WordListModel
     var kind: String
     var query: String
+    var topPadding: CGFloat
     var onSelect: (WordListItem) -> Void
     var onCounts: ([String: Int]) -> Void
 
@@ -230,7 +334,9 @@ private struct WordsPage: View {
     var body: some View {
         content
             .task(id: "\(kind)|\(query)") {
-                await model.load(query: query, kind: kind, reset: true, onCounts: onCounts)
+                if model.loadedQuery != query {
+                    await model.load(query: query, kind: kind, reset: true, onCounts: onCounts)
+                }
             }
     }
 
@@ -244,12 +350,14 @@ private struct WordsPage: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, topPadding)
         } else if !model.loadedOnce {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.items.isEmpty {
             Text("該当なし")
                 .foregroundStyle(theme.dim(scheme))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, topPadding)
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -264,7 +372,8 @@ private struct WordsPage: View {
                         .onAppear { Task { await loadMoreIfNeeded() } }
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 30)
+                .padding(.top, topPadding)
+                .padding(.bottom, 110)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollDismissesKeyboard(.interactively)

@@ -28,8 +28,13 @@ struct HomeView: View {
                 Text("Miyaoki")
                     .font(.system(size: 20, weight: .semibold))
                 Spacer()
-                headButton(systemImage: "tray", label: "補充待ち", action: onPending)
-                headButton(systemImage: "gearshape", label: "設定", action: onSettings)
+                HStack(spacing: 18) {
+                    headButton(systemImage: "tray", label: "補充待ち", action: onPending)
+                    headButton(systemImage: "gearshape", label: "設定", action: onSettings)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 42)
+                .glassEffect(.regular.interactive(), in: Capsule())
             }
             .padding(.horizontal, 20)
             .padding(.top, 6)
