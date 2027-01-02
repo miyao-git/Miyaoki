@@ -320,7 +320,17 @@ def test_manual_example_audio(tmp):
     con.execute("insert into words values ('w1','テスト','kanji','テスト','テスト',null,'[]',?,1,0)", (man,))
     con.commit(); con.close()
     jobs = be.collect(db, "examples", tmp)
-    check("manual例句进音频队列且键为文本哈希", ("examples_edge", common.manual_example_key(text), text) in jobs, jobs)
+    check("manual例句进音频队列且键为文本哈希",
+          ("examples_edge", common.manual_example_key(text), text, False) in jobs, jobs)
+    # 语境朗读文本（表記＋空格＋が）：标记 ctx，合成后要裁掉助词只留目标词
+    con = sqlite3.connect(db)
+    con.execute("insert into words values ('w2','端 が','custom','端','はし',null,'[]',null,0,0)")
+    con.execute("insert into words values ('w3','はし','kana','橋','はし',null,'[]',null,0,0)")
+    con.commit(); con.close()
+    jobs = be.collect(db, "words", tmp)
+    check("空格朗读文本标记语境裁剪、普通词不标",
+          ("words_edge", "w2", "端 が。", True) in jobs
+          and ("words_edge", "w3", "はし。", False) in jobs, jobs)
 
 
 def test_restored_stays_restored(tmp):

@@ -221,7 +221,8 @@ def remove_alt_reading(con, ident, reading, audio_dir=None):
 
 
 def set_tts_text(con, ident, text, audio_dir=None):
-    """指定单词音频的朗读文本（如 TTS 把 畑 读成 はた，改成假名 はたけ），音频由服务端
+    """指定单词音频的朗读文本（如 TTS 把 畑 读成 はた，改成假名 はたけ；音调不对时写
+    「端 が」这样的语境文本，build_audio_edge 合成后只留空格前的目标词），音频由服务端
     动作同步重新合成（app/server.py 的 ensure_audio）。"""
     text = (text or "").strip()
     if not text:

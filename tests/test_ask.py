@@ -72,6 +72,7 @@ def test_prompt_and_context(tmp):
     check("context 带已删/已加例句记录字段",
           "removed_examples" in ctx and "added_examples" in ctx, ctx)
     check("prompt 纠正 accent 说明", "0＝平板型" in server.ASK_PROMPT and "而不是頭高型" in server.ASK_PROMPT)
+    check("prompt 说明音调不对可用语境朗读文本", "表記＋半角空格＋が" in server.ASK_PROMPT)
     check("prompt 声明 @@ACTION 动作前缀", "@@ACTION" in server.ASK_PROMPT)
     check("prompt 说明动作结果可信/旧词卡状态", "服务端真实执行结果" in server.ASK_PROMPT and "origin：corpus" in server.ASK_PROMPT)
 
