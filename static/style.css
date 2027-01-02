@@ -429,7 +429,7 @@ a { color: var(--accent); }
   margin-bottom: 18px; padding: 6px 6px 6px 20px; border-radius: var(--radius-xl);
   background: var(--card); border: 1px solid var(--line); color: var(--dim); font-size: 15px; text-align: left; }
 .ai-launch-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ai-launch-send { flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+.ai-launch-send { flex: none; width: 40px; height: 40px; border-radius: 30%; display: flex; align-items: center; justify-content: center;
   background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); pointer-events: none; }
 /* busy 時は转圈を文字の行内に足さず絶対配置で置き換える（画面上は转圈だけ、文字は transparent）：
    インラインのままだと转圈が次行に回ってボタンが高くなる。文字を行ボックスに残すので高さも幅も不変、
@@ -467,11 +467,11 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 .study-surface { margin: 14px 0 16px; background: transparent; border: 0;
   padding: 10px 6px 20px; display: flex; flex-direction: column; }
 /* 表面随内容高さ（全高に撑ると揭示後下半分が空洞になる）。設問区だけ最小高を持たせ単語を呼吸させる */
-.study-surface .qhead { min-height: 270px; display: flex; flex-direction: column; justify-content: center; padding: 10px 2px 4px; }
+.study-surface .qhead { min-height: 216px; display: flex; flex-direction: column; justify-content: center; padding: 10px 2px 4px; }
 .study-surface .qhead.is-head { min-height: 0; display: block; padding-top: 10px; }
 .study-surface .qhead.head-in { animation: fade .3s var(--ease-out); }
 .study-surface .card.layer { background: transparent; border: 0; border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
-  border-radius: 0; padding: 18px 2px 2px; margin: 18px 0 0; }
+  border-radius: 0; padding: 18px 2px 2px; margin: 14px 0 0; }
 .study-surface .card.layer.word-meta { border-top: 0; margin-top: 4px; padding-top: 2px; }   /* 見出しと meta は一続きのブロックとして扱う（罫で切らない） */
 /* 見出し（B案）：大単語＋直下の読み行を一つのボタンにし、押すと発音。単語と読みの間は詰める */
 .wordplay { display: flex; flex-direction: column; align-items: center; width: 100%; min-height: 0;
@@ -523,7 +523,7 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 .example button { margin-left: 6px; vertical-align: middle; }
 .example + .example { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 mark { background: none; color: var(--mark); font-weight: 600; }
-.jpn-def { font-size: 17px; line-height: 2; }
+.jpn-def { font-size: 17px; line-height: 1.85; }
 .jpn-def rt { font-size: 12px; color: var(--dim); }
 .jpn-def + .jpn-def { margin-top: 8px; }
 .sense { margin: 10px 0; font-size: 17px; line-height: 1.75; }
@@ -840,7 +840,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .ask-send {
   display: flex; align-items: center; justify-content: center; flex: none;
   width: 40px; height: 40px; min-height: 40px; padding: 0;
-  border: 0; border-radius: 50%;
+  border: 0; border-radius: 30%;
   background: color-mix(in srgb, var(--accent) 22%, var(--card));
   color: color-mix(in srgb, var(--accent) 70%, var(--dim));
   transition: background .15s var(--ease-out), color .15s var(--ease-out), transform .15s var(--ease-out);
@@ -973,6 +973,7 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
   .msg { border-radius: 30px; corner-shape: squircle; }
   .sheet > div { border-radius: 28px 28px 0 0; corner-shape: squircle; }
   /* 圆形ボタンは squircle で方圓になるため明示的に round へ戻す（送信・設定・チャット系アイコン円） */
-  .ask-send, .gear-btn, .chat-icon, .theme-sw, .wordplay-btn, .ai-launch-send,
+  .gear-btn, .chat-icon, .theme-sw, .wordplay-btn,
   .layer button[data-play], .wl button[data-play], .item button[data-play] { corner-shape: round; }
+  .ask-send, .ai-launch-send { corner-shape: squircle; }   /* 送信ボタンは方圓で統一（launch バーとチャットで一致させる） */
 }

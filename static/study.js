@@ -130,7 +130,7 @@ function wordMetaHTML(c) {
   const alts = (c.alt_readings || []).map(a =>
     `<div class="reading">${esc(a.r)} ${a.audio ? `<button class="small ghost" data-play="/${a.audio}">${ic('speaker')}</button>` : ''}</div>`).join('');
   const hint = c.hint ? `<div class="qhint">${ic('hint')} ${esc(c.hint)}</div>` : '';
-  return `${alts}<div class="row wrap" style="justify-content:center;margin-top:10px">`
+  return `${alts}<div class="row wrap" style="justify-content:center;margin-top:6px">`
     + `${c.jlpt ? `<span class="chip">${esc(c.jlpt)}</span>` : ''}`
     + `${c.freq_rank ? `<span class="chip">頻度 ${c.freq_rank}</span>` : ''}`
     + `${c.is_new ? '<span class="chip">新規</span>' : `<span class="chip">学習 ${c.reps} 回</span>`}`
