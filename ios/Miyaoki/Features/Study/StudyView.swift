@@ -26,28 +26,30 @@ struct StudyView: View {
                          onHome: onQuit,
                          onAgain: onAgain)
             } else {
-                VStack(spacing: 0) {
-                    // 揭示のタップはスクロールビュー全体に掛ける（内容が視口より矮いとき、
-                    // 内容自身に掛けると下方の空白が全て死区になるため）。
-                    // 子のボタン/入力欄は自分のタップを優先消費するので発音・入力では進まない。
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            content
-                                .padding(.horizontal, 8)
-                                .padding(.top, 10)
-                                .padding(.bottom, 28)
-                        }
-                        .scrollEdgeEffectStyle(.soft, for: .top)
-                        .onTapGesture { vm.nextLayer() }
-                        .onChange(of: vm.revealedCount) { _, count in
-                            guard count > 0, let c = vm.current else { return }
-                            let key = c.layers[min(count - 1, c.layers.count - 1)]
-                            withAnimation(.easeOut(duration: 0.3)) {
-                                proxy.scrollTo(anchorID(for: key), anchor: .bottom)
-                            }
+                // 揭示のタップはスクロールビュー全体に掛ける（内容が視口より矮いとき、
+                // 内容自身に掛けると下方の空白が全て死区になるため）。
+                // 子のボタン/入力欄は自分のタップを優先消費するので発音・入力では進まない。
+                // 底栏 overlay 在滚动区之上：内容滚到底栏下走渐进模糊渐隐，不在底栏上沿硬切。
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        content
+                            .padding(.horizontal, 8)
+                            .padding(.top, 10)
+                            .padding(.bottom, 28)
+                    }
+                    .scrollEdgeEffectStyle(.soft, for: .top)
+                    .onTapGesture { vm.nextLayer() }
+                    .onChange(of: vm.revealedCount) { _, count in
+                        guard count > 0, vm.current != nil else { return }
+                        // 锚到内容末尾的留白哨兵（高度含底栏占位）：层底部跟随元素
+                        // （「もっと見る」等）完整留在胶囊上方，不被推到胶囊下切掉。
+                        withAnimation(.easeOut(duration: 0.3)) {
+                            proxy.scrollTo("study-end", anchor: .bottom)
                         }
                     }
-                    bottombar
+                    .overlay(alignment: .bottom) {
+                        bottombar
+                    }
                 }
             }
         }
@@ -56,20 +58,21 @@ struct StudyView: View {
             if !vm.isFinished {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 10) {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(scheme == .dark ? theme.card2(scheme) : theme.line(scheme).opacity(0.7))
-                                Capsule().fill(theme.accent(scheme))
-                                    .frame(width: geo.size.width * progressFraction)
-                            }
+                        // 进度条固定宽170直接算填充宽：不用 GeometryReader（放导航栏 principal 里
+                        // 量到 0 宽会塌成短线、数字被截断，布局时序变化后稳定复现）。
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(scheme == .dark ? theme.card2(scheme) : theme.line(scheme).opacity(0.7))
+                                .frame(width: 170, height: 6)
+                            Capsule().fill(theme.accent(scheme))
+                                .frame(width: 170 * progressFraction, height: 6)
                         }
-                        .frame(maxWidth: 170)
-                        .frame(height: 6)
+                        .frame(width: 170, height: 6)
                         .animation(.easeInOut(duration: 0.3), value: progressFraction)
                         Text("\(min(vm.index + 1, vm.cards.count))/\(vm.cards.count)")
                             .font(.system(size: 14))
                             .foregroundStyle(theme.dim(scheme))
                             .monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -156,7 +159,9 @@ struct StudyView: View {
                     zhSection(c)
                         .transition(layerTransition)
                 }
-                Color.clear.frame(height: 60)
+                // 末尾留白哨兵：60pt 呼吸 + 底栏高138pt 占位（描边见 bottombar 各固定高之和）。
+                Color.clear.frame(height: 198)
+                    .id("study-end")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -625,7 +630,45 @@ struct StudyView: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
-        .background(theme.bg(scheme))
+        // 下层铺底：渐进模糊溢出层。矩形上下都溢出底栏（上48压到滚动区下沿、
+        // 下80落到屏幕外），边缘不露线；mask 自上而下淡入，AI 输入框顶部附近透明、
+        // 到评点行满强度，底色渐变同步加深到底部落到页面底色（无白色横条）。
+        // 本层不接管点击，压住的滚动区仍可点可滑。
+        .background {
+            GeometryReader { geo in
+                // 溢出矩形内的纵向位置（自矩形顶起算）：底栏顶48、胶囊顶54、胶囊底110、评点行顶128。
+                let rectH = geo.size.height + 128
+                let capsuleTop = 54 / rectH
+                let capsuleBottom = 110 / rectH
+                let ratingsFull = 148 / rectH
+                let solidBg = 208 / rectH
+                ZStack {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .mask {
+                            LinearGradient(stops: [
+                                .init(color: .black.opacity(0), location: 0),
+                                .init(color: .black.opacity(0), location: capsuleTop),
+                                .init(color: .black.opacity(0.35), location: capsuleBottom),
+                                .init(color: .black, location: ratingsFull),
+                                .init(color: .black, location: 1),
+                            ], startPoint: .top, endPoint: .bottom)
+                        }
+                    Rectangle()
+                        .fill(LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .clear, location: capsuleTop),
+                            .init(color: theme.bg(scheme).opacity(0.3), location: capsuleBottom),
+                            .init(color: theme.bg(scheme).opacity(0.65), location: ratingsFull),
+                            .init(color: theme.bg(scheme), location: solidBg),
+                            .init(color: theme.bg(scheme), location: 1),
+                        ], startPoint: .top, endPoint: .bottom))
+                }
+                .frame(height: rectH)
+                .offset(y: -48)
+                .allowsHitTesting(false)
+            }
+        }
     }
 
     /// ガラス上の評点文字色（浅色では元のパステル色が白地で読めないため寄せる）

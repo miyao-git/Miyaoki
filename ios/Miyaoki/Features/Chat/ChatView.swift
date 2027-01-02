@@ -44,6 +44,9 @@ struct AIChatView: View {
     @State private var pendingDelete: AskConv?
     @State private var loadError: String?
     @FocusState private var inputFocused: Bool
+    /// 消息区是否贴底。键盘开合只跟随贴底状态：贴底时内容随键盘同步抬起/落下，
+    /// 用户上滑看旧消息时不把人拽回底部。
+    @State private var wasAtBottom = true
 
     private var theme: AppTheme { themeStore.theme }
 
@@ -51,11 +54,13 @@ struct AIChatView: View {
         // 栈内整页（push）：系統の互动返還（左縁でも画面中央からでも左→右滑り）で
         // 背詞ページ／単語一覧へ戻る。以前の fullScreenCover は自前手勢でないと戻れなかった。
         // 系统返回ボタンは残す：隐藏すると SwiftUI は互動ポップも一緒に切ってしまう（真机で確認）。
-        VStack(spacing: 0) {
-            messageList
-            inputBar
-        }
-        .background(theme.bg(scheme).ignoresSafeArea())
+        messageList
+            .background(theme.bg(scheme).ignoresSafeArea())
+            // 入力バーは safeAreaBar で消息流の上に浮かせる（底色面なし、下端の漸変ぼけなし）。
+            // キーボード开合时内容同步抬起靠下面 messageList 的安全区追随（贴底时跟到最底）。
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                inputBar
+            }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -80,7 +85,6 @@ struct AIChatView: View {
         }
         .toolbarBackground(.visible, for: .navigationBar)
         .task { await loadHistory(convId: nil) }
-        .onAppear { inputFocused = true }
         .onDisappear { sendTask?.cancel() }
         .sheet(isPresented: $showHistory) { historySheet }
         .confirmationDialog("この会話を削除しますか？",
@@ -92,6 +96,8 @@ struct AIChatView: View {
             Text(pendingDelete?.snippet?.isEmpty == false ? pendingDelete!.snippet! : "（内容なしの会話）")
         }
         .contentPop(enabled: true)
+        // 入場聚焦は push 転場の完了を待ってから（転場中に聚焦するとキーボードが横から滑り込む）
+        .background(FocusAfterTransitionProbe(focused: $inputFocused))
     }
 
     private var deletePresented: Binding<Bool> {
@@ -157,6 +163,16 @@ struct AIChatView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollDismissesKeyboard(.interactively)
             .onTapGesture { inputFocused = false }
+            .onScrollGeometryChange(for: Bool.self, of: {
+                $0.contentOffset.y + $0.visibleRect.height >= $0.contentSize.height - 1
+            }) { _, isBottom in
+                wasAtBottom = isBottom
+            }
+            // 键盘升起同一时刻跟到底（与键盘动画并行）：贴底时内容同步抬起，
+            // 不贴底（在看旧消息）时保持位置。safeAreaBar 只推 inset、不动 offset。
+            .onChange(of: inputFocused) { _, focused in
+                if focused && wasAtBottom { scrollToBottom(proxy) }
+            }
             .onChange(of: messages.count) { _, _ in scrollToBottom(proxy) }
             .onChange(of: statusLine) { _, _ in scrollToBottom(proxy) }
             .onChange(of: streamingText) { _, _ in scrollToBottom(proxy) }
@@ -447,7 +463,6 @@ struct AIChatView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(theme.bg(scheme))
     }
 
     private var canSend: Bool {
@@ -657,5 +672,61 @@ struct AIChatView: View {
             if changed { onCardChanged?() }
             Task { await loadHistory(convId: convId) }
         }
+    }
+}
+
+/// 入场聚焦探针：push 转场在飞时聚焦，iOS 会把键盘升起和平移合成，
+/// 看起来键盘从右侧滑入（真机确认，固定延迟也压不住首次进入）。
+/// 这里挂 navigationController.transitionCoordinator 的完成回调，
+/// 等页面横滑落定（且未取消）才聚焦，键盘随后从底部正常升起。
+private struct FocusAfterTransitionProbe: UIViewRepresentable {
+    var focused: FocusState<Bool>.Binding
+
+    func makeUIView(context: Context) -> FocusAfterTransitionProbeView {
+        let view = FocusAfterTransitionProbeView()
+        view.focusBinding = focused
+        return view
+    }
+
+    func updateUIView(_ uiView: FocusAfterTransitionProbeView, context: Context) {
+        uiView.focusBinding = focused
+    }
+}
+
+private final class FocusAfterTransitionProbeView: UIView {
+    var focusBinding: FocusState<Bool>.Binding?
+    private var requested = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else {
+            requested = false
+            return
+        }
+        guard !requested else { return }
+        requested = true
+        guard let coordinator = navigationController?.transitionCoordinator else {
+            // 已不在转场中（或无导航栏在场）：直接聚焦，键盘从底部升起。
+            DispatchQueue.main.async { [weak self] in self?.focusBinding?.wrappedValue = true }
+            return
+        }
+        coordinator.animate(alongsideTransition: nil) { [weak self] context in
+            guard let self, !context.isCancelled, window != nil else { return }
+            DispatchQueue.main.async { self.focusBinding?.wrappedValue = true }
+        }
+        // 转场协调器偶有不回调：看门狗兜底（仍在窗口内才聚焦）。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self, window != nil else { return }
+            focusBinding?.wrappedValue = true
+        }
+    }
+
+    private var navigationController: UINavigationController? {
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let nav = current as? UINavigationController { return nav }
+            responder = current.next
+        }
+        return nil
     }
 }
