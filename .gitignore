@@ -12,6 +12,11 @@ __pycache__/
 .scratch/
 .DS_Store
 
+# Xcode 本地状态与构建产物
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
 # VPS 运维笔记（通用，换应用也能用；含运维细节，不进公开仓库）
 VPS.md
 

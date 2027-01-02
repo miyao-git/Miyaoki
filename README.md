@@ -28,6 +28,8 @@
 .venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8765
 ```
 
+原生 iOS 工程位于 `ios/`（背詞ページのパイロット実装済み），打开方式与目录约定见 `ios/README.md`。
+
 ## 构建与推送
 
 ```bash
