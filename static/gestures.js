@@ -257,6 +257,17 @@ app.addEventListener('touchmove', e => {
   const t = e.changedTouches[0];
   sw.dx = t.clientX - sw.x;
   sw.dy = t.clientY - sw.y;
+  // 学習中・完了頁の左縁ドラッグも子ページと同件に跟手させる（判定は従来どおり松手時: commit でホームへ、未満なら回弹）
+  if ((S.view === 'study' || S.view === 'done') && sw.edge && sw.allowDrag && !swipingBack) {
+    if (sw.dx > 0 && sw.dx > Math.abs(sw.dy)) {
+      dragStyles(Math.min(sw.dx, app.clientWidth || innerWidth), app.clientWidth || innerWidth);
+      sw.dragging = true;
+      document.body.classList.add('swiping');   // 拖拽中は底栏ぼかしの再計算を止める
+    } else if (sw.dragging) {
+      dragStyles(Math.max(0, sw.dx), app.clientWidth || innerWidth);
+    }
+    return;
+  }
   if (!SUB_VIEWS.includes(S.view) || !sw.allowDrag || swipingBack) return;
   if (!sw.dir && Math.hypot(sw.dx, sw.dy) > 18) {
     sw.dir = (Math.abs(sw.dx) >= Math.abs(sw.dy) * 1.4) ? 'h' : 'v';   // 方向判定は両方向（筛选の左滑りも横として拾う。戻るは dx>0 側だけ別途絞る）
@@ -334,6 +345,13 @@ app.addEventListener('touchend', e => {
       setTimeout(() => { S.swiped = false; }, 400);
       suppressNextClick();
       swipeBackHome();
+      return;
+    }
+    if (dragging) {   // 跟手拖拽済みで未 commit：巻き戻しへ落とさず回弹させる
+      S.swiped = true;
+      setTimeout(() => { S.swiped = false; }, 400);
+      suppressNextClick();
+      resetAppDrag();
       return;
     }
   }
@@ -437,7 +455,7 @@ function resetAppDrag() {
   const bg = app.style.background;
   clearDragStyles();
   app.style.background = bg;   // 回弹动画期间保持上层不透明（动画结束再清），否则下层主页会从上层透出来
-  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; undragSubScroll(); hideHomeBehind(); clearDragCover(); } }, animMs(300));
+  setTimeout(() => { if (!sw || !sw.dragging) { app.style.transition = ''; app.style.background = ''; document.body.classList.remove('swiping'); undragSubScroll(); hideHomeBehind(); clearDragCover(); } }, animMs(300));
 }
 function snapFollowBack(touch) {
   // 分页条回弹（过冲）＋着色退回原ボタン；端では目標が無くても着色だけ戻す
@@ -477,6 +495,7 @@ function swipeBackHome() {
     // viewHome 落地渲染的同一任务里才清 transform 原子替换。
     app.style.transitionProperty = 'transform';   // 阴影立即消失（保留 transform 过渡不冻结）；不清则 boxShadow 淡出会在右缘闪一条
     app.style.boxShadow = '';
+    document.body.classList.remove('swiping');
     undragSubScroll();
     clearDragCover();
     viewHome().catch(() => {

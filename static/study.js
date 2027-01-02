@@ -313,6 +313,12 @@ function nextLayer() {
   S.layer++;
   const sc = $('#scroller');
   const surface = sc.querySelector('.study-surface');
+  // 揭示位置の底辺が底栏の渐变带（64px）に入ると末行が見えなくなるので、はみ出し分だけ上へずらす
+  const fitReveal = el => {
+    const sr = sc.getBoundingClientRect(), er = el.getBoundingClientRect();
+    const over = er.bottom - (sr.bottom - 70);
+    if (over > 0) sc.scrollTop += over;
+  };
   if (key === 'word') {
     // 第1タップ：設問を答え見出しに変形し、meta 区を直下に足す（設問カードは残さない）
     const qhead = $('#qhead');
@@ -329,6 +335,7 @@ function nextLayer() {
     playSequence(wordAudioSeq(c),
       [...qhead.querySelectorAll('[data-play]'), ...el.querySelectorAll('[data-play]')]);
     el.scrollIntoView({ block: 'nearest' });
+    fitReveal(el);
     saveSession();
     return;
   }
@@ -339,6 +346,7 @@ function nextLayer() {
       e.stopPropagation(); play(b.dataset.play, b);
     });
     el.scrollIntoView({ block: 'nearest' });
+    fitReveal(el);
   }
   if (key === 'examples') playSequence(c.examples.map(e => e.audio && '/' + e.audio), [...el.querySelectorAll('[data-play]')]);
   if (key === 'examples' || key === 'jpn' || key === 'zh') maybeLookupHint();

@@ -114,6 +114,7 @@ html.standalone.homemode, body.standalone.homemode { height: 100vh; }   /* 布�
    （外壳 padding 已含安全区，基础规则的 top 会把它整体下移留空缝）；--sext 清零是不让
    ::before 往上伸出盒子（外壳里没有条带可盖，伸了只会让渐变错位）。负边距把顶叠到滚动区上。 */
 #app.study .topbar { position: relative; top: auto; flex: none; --tfade: 40px; --sext: 0px; margin-bottom: calc(-1 * var(--tfade)); padding-inline: 16px; }
+#app.study .scroller { padding-inline: 8px; }   /* 内容本来就比 AI 框窄一截：scroller 与 surface 的横向内边距合计收窄，文本列放宽到与 AI 框同宽 */
 .scroller {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   /* 上下各留一段渐变区的高度：顶栏负边距叠上来 40px、底栏叠上来 64px（都是渐变区），
@@ -463,7 +464,7 @@ button.big.audio { font: inherit; color: inherit; background: none; border: 0; p
 /* 学習面：一面の表面が設問から答えへ育つ。設問は表面内で光学的に中央へ寄り、揭示後は見出し（.is-head）になって各区区切りで伸びる */
 /* 主体は白い枠を持たない：内容がページ背景に直接乗り、区切りは間隔と細い罫でだけ表す */
 .study-surface { margin: 14px 0 16px; background: transparent; border: 0;
-  padding: 10px 10px 20px; display: flex; flex-direction: column; }
+  padding: 10px 6px 20px; display: flex; flex-direction: column; }
 /* 表面随内容高さ（全高に撑ると揭示後下半分が空洞になる）。設問区だけ最小高を持たせ単語を呼吸させる */
 .study-surface .qhead { min-height: 270px; display: flex; flex-direction: column; justify-content: center; padding: 10px 2px 4px; }
 .study-surface .qhead.is-head { min-height: 0; display: block; padding-top: 10px; }
