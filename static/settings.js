@@ -38,12 +38,12 @@ async function viewSettings() {
   // 数値欄は type=text + inputmode：number は選択API（光標位置の設定）が使えず、タップ位置で光標が決まってしまう
   // （右寄せの欄では大半が数字の前に来る）。桁区切りのキーボードは inputmode で出し分け、小数が必要な行だけ decimal。
   const numRow = (lab, id, val, min, max, step) => `
-      <div class="set-row"><span class="set-lab">${lab}</span><span class="set-ctlcol"><input id="${id}" class="set-input" type="text" inputmode="${step ? 'decimal' : 'numeric'}" min="${min}" max="${max}"${step ? ` step="${step}"` : ''} value="${val}"><span class="set-warn" id="${id}-warn" role="alert"></span></span></div>`;
+      <div class="set-row"><span class="set-lab">${lab}</span><span class="set-ctlcol"><input id="${id}" class="set-input" type="text" inputmode="${step ? 'decimal' : 'numeric'}" aria-describedby="${id}-warn" min="${min}" max="${max}"${step ? ` step="${step}"` : ''} value="${val}"><span class="set-warn" id="${id}-warn" role="alert"></span></span></div>`;
   app.innerHTML = `
     ${subTopbar('設定')}
     <div class="subscroll set-scroll"><section class="set-group">
       <h2 class="set-title">AI（質問・修正）</h2>
-      <label class="set-stacklab">API URL<input id="s-llm-url" class="set-input wfull" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></label>
+      <label class="set-stacklab">API URL<input id="s-llm-url" class="set-input wfull" value="${esc(s.llm_url || '')}" placeholder="http://127.0.0.1:3425/v1" autocomplete="off" aria-describedby="s-llm-url-warn"><span class="set-warn" id="s-llm-url-warn" role="alert"></span></label>
       <!-- これはパスワードではなく密钥：type=text＋マスク表示にして、パスワード欄として扱う自動入力／新規パスワード生成（iOS）の対象外にする。data-*ignore は念のためのマネージャ除外指示 -->
       <label class="set-stacklab">API キー<input id="s-llm-key" class="set-input wfull set-keymask" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore placeholder="${s.llm_key_set ? '•'.repeat(24) : '未設定'}"></label>
       <div class="set-stacklab">モデル<span class="set-ctlwrap"><select id="s-llm-model" class="set-input set-sel">${modelOpts([], s.llm_model || '')}</select><button id="s-llm-refresh" type="button" class="set-textbtn">更新</button></span></div>

@@ -894,8 +894,8 @@ html.dbg-on .s-savebar { outline: 1px dashed #84cc16; outline-offset: -1px; }
 .s-savebar .set-textbtn { height: 38px; min-height: 38px; }   /* 保存バー内の取消はボタンと同高（ctlwrap 内の stretch とは別扱い） */
 @media (prefers-reduced-motion: reduce) { .s-savebar.on { animation: none; } }
 /* 設定のスイッチ（通知）：label と track で1要素に見せ、ネイティブ checkbox は透明で重ねる */
-.set-warn { color: var(--bad); font-size: 12px; line-height: 1.35; text-align: right; margin-top: 4px; }
-.set-warn:empty { display: none; }
+/* 警告行は常時1行ぶん確保する：空→表示で後続行が押し下げられていた（実測20px） */
+.set-warn { display: block; min-height: 1.35em; color: var(--bad); font-size: 12px; line-height: 1.35; text-align: right; margin-top: 4px; }
 .shake { animation: shakeX .26s var(--ease-in-out); }
 @keyframes shakeX { 0%, 100% { transform: none; } 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { .shake { animation: none; } }

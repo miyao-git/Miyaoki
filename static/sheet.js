@@ -148,10 +148,20 @@ document.addEventListener('focusout', e => {
   setTimeout(scheduleSheetPosition, 350);
 });
 
+let sheetTitleSeq = 0;
 function sheet(html) {
   const el = document.createElement('div');
   el.className = 'sheet';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
   el.innerHTML = `<div>${html}</div><div class="sheet-underlay" aria-hidden="true"></div>`;
+  const titleEl = el.querySelector('.sheet-title, .chat-heading h2');
+  if (titleEl) {
+    if (!titleEl.id) titleEl.id = 'mk-sheet-title-' + (++sheetTitleSeq);
+    el.setAttribute('aria-labelledby', titleEl.id);
+  }
+  el.firstElementChild.setAttribute('tabindex', '-1');   // 無操作部品の彈層でもフォーカス落下点を持たせる
+  const returnFocus = document.activeElement;   // 閉じたら開いた元の要素へ戻す（下の finishRemove）
   document.body.appendChild(el);
   positionSheets();
   document.body.classList.add('sheet-open');
@@ -161,6 +171,10 @@ function sheet(html) {
     if (el._exitTimer) { clearTimeout(el._exitTimer); el._exitTimer = null; }
     origRemove();
     if (!document.querySelector('.sheet')) document.body.classList.remove('sheet-open');
+    if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function'
+        && (document.activeElement === document.body || !document.activeElement || !document.contains(document.activeElement))) {
+      try { returnFocus.focus({ preventScroll: true }); } catch { returnFocus.focus(); }
+    }
   };
   /* 退場も入場と対になる：下滑＋遮罩淡出。.22s ease-in は下拉关闭的同一退場曲線。
      真正に直ちに消したい呼び出し（退場済みの層の二重 remove、別弹层へ链式に開く場合）は remove(true)。 */
@@ -191,6 +205,27 @@ function sheet(html) {
   el.onclick = e => { if (e.target === el) el.remove(); };
   return el;
 }
+
+/* 鍵盤操作は最上層の彈層の中に閉じ込める：Tab が背景へ漏れると見えないまま操作が進む（実測で8站背景を巡った）。
+   Escape で最上層を閉じる。座標系・スワイプ閉じには触らない。 */
+document.addEventListener('keydown', e => {
+  const sheets = document.querySelectorAll('.sheet');
+  if (!sheets.length) return;
+  const top = sheets[sheets.length - 1];
+  if (!top.hasAttribute('aria-labelledby')) {   // 詳細は描画後に標題が差し替わるため、初回キー操作時に補う
+    const t = top.querySelector('.sheet-title, .chat-heading h2');
+    if (t) { if (!t.id) t.id = 'mk-sheet-title-' + (++sheetTitleSeq); top.setAttribute('aria-labelledby', t.id); }
+  }
+  if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); top.remove(); return; }
+  if (e.key !== 'Tab') return;
+  const f = [...top.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
+    .filter(elm => elm.offsetParent !== null || elm === document.activeElement);
+  if (!f.length) { e.preventDefault(); top.firstElementChild.focus(); return; }
+  const first = f[0], last = f[f.length - 1];
+  if (!top.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 
 // 弹层开着时，触摸点在弹层卡片之外（遮罩区）的滑动不许滚背景；iOS 上 overflow:hidden
 // 锁不住背景滚动，只能在 touchmove 源头拦。卡片内部的滑动放行，由卡片自己滚。
