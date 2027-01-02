@@ -420,9 +420,6 @@ struct WordsView: View {
     private func filterChip(index: Int, key: String, label: String, progress: Double) -> some View {
         let selected = index == settledIndex
         let tint = chipColor(for: key)
-        let shift = CGFloat(max(-1, min(progress - Double(index), 1)))
-        let coverage = 1 - abs(progress - Double(index))
-        let lit = coverage > 0.5
         // bar-chip-bg = card 90%（ページ底上に合成した実色）。底=wc8%混色、fill=wc20%混色。
         let barBase = mixed(theme.bg(scheme), theme.card(scheme), 0.90)
         let baseColor = mixed(barBase, tint, 0.08)
@@ -430,32 +427,11 @@ struct WordsView: View {
         return Button {
             selectFilter(index)
         } label: {
-            HStack(spacing: 0) {
-                Text(label)
-                Text("\(counts[key] ?? 0)")
-                    .font(.system(size: 12))
-                    .opacity(selected ? 0.8 : 0.68)
-                    .monospacedDigit()
-                    .padding(.leading, 6)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .font(.system(size: 13, weight: selected ? .semibold : .medium))
-            .foregroundStyle(mixed(theme.fg(scheme), tint, lit ? 0.9 : 0.78))
-            .padding(.horizontal, 13)
-            .padding(.vertical, 7)
-            .frame(minHeight: 38)
-            .background {
-                GeometryReader { geo in
-                    ZStack {
-                        Capsule().fill(baseColor)
-                        Capsule().fill(fillColor)
-                            .frame(width: geo.size.width)
-                            .offset(x: shift * geo.size.width)
-                    }
-                    .clipShape(Capsule())
-                }
-            }
-            .contentShape(Capsule())
+            FilterChipLabel(progress: progress, index: index, label: label,
+                            count: counts[key] ?? 0, selected: selected,
+                            baseColor: baseColor, fillColor: fillColor,
+                            fgLit: mixed(theme.fg(scheme), tint, 0.9),
+                            fgBase: mixed(theme.fg(scheme), tint, 0.78))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
@@ -530,6 +506,58 @@ struct WordsView: View {
         return Color(red: Double(r1 + (r2 - r1) * f),
                      green: Double(g1 + (g2 - g1) * f),
                      blue: Double(b1 + (b2 - b1) * f))
+    }
+}
+
+/// チップのラベル＋底色。進捗を Animatable データとして持ち、fill の平行移動と文字色を
+/// 親の進捗から毎フレーム再計算する。こうしないと SwiftUI は各チップの offset を
+/// 旧値→新値で個別に補間してしまい、跨タブ時に全膠囊が同期して同じ行程を走って見える
+/// （web が rAF で paintTabFills を逐帧再計算するのと同じ担当をここで担う）。
+private struct FilterChipLabel: View, Animatable {
+    var progress: Double
+    var index: Int
+    var label: String
+    var count: Int
+    var selected: Bool
+    var baseColor: Color
+    var fillColor: Color
+    var fgLit: Color
+    var fgBase: Color
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let shift = CGFloat(max(-1, min(progress - Double(index), 1)))
+        let lit = (1 - abs(progress - Double(index))) > 0.5
+        HStack(spacing: 0) {
+            Text(label)
+            Text("\(count)")
+                .font(.system(size: 12))
+                .opacity(selected ? 0.8 : 0.68)
+                .monospacedDigit()
+                .padding(.leading, 6)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+        .foregroundStyle(lit ? fgLit : fgBase)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 7)
+        .frame(minHeight: 38)
+        .background {
+            GeometryReader { geo in
+                ZStack {
+                    Capsule().fill(baseColor)
+                    Capsule().fill(fillColor)
+                        .frame(width: geo.size.width)
+                        .offset(x: shift * geo.size.width)
+                }
+                .clipShape(Capsule())
+            }
+        }
+        .contentShape(Capsule())
     }
 }
 
